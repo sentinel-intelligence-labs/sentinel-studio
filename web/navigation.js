@@ -38,7 +38,6 @@ function configureNavigation(){
  $('newTab').setAttribute('aria-label','New blank tab')
  $('improveDesign').onclick=()=>improveDesign()
  $('startAgent').onclick=()=>add('agent')
- $('startGeneral').onclick=()=>chooseCapabilities()
  $('startTemplate').onclick=templates
  $('startTask').onclick=()=>describeBuild()
  $('blankStart').onpointerdown=e=>e.stopPropagation()

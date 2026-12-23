@@ -127,7 +127,7 @@ assert.ok(await p.evaluate(()=>{
 console.log('menus OK')
 await c('#tracking');await c('#traceToggle');await c('#traceToggle');await c('#panel .close')
 await c('#projects');await c('#resumeProject')
-for(let i=0;i<4;i++){await c('#templates');await c('[data-ready="'+i+'"]');await p.waitForSelector('.node.agent')
+for(let i=0;i<4;i++){await c('#templates');await c('[data-ready="'+i+'"]');if(i===0)await c('#confirm');await p.waitForSelector('.node.agent')
  // Ready-to-use templates open with the chat and the sample question filled in.
  assert.ok((await p.inputValue('#query')).length>5)
  // The autonomous general assistant and data analyst can take attached files.
@@ -260,7 +260,7 @@ await p.setInputFiles('#apiSpec',{name:'catalog.json',mimeType:'application/json
 await p.waitForSelector('#apiPreview')
 assert.match(await txt('#apiPreview'),/products\/\{\{code\}\}/)
 await p.uncheck('#placeApi');await c('#confirm')
-await c('#startGeneral')
+await c('#templates');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
 await c('#extensions summary')
 await p.selectOption('#wheelMode','list')
 await f('#allowedWheels','humanize==4.12.3')

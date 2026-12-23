@@ -238,6 +238,7 @@ async function chooseCapabilities(agent){
      }
      newProject(g)
      run()
+     if($('query'))$('query').value=g.sample
    }
  })
  if(!agent)bindExtensions()

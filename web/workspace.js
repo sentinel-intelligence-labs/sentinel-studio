@@ -238,6 +238,8 @@ function templates(){
  dialog('Explore templates','<div class="kitHeading">Ready to use</div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'"><span>'+icon(k,17)+area+'</span><strong>'+name+'</strong><small>'+h+'</small><b>'+origin+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'+
    '<details class="otherKits"><summary>More examples</summary><div class="kitHeading">Everyday agents</div>'+everydayCards()+'<div class="kitHeading">Business workflows</div>'+kitCards()+'<div class="kitHeading">Starter examples</div>'+data.map(([k,name,h],i)=>`<button class="choice" data-t="${i}">${icon(k,21)}<span>${name}<small>${h}</small></span>${icon('ChevronRight',16)}</button>`).join('')+'</details>')
  $('modal').querySelectorAll('[data-ready]').forEach(b=>b.onclick=()=>{
+   // General assistant opens its set-up: work autonomously (the default) or with chosen tools.
+   if(ready[+b.dataset.ready][5]===generalAssistant){$('modal').close();return chooseCapabilities()}
    const {graph:g,model}=ready[+b.dataset.ready][5]()
    $('modal').close()
    newProject(g);arrange(false);fit();run();$('query').value=g.sample

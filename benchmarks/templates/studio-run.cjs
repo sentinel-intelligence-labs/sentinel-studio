@@ -29,6 +29,8 @@ const only=process.env.ONLY?process.env.ONLY.split(',').map(Number):questions.ma
    for(const i of only){
      const item=questions[i-1],q=typeof item==='string'?item:item.question
      await p.evaluate(()=>templates());await p.locator('[data-ready]',{hasText:template}).first().click()
+     // General assistant opens its set-up dialog: keep it autonomous, as one agent without specialists.
+     if(template==='General assistant'){await p.waitForSelector('#capabilities');await p.uncheck('#delegateTasks');await p.click('#confirm')}
      await p.waitForSelector('.node.agent')
      if(item.files)await p.setInputFiles('#dataInput',item.files.map(f=>path.join(process.env.DATA_DIR||path.join(__dirname,'data'),f)))
      await p.fill('#query',q);await p.click('#send')
