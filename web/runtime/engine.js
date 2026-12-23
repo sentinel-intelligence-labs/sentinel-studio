@@ -83,7 +83,7 @@ function applySteps(steps,input,event,original=input){
  const cap=250000
  for(const {op,a='',b=''} of steps){
    if(['Python','JavaScript'].includes(op))throw Error('Use Run preview for script steps.')
-   if(value.length>cap)throw Error('Function input exceeds 250,000 characters.')
+   if(value.length>cap)throw Error('Code step input exceeds 250,000 characters.')
    if(op==='Trim')value=value.trim()
    if(op==='Template'){
      let length=a.length
@@ -117,7 +117,7 @@ function applySteps(steps,input,event,original=input){
      value=String(op==='Round'?(+value).toFixed(+a):op==='Add'?+value+(+a):+value*(+a))
      if(!Number.isFinite(+value))throw Error('Number exceeds the supported range.')
    }
-   if(value.length>cap)throw Error('Function output too long.')
+   if(value.length>cap)throw Error('Code step output too long.')
    if(event)(event.skills??=[]).push({name:'Function',action:op,result:value.slice(0,4000)})
  }
  if(!value.trim())throw Error('The function returned empty text.')

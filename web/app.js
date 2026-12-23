@@ -5,10 +5,12 @@ const types={
  agent:['Agent','Bot','#2867ed','#e7efff'],model:['Model','BrainCircuit','#8051e8','#f0eaff'],prompt:['System prompt','FileText','#de8315','#fff2dc'],role:['Role','UserRound','#3863ce','#e7edff'],
  input:['Chat input','MessageSquareText','#079b80','#dbf7f0'],output:['Chat output','MessageSquareReply','#078aa1','#dcf6fc'],
  knowledge:['Knowledge base','Database','#de4b8e','#fce7f2'],memory:['Memory','Layers','#7455d8','#eeeaff'],
- skill:['Skills','BookOpen','#8051e8','#f0eaff'],function:['Function','Workflow','#087969','#dcf6ef'],note:['Note','StickyNote','#bd9120','#fff5cc']
+ skill:['Skills','BookOpen','#8051e8','#f0eaff'],function:['Code step','Workflow','#087969','#dcf6ef'],note:['Note','StickyNote','#bd9120','#fff5cc']
 }
 Object.assign(types,{decision:['Decision','Workflow','#7954ce','#f2edff'],approval:['Human approval','CircleCheck','#007e72','#ddfaf4'],action:['Action','Send','#c2410c','#ffedd5'],tool:['Tools','Wrench','#bb5f11','#fff2d9']})
 const flowType=n=>['agent','decision','approval','function','action'].includes(n.type)
+// One line under each component name says what it is for.
+const purposes={agent:'Answers with a model, tools and knowledge',tool:'Search, lookups and APIs for an agent',skill:'Reusable instructions an agent follows',function:'Reshapes text between blocks, with ready-made steps or code',input:'Where the user’s message comes in',output:'Shows the final answer',knowledge:'Documents the agent can search',memory:'Remembers earlier turns',decision:'Sends each message down one path',approval:'Pauses so a person can review',action:'Sends an email, message or webhook'}
 const categories={'Build':['agent','tool','skill','function'],'Input & output':['input','output'],'Resources':['knowledge','memory'],'Workflow':['decision','approval','action']}
 const badge=(k,s=18)=>`<span class="ic" style="--c:${types[k][2]};--bg:${types[k][3]}">${icon(types[k][1],s)}</span>`
 const roles=['Research assistant','Writing assistant','Customer support','General assistant','Custom']
@@ -378,8 +380,8 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('#popup'))$('po
 function library(){
  let q=$('filter').value.toLowerCase()
  $('items').innerHTML=Object.entries(categories).map(([title,keys])=>{
- let list=keys.filter(k=>[types[k][0],...k==='tool'?actions.filter(x=>!textSkills.includes(x)):k==='skill'?textSkills:k==='knowledge'?['documents','files','PDF','notes','RAG']:k==='agent'?['AI','model','prompt','role']:k==='function'?['code','scripts','Python','JavaScript']:[]].some(s=>s.toLowerCase().includes(q.trim())))
- return list.length?`<div class="category"><button class="group">${title}${icon('ChevronDown',15)}</button><div>${list.map(k=>`<button class="item ${!q.trim()&&['skill','function','memory','decision'].includes(k)?'advancedOnly':''}" draggable="true" data-type="${k}">${badge(k)}${types[k][0]}${icon('GripVertical',15)}</button>`).join('')}</div></div>`:''
+ let list=keys.filter(k=>[types[k][0],...k==='tool'?actions.filter(x=>!textSkills.includes(x)):k==='skill'?textSkills:k==='knowledge'?['documents','files','PDF','notes','RAG']:k==='agent'?['AI','model','prompt','role']:k==='function'?['function','transform','code','scripts','Python','JavaScript']:[]].some(s=>s.toLowerCase().includes(q.trim())))
+ return list.length?`<div class="category"><button class="group">${title}${icon('ChevronDown',15)}</button><div>${list.map(k=>`<button class="item ${!q.trim()&&['skill','function','memory','decision'].includes(k)?'advancedOnly':''}" draggable="true" data-type="${k}" title="${esc(purposes[k])}">${badge(k)}<span class="itemText"><span>${types[k][0]}</span><small>${purposes[k]}</small></span>${icon('GripVertical',15)}</button>`).join('')}</div></div>`:''
  }).join('')||'<p>No matching components.</p>'
  renderSaved(q)
  if($('myBlocks'))$('items').querySelector(':scope > p')?.remove()
@@ -440,6 +442,10 @@ window.onpointerup=e=>{
 }
 const heading=(title,extra='')=>`<div class="heading"><div class="flex">${extra}${title}</div><button title="Close" class="close">${icon('X')}</button></div>`
 // Block settings replace the component list; the back button returns to it.
+function placePanel(){
+ const p=$('panel'),home=p.classList.contains('docked')&&!p.hidden?$('side'):$('stage')
+ if(p.parentElement!==home)home.append(p)
+}
 const dockedHeading=(title,extra='')=>`<div class="heading"><button title="Back to components" aria-label="Back to components" class="close back">${icon('ArrowLeft',18)}</button><div class="flex">${extra}${title}</div></div>`
 const field=(key,label,v,options,rows)=>`<label class="field">${label}${options?`<select data-key="${key}">${options.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')}</select>`:rows?`<textarea data-key="${key}" rows="${rows}">${esc(v)}</textarea>`:`<input data-key="${key}" value="${esc(v)}" maxlength="60">`}</label>`
 function agentFields(n){
@@ -476,8 +482,11 @@ function show(id,details=true){
  selected=id;mode='edit';link=null
  const n=node(id),agent=n?.type==='agent'
  const p=$('panel')
+ // A panel already open on the right, such as Run workflow's Configure tab, stays there.
+ const right=!p.hidden&&!p.classList.contains('docked')
  p.replaceChildren()
- p.hidden=!n||!details;$('inspect').hidden=!p.hidden;p.className=p.hidden?'':'docked'
+ p.hidden=!n||!details;$('inspect').hidden=!p.hidden;p.className=p.hidden||right?'':'docked'
+ placePanel()
  $('openLibrary').hidden=!$('library').hidden
  draw();save()
  if(previousWidth!==rect().width)fit()
@@ -495,13 +504,15 @@ function show(id,details=true){
  else if(k==='memory')html+='<p>Keeps the whole conversation in model requests for this session. When it nears the model\'s context window, the older turns are summarised automatically and the recent ones are kept word for word.</p><div id="memorySettings"></div>'
  else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
- p.innerHTML=dockedHeading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
+ p.innerHTML=(right?heading:dockedHeading)(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
  (agent||k==='note'?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')||'<p>Drag between connection points to attach a component.</p>'}</div>`)+
  '</div>'+
  '<footer class="componentActions">'+(agent?'<button id="tryAgent">Test agent</button>':'')+'<button id="duplicateNode">'+icon('Copy',16)+'Duplicate</button><button class="danger" id="deleteNode">'+icon('Trash2',16)+'Delete</button>'+'</footer>'
  $('duplicateNode').onclick=()=>add(n.type,null,n)
  $('deleteNode').onclick=()=>remove(n.id)
  p.querySelector('.close').onclick=()=>show()
+ // Opened from Run workflow, the settings also carry what a deployment checks.
+ if(right)p.querySelector('.scroll').append(releaseSettings())
  if(isRecipe(n))$('editRecipe').onclick=()=>recipeEditor(k,null,n)
  if($('openFlow'))$('openFlow').onclick=()=>{const i=workspace.projects.findIndex(p=>p.id===n.flow);if(i>=0){stash();activate(i)}}
  if($('sourceBox'))renderSources(n)
@@ -841,14 +852,14 @@ function bindOptions(n,p){
 }
 function connectionPanel(index){
  const [from,to]=graph.edges[index],a=node(from),b=node(to)
- const p=$('panel')
+ const p=$('panel'),right=!p.hidden&&!p.classList.contains('docked')
  show()
- selected=undefined;p.hidden=false;p.className='docked';$('inspect').hidden=true
+ selected=undefined;p.hidden=false;p.className=right?'':'docked';placePanel();$('inspect').hidden=true
  const mapping=b.bindings?.find(m=>m.from===from)
  const options=createWorkflow(graph).availableFields(b,[a])
  const last=traces[0]?.steps.find(s=>s.id===from)?.fields
  const configOnly=config(a)
- p.innerHTML=dockedHeading('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
+ p.innerHTML=(right?heading:dockedHeading)('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
  (configOnly?'<p>This resource is attached to the agent.</p>':'<label class="field">Pass this field<select id="mapField">'+options.map(k=>'<option value="'+k+'" '+(k===(mapping?.field||b.field)?'selected':'')+'>'+esc(k==='answer'?'Full answer':k)+'</option>').join('')+'</select></label><label class="field">Label when combining inputs<input id="mapLabel" maxlength="60" placeholder="'+esc(a.name)+'" value="'+esc(mapping?.label)+'"></label><button class="primary full" id="applyMap">Apply mapping</button><p>Last recorded output</p><pre class="previewText" id="mapExample"></pre>')+
  '</div><footer><button class="danger" id="disconnect">'+icon('Trash2',16)+'Disconnect</button></footer>'
  draw();fit()
@@ -990,8 +1001,8 @@ async function runScript(op,source,input,signal){
 function recipeEditor(type,point,n){
  const engine=createWorkflow(graph)
  const steps=structuredClone(n?.steps||[{op:'Trim'}])
- const label=type==='function'?'function':'tool'
- dialog((n?'Edit ':'Create ')+label,'<div id="recipe"><p>'+(type==='function'?'Connect this step between two blocks.':'Attach this tool to an agent. It uses the incoming text or the query chosen by the agent.')+' Each step uses the previous result. Runs locally. Review any code you import before running it.</p><label class="field">Name<input id="recipeName" maxlength="60" value="'+esc(n?.name||'')+'" placeholder="e.g. Format invoice number"></label><div id="operations"></div><button id="appendOp" class="outline">'+icon('Plus',15)+'Add step</button><div id="codeSetup" hidden><p>Desktop WebAssembly · Get the current value from <code>text</code>. Print the result with <code>print(...)</code>. No packages, network or shared folders. 3 seconds and 64 MiB guest memory per step.</p><button id="prepareCode" class="outline">Install runtimes from GitHub</button><button id="tryCode" class="primary">Run preview</button><p role="status" id="codeState"></p></div><div class="recipePreview"><label class="field">Test input<textarea rows="3" id="recipeInput">  INV-103  </textarea></label><label class="field">Output<textarea rows="3" readonly id="recipeOutput"></textarea></label></div><label class="check"><input type="checkbox" id="storeRecipe" '+(n?'':'checked')+'> Save a copy in My blocks</label><p id="recipeError" class="danger" role="alert"></p></div>',n?'Apply changes':'Add to canvas',()=>{
+ const label=type==='function'?'code step':'tool'
+ dialog((n?'Edit ':'Create ')+label,'<div id="recipe"><p>'+(type==='function'?'A code step changes the text passing from one block to the next, for example to trim it, pull out a number or format it as JSON. Add ready-made steps or write Python or JavaScript, try it on sample text below, then connect it between two blocks on the canvas.':'Attach this tool to an agent. It uses the incoming text or the query chosen by the agent.')+' Each step uses the previous result. Runs locally. Review any code you import before running it.</p><label class="field">Name<input id="recipeName" maxlength="60" value="'+esc(n?.name||'')+'" placeholder="e.g. Format invoice number"></label><div id="operations"></div><button id="appendOp" class="outline">'+icon('Plus',15)+'Add step</button><div id="codeSetup" hidden><p>Desktop WebAssembly · Get the current value from <code>text</code>. Print the result with <code>print(...)</code>. No packages, network or shared folders. 3 seconds and 64 MiB guest memory per step.</p><button id="prepareCode" class="outline">Install runtimes from GitHub</button><button id="tryCode" class="primary">Run preview</button><p role="status" id="codeState"></p></div><div class="recipePreview"><label class="field">Test input<textarea rows="3" id="recipeInput">  INV-103  </textarea></label><label class="field">Output<textarea rows="3" readonly id="recipeOutput"></textarea></label></div><label class="check"><input type="checkbox" id="storeRecipe" '+(n?'':'checked')+'> Save a copy in My blocks</label><p id="recipeError" class="danger" role="alert"></p></div>',n?'Apply changes':'Add to canvas',()=>{
    const name=$('recipeName').value.trim()
    try{
      if(!name)throw Error('Enter a name for this '+label+'.')

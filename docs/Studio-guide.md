@@ -6,7 +6,7 @@
 
 **Self-hosted agents:** Use **Deploy → New server** for a single workflow. The server archive has its own SETUP.md.
 
-Open **My projects** with the folder icon or File menu. Choose **Create an agent → My documents → Preview workflow**, paste notes or select a document, enter a sample question and choose **Create and try**. Press Send for matching passages. Choose **Add AI answer** in the preview for a written answer. New document writers require a matching citation by default. If no passage matches, the agent skips generation. If a citation is missing or invalid, it shows the retrieved text. A citation does not establish the accuracy of a claim. Use **Export projects** to download a ZIP of project JSON files.
+Open **My projects** with the Sentinel Studio logo, the folder icon or the File menu. Choose **Create an agent → My documents → Preview workflow**, paste notes or select a document, enter a sample question and choose **Create and try**. Press Send for matching passages. Choose **Add AI answer** in the preview for a written answer. New document writers require a matching citation by default. If no passage matches, the agent skips generation. If a citation is missing or invalid, it shows the retrieved text. A citation does not establish the accuracy of a claim. Use **Export projects** to download a ZIP of project JSON files.
 
 ## General assistant
 
@@ -316,7 +316,7 @@ Click **Code** in the top bar to open the workflow as YAML beside the canvas. Ea
 
 Changes go both ways. Edit the YAML and the canvas updates as you type. Edit the canvas and the YAML follows. If a line has a mistake, Studio marks it and keeps the last working version until you fix it, and **Undo** reverts a change made in code. **Copy** puts the YAML on the clipboard, and **Download** saves it as a .studio.yaml file. **File → Open file…** accepts .yaml files as well as .json, and places the steps on the canvas for you.
 
-Function steps that run Python or JavaScript have a code editor with syntax highlighting.
+Code steps that run Python or JavaScript have a code editor with syntax highlighting.
 
 ### Connected folders and websites
 
@@ -331,7 +331,7 @@ In the desktop edition a knowledge base can stay in sync with a folder or a webs
 
 The desktop edition saves projects in workspace.json in your Studio data folder: %LOCALAPPDATA%\Sentinel Studio on Windows, studio-data next to server.js elsewhere, or the folder named by STUDIO_DATA. **Settings → Storage & exports** shows the exact path. The folder stays in place when you install a new version. The previous save is kept as workspace.previous.json. On first start, projects saved in the browser by earlier versions are copied there automatically. Back up the data folder like any other documents folder. Hosted projects are saved on the team server. **File → Export project** lets you choose a file where supported. Other browsers download a JSON snapshot. **File → Open JSON** imports a snapshot in a new tab. Closing a tab moves it to My projects. Use the trash icon there for permanent deletion. Project JSON includes notes and instructions but excludes the API key fields, chat and traces.
 
-Flow tracking starts on. The last 10 runs per tab stay in memory until reload or tab closure. **Inspect** lets you view and export a run or turn tracking off across all tabs. Turning it off clears traces and keeps chat and connected memory separate. A trace captures workflow inputs, outputs, skill results, matched notes, model request data and step status. It does not expose provider internals. Exported files may contain sensitive data.
+Studio always records how information flows through a run. The last 10 runs per tab stay in memory until reload or tab closure. **Inspect**, next to Configure and Test in the panel, lets you view and export a run. Chat and connected memory are kept separately. A trace captures workflow inputs, outputs, skill results, matched notes, model request data and step status. It does not expose provider internals. Exported files may contain sensitive data.
 
 The desktop edition uses loopback only. Workspace files and exported files are unencrypted at the application layer. The permission dialog is a user interface control. The prototype has no enterprise policy service or Sentinel Verify, Live or Guard integration. Use sample data.
 
@@ -408,7 +408,7 @@ The tools go to **My tools** in the Tools dialog, ready for any project. Each im
 - **runs** is one of:
   - `{"kind":"mcp","server":"SHOP","tool":"find_orders"}` runs a tool on a named MCP server.
   - `{"kind":"http","method":"GET","url":"https://api.example.com/orders?c={{customer}}","credential":"CRM","pick":"data.status"}` calls an approved API host. Use {{input}} names in the address, or in a JSON body for POST. The credential is a secret saved in Keys & connections.
-  - `{"kind":"steps","steps":[{"op":"Multiply","a":"1.2"}]}` runs Studio function steps on this device.
+  - `{"kind":"steps","steps":[{"op":"Multiply","a":"1.2"}]}` runs Studio code steps on this device.
 
 A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools.
 
@@ -508,7 +508,7 @@ When an agent with a model has two or more tools and you haven't chosen a tool m
 
 - **Build → Tools → Create a custom tool** creates an action attached to an agent. Select an agent first to connect automatically, or drag a line from the tool to the agent. Give it a name, preview the steps and describe when an agent using automatic tool selection should call it. For tools that already exist elsewhere, choose **Add tools from an MCP server** or **Import a tool file** instead (see [Tool plugins](#tool-plugins)).
 - **Build → Skills** lets you write or import instructions, or add a text preparation step. Use **Create an agent from SKILL.md** for an entire workflow with supporting notes. An instruction skill needs a model. Review all imported instructions.
-- **Build → Function** adds an independent step that runs every time its path is active. A blank canvas gets an input and output automatically. Each step receives the previous result. For example, give the function JSON input like {"invoice":{"amount":15}}, select JSON field with path invoice.amount, multiply by 1.2, round to 2 places and use the template USD {{input}}. The result is USD 18.00. Use {{original}} to include the unmodified input. This is a text and number utility with standard JavaScript numeric precision.
+- **Build → Code step** adds an independent step that runs every time its path is active. A blank canvas gets an input and output automatically. Each step receives the previous result. For example, give the function JSON input like {"invoice":{"amount":15}}, select JSON field with path invoice.amount, multiply by 1.2, round to 2 places and use the template USD {{input}}. The result is USD 18.00. Use {{original}} to include the unmodified input. This is a text and number utility with standard JavaScript numeric precision.
 - **My blocks** contains saved copies for this workspace. Click or drag a copy into a different workflow. Renaming or removing a library entry leaves placed copies unchanged. Make changes on the canvas and save a new copy to keep a variant. Placed blocks travel in project exports. The full library stays in the workspace. Steps are limited to 16 operations and 250,000 characters per result. Optional script operations are described below.
 
 ### Share team findings
@@ -531,7 +531,7 @@ This importer supports scalar URL parameters, flat text fields in JSON bodies an
 
 ### Harness
 
-Open **Tests & limits** in Components, or choose **Settings → Tests & limits**. The harness uses the same engine as normal runs. Set a model call and tool call budget per run. Zero disables the corresponding calls. Blank keeps the existing workflow controls. A call budget counts invocations, not network requests, tokens or spending. Each autonomous tool invocation counts, including planning, file listings, and failed executions. When a budget is set, autonomous agents at the same stage run one at a time so they share the remaining allowance. Standalone local functions do not consume tool calls. Save settings to apply budgets to workflow runs and future deployments.
+The quickest place is **Run workflow → Configure**: below the block settings, **Tests & limits** shows the model and tool call caps and the test questions, with **Edit tests & limits** for the full harness. Studio fills in a cap of 100 model calls per run for workflows with an AI model, and uses the workflow's sample questions as tests, so **Deploy** works without extra setup. Change both before publishing if you need tighter control. The full harness is also under **Tests & limits** in Components and **Settings → Tests & limits**. The harness uses the same engine as normal runs. Set a model call and tool call budget per run. Zero disables the corresponding calls. Blank keeps the existing workflow controls. A call budget counts invocations, not network requests, tokens or spending. Each autonomous tool invocation counts, including planning, file listings, and failed executions. When a budget is set, autonomous agents at the same stage run one at a time so they share the remaining allowance. Standalone local functions do not consume tool calls. Save settings to apply budgets to workflow runs and future deployments.
 
 Use up to 200 test inputs. Type them, choose **Import chats**, or **Import CSV** with the columns input, expected and check (the check names a type below; Contains if blank). **Export CSV** saves them for editing in a spreadsheet. Cloud models run four cases at a time; on-device models run one at a time. Results show tokens and estimated cost per case, and the summary shows average time and cost per chat.
 
@@ -563,7 +563,7 @@ This mode is for a trusted computer. Other users on the computer can access the 
 
 ### Optional Windows script steps
 
-Add a Function or custom tool. Select Python or JavaScript and use the install button on first use. Installation downloads pinned Wasmtime, Python and QuickJS runtime files and verifies their hashes. Scripts receive a string named text. Use print(text.upper()) in Python or print(text.toUpperCase()) in JavaScript. Click Run preview to execute your sample, then test the connected flow in Tests & limits.
+Add a code step or custom tool. Select Python or JavaScript and use the install button on first use. Installation downloads pinned Wasmtime, Python and QuickJS runtime files and verifies their hashes. Scripts receive a string named text. Use print(text.upper()) in Python or print(text.toUpperCase()) in JavaScript. Click Run preview to execute your sample, then test the connected flow in Tests & limits.
 
 Review scripts in imported projects before testing, running or publishing. Scripts execute in separate WebAssembly processes without host directory mounts or network permissions. Limits include 4,000 source characters, 50,000 input characters, 64 MiB guest memory, a three-second execution timeout and two concurrent processes. These are constrained runtimes with limited library support. Team and standalone server deployments do not support these operations.
 

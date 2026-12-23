@@ -27,8 +27,6 @@ function refreshCanvasActions(){
  $('improveDesign').hidden=$('improveDesign').disabled
  $('inspect').hidden=empty||!$('panel').hidden
  $('inspect').title=selected?'Show selected block settings':'Show first agent or block settings'
- $('tracking').title='Inspect runs and change tracking settings'
- $('tracking').setAttribute('aria-label',$('tracking').textContent+' · Inspect runs and change tracking settings')
 }
 function configureNavigation(){
  setupSidebars()
@@ -47,12 +45,11 @@ function configureNavigation(){
 
 // Widths belong to this browser, independently of the shared workflow.
 function setupSidebars(){
- const main=$('canvas').parentElement,library=$('library'),panel=$('panel')
+ const main=document.querySelector('main'),side=$('side'),library=$('library'),panel=$('panel')
  const narrow=matchMedia('(max-width:1000px)')
  const sync=[]
  function separator(side,pane,label,min,maxWidth){
-   // Docked block settings sit on the left, so their edge moves the other way.
-   const right=side==='right',direction=()=>right&&!pane.classList.contains('docked')?-1:1
+   const right=side==='right',direction=()=>right?-1:1
    const key='studio-'+side+'-width',prop='--'+side+'-width'
    const bar=document.createElement('div')
    bar.id=side+'Resize';bar.className='paneResize';bar.tabIndex=0
@@ -116,11 +113,12 @@ function setupSidebars(){
      e.preventDefault();e.stopPropagation();storeWidth()
    }
  }
- separator('left',library,'components',200,()=>Math.min(360,Math.floor(innerWidth*.28)))
- separator('right',panel,'settings and test panel',300,()=>Math.max(300,Math.min(840,innerWidth-library.offsetWidth-350)))
+ // The left column holds the components or, in their place, the selected block's settings.
+ separator('left',side,'components and settings',220,()=>Math.min(560,Math.floor(innerWidth*.4)))
+ separator('right',panel,'settings and test panel',300,()=>Math.max(300,Math.min(840,innerWidth-side.offsetWidth-350)))
  const update=()=>sync.forEach(fn=>fn())
  const observer=new ResizeObserver(update)
- for(const el of [panel,library,main])observer.observe(el)
+ for(const el of [panel,side,main])observer.observe(el)
  const refresh=()=>{
    if(narrow.matches&&!panel.hidden)library.hidden=true
    $('openLibrary').hidden=!library.hidden

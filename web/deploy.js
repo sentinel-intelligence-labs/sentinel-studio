@@ -468,6 +468,7 @@ async function publishPanel({project,requirements,online,body,status,action,acti
  }catch(e){if(active())status.textContent=e.message}
 }
 function deploy(standalone){
+ if(prefillRelease(graph))save()
  let spec
  try{spec=deploymentSpec(withLibrary(graph))}catch(e){
    dialog('Check your workflow','<p>'+esc(e.message)+'</p>',graph.offline?'Review permissions':'Check workflow',()=>{
@@ -800,6 +801,38 @@ async function teamReleases(project){
  try{await list()}catch(e){screen().textContent=e.message}
 }
 
+// Deployment checks want a model call cap and test questions. Fill them in once, so Deploy works in one click;
+// both stay editable in Run workflow → Configure and in Tests & limits.
+const defaultModelCalls=100
+function prefillRelease(g){
+ let changed=false
+ if(g.nodes.some(n=>['agent','decision'].includes(n.type)&&modelFor(n)!==models[0])&&g.budget?.models==null){g.budget={...g.budget,models:defaultModelCalls};changed=true}
+ if(!g.testCases?.some(c=>String(c.input||'').trim())){
+   const cases=workflowDefaults(g).filter(c=>String(c.input||'').trim())
+   if(cases.length){g.testCases=cases;changed=true}
+ }
+ return changed
+}
+function releaseSettings(){
+ if(prefillRelease(graph))save()
+ const box=document.createElement('div')
+ box.className='section releaseSettings'
+ const cases=(graph.testCases||[]).filter(c=>String(c.input||'').trim())
+ box.innerHTML='<h3>Tests &amp; limits</h3><p>Used when you test and deploy this workflow.</p><div class="hLimits">'+
+   ['models','tools'].map(k=>'<label class="field">'+(k==='models'?'Model calls':'Tool calls')+' per run<input type="number" min="0" max="500" data-cap="'+k+'" value="'+esc(graph.budget?.[k]??'')+'" placeholder="No limit"></label>').join('')+'</div>'+
+   '<p>'+cases.length+' test question'+(cases.length===1?'':'s')+(cases.length?' · '+esc(cases[0].input.slice(0,80))+(cases.length>1?' …':''):'')+'</p>'+
+   '<button class="outline full" id="editTests">Edit tests &amp; limits</button>'
+ for(const input of box.querySelectorAll('[data-cap]'))input.onchange=()=>{
+   const v=input.value.trim(),k=input.dataset.cap
+   if(v&&!(Number.isInteger(+v)&&+v>=0&&+v<=500)){input.value=graph.budget?.[k]??'';toast('Use a whole number from 0 to 500.');return}
+   checkpoint()
+   graph.budget={...graph.budget}
+   if(v)graph.budget[k]=+v;else delete graph.budget[k]
+   save()
+ }
+ box.querySelector('#editTests').onclick=()=>openHarness()
+ return box
+}
 function readiness(project){
  const box=document.createElement('div')
  box.className='readiness'
@@ -870,7 +903,7 @@ function launchChecklist(project,test,current){
  const cloudProviders=[...new Set(ai.map(n=>provider(modelFor(n))).filter(p=>!['On device','Local'].includes(p)))]
  if(!teamSession)for(const p of cloudProviders)add(hasKey(p),hasKey(p)?esc(p)+' key ready on this computer':'Add your '+esc(p)+' key in Models, or set it on the server you deploy to')
  const cases=(graph.testCases||[]).filter(c=>c.input?.trim()).length
- add(cases>=5,cases>=5?cases+' test cases':'Add at least 5 realistic questions in Tests & limits ('+cases+' now)')
+ add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones in Run workflow → Configure for better coverage':'Add test questions in Run workflow → Configure')
  add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass')
  if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat in Tests & limits to control cost')
  if(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))add(true,'Autonomous agents run on the server you deploy to: it searches and downloads from there'+(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)?' and needs the code sandbox (SETUP.md explains it)':''))

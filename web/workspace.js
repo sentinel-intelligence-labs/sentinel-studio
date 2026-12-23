@@ -16,8 +16,6 @@ function renderTabs(){
  tabs.scrollLeft=previous
  $('viewMode').innerHTML=icon('SlidersHorizontal',16)+(simpleView()?'Simple view':'Advanced view')
  document.body.classList.toggle('simpleView',simpleView())
- $('tracking').innerHTML=icon('Cable',16)+'Flow trace '+(tracking()?'on':'off')
- $('tracking').classList.toggle('enabled',tracking())
  document.title=graph.name+' · Sentinel Studio'
 }
 function stash(){
@@ -903,12 +901,13 @@ function initWorkspace(){
  $('openHarness').onclick=openHarness
  $('projects').innerHTML=icon('FolderOpen',18)
  $('projects').onclick=openHome
+ // The logo returns to the project library.
+ for(const b of document.querySelectorAll('main .brand')){b.title='My projects';b.setAttribute('role','link');b.tabIndex=0;b.onclick=openHome;b.onkeydown=e=>{if(e.key==='Enter')openHome()}}
  for(const [name,opts] of Object.entries(menus)){
    const b=document.createElement('button');b.textContent=name;b.onclick=()=>menu(b,opts);$('menus').append(b)
  }
  $('models').innerHTML=icon('BrainCircuit',17)+'<span>Models</span>'
  $('models').onclick=()=>modelLibrary()
- $('tracking').onclick=()=>traceDialog(selected)
  $('viewMode').onclick=()=>setView(!simpleView())
  $('models').title='Models and API keys';$('security').title='Permissions';$('security').setAttribute('aria-label','Permissions');$('run').title='Run workflow'
  $('newTab').innerHTML=icon('Plus',17);$('newTab').onclick=blankProject;configureNavigation()

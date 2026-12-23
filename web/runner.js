@@ -1,4 +1,5 @@
-const tracking=()=>workspace.track!==false
+// Run traces are always recorded; they stay in memory for the last 10 runs per tab.
+const tracking=()=>true
 function webExample(g){
  const ordinary=!g.sample||/^(?:what can you help me with|hello)[?!. ]*$/i.test(g.sample)
  if(ordinary&&g.nodes.some(n=>n.type==='tool'&&n.value==='Weather'))return 'What is the weather in Bristol today?'
@@ -11,20 +12,11 @@ function traceDialog(id=selected){
  if(!node(id))id=undefined
  mode='inspect';selected=id;link=null
  const p=$('panel')
- p.hidden=false;p.className='chat';$('inspect').hidden=true
- p.innerHTML=heading('Run history',icon('Workflow',16))+'<div class="scroll section">'+`<label class="check"><input type="checkbox" id="traceToggle" ${tracking()?'checked':''}> Record information flow across projects</label>
- <p>Traces include prompts, notes, memory and answers. Each tab keeps its last 10 runs until reload. Turning this off clears all traces. Chat and connected memory work separately.</p>
+ p.hidden=false;p.className='chat';placePanel();$('inspect').hidden=true
+ p.innerHTML=heading('Run history',icon('Workflow',16))+'<div class="scroll section">'+`<p>Traces include prompts, notes, memory and answers. Each tab keeps its last 10 runs until reload. Chat and connected memory work separately.</p>
  <div id="traceBody"></div></div>`
  p.querySelector(".close").onclick=()=>show()
  panelTabs("Inspect",id);draw();fit()
- $('traceToggle').onchange=()=>{
-   workspace.track=$('traceToggle').checked
-   if(!tracking()){
-     traces=[];sessions.forEach(s=>s.traces=[])
-     document.querySelectorAll('[data-trace]').forEach(el=>el.remove())
-   }
-   save();renderTrace()
- }
  renderTrace()
 }
 function traceStep(e,index){
@@ -174,7 +166,7 @@ function run(target){
  const log=single?current.agentLogs.get(scope):messages
  const memory=single?new Map():deviceMemory(project,historyTurns)
  mode='run';selected=single?target.id:null;link=null;draw()
- const p=$('panel');p.hidden=false;p.className='chat';$('inspect').hidden=true
+ const p=$('panel');p.hidden=false;p.className='chat';placePanel();$('inspect').hidden=true
  let levels,problemNode,warning=''
  try{levels=createWorkflow(project).plan()}catch(e){warning=e.message;problemNode=node(e.nodeId)}
  const agents=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type))

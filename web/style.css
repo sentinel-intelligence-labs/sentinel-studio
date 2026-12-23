@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{--ink:#182238;--muted:#667389;--line:#e3e7ee;--blue:#3167ef;--left:234px;--right:306px}
+:root{--ink:#182238;--muted:#667389;--line:#e3e7ee;--blue:#3167ef;--left:300px;--right:306px}
 body{margin:0;font:14px "Segoe UI",Arial,sans-serif;color:var(--ink);overflow:hidden}
 button,input,textarea,select{font:inherit;color:inherit}
 button,.row,.bar,.actions,header,.brand,.project,.heading,.search,footer,.nodeTop,.portLabel,.tag,.ic,.flex,#saved{display:flex;align-items:center}
@@ -86,7 +86,7 @@ dialog .actions{justify-content:end;margin-top:20px}
 #chat{padding:16px}.msg{background:#f1f5fb;border-radius:10px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.55;margin:12px 0}.msg.user{background:#e6efff;margin-left:24px}.msg.drafting{opacity:.75;border:1px dashed #c9d6ec}
 #compose{padding:14px;border-top:1px solid var(--line)}#compose button{margin-top:10px}
 #panel.chat{width:350px}
-@media(max-width:1250px){:root{--left:202px;--right:270px}.section{padding:16px}.brand{font-size:17px}}
+@media(max-width:1250px){:root{--left:260px;--right:270px}.section{padding:16px}.brand{font-size:17px}}
 @media(max-width:1000px){#saved{display:none}#panel,#panel.chat{position:absolute;right:0;top:66px;bottom:0;box-shadow:-8px 0 20px #2135580c;max-width:88vw}#library{position:absolute;top:66px;bottom:0}.project{border:0;padding:0}header{gap:4px;padding:0 8px}.brand{font-size:0}.brand span{margin:0}}
 @media(max-width:650px){#undo,#redo,.actions i,#security span{display:none}#run{padding:10px}.brand svg{margin:0}.bar{left:9px}.project{flex:1}.actions{gap:0}}
 /* Workspace chrome */
@@ -102,7 +102,6 @@ header{height:60px;gap:22px}
 #tracking,#newTab{color:#61718a;font-size:12px}
 #saved{margin-left:auto;white-space:nowrap;padding-right:10px}
 #tracking{margin-left:0;border-left:1px solid #d9dfeb;border-radius:0;padding:4px 0 4px 16px}
-#tracking.enabled svg{color:#208773}
 main{height:calc(100dvh - 101px)}
 #guide{left:auto;right:18px;bottom:18px;padding:11px 13px;gap:7px;font-size:13px;color:#355dc2}
 #models svg{color:#774edc}
@@ -140,7 +139,7 @@ dialog .actions{margin-top:16px}
 .wire.flowing{stroke:#2768ff;stroke-width:3;stroke-dasharray:7 4;animation:flow .55s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-22}}
 @media(max-width:1100px){#models span,#security span{display:none}header{gap:8px}#menus button{padding:7px}}
-@media(max-width:1000px){#library,#panel,#panel.chat{top:101px}#tracking{margin-left:auto}#menus button{font-size:12px}}
+@media(max-width:1000px){#library,#panel,#panel.chat{top:101px}#viewMode{margin-left:auto}#menus button{font-size:12px}}
 @media(max-width:720px){header{height:90px;flex-wrap:wrap;gap:0}#menus{order:3;flex-basis:100%;justify-content:space-evenly}#library,#panel,#panel.chat{top:131px}main{height:calc(100dvh - 131px)}#guide{display:none}#workspace{padding:0 4px}#tracking{padding-left:6px}.tab span{max-width:106px}.segments button{padding:8px 4px}}
 @media(max-height:800px){.heading{min-height:48px}.item{padding:5px 8px}.category{margin-bottom:9px}.search{margin-bottom:10px}.section{padding:14px 16px}.field{margin-bottom:13px}}
 dialog:has(.segments){width:480px}
@@ -456,43 +455,47 @@ button.link{background:none;border:0;padding:0;color:#2867ed;font:inherit;cursor
 .tryResult{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;background:#f6f8fb;border-radius:6px;padding:8px;font-size:12.5px;margin:8px 0 0}
 .tryResult:empty{display:none}
 
-/* Independent panel widths. Keep at least 350px available for the canvas. */
+/* Layout: a full-height left column (logo, then components or block settings) beside the header, tabs and canvas.
+   Panel widths belong to this browser. Keep at least 350px available for the canvas. */
 main{
- position:relative;
- --components:clamp(200px,var(--left-width,var(--left)),min(360px,28vw));
+ position:relative;height:100dvh;
+ --components:clamp(220px,var(--left-width,var(--left)),min(560px,40vw));
  --occupied:var(--components);
  --inspector:clamp(300px,var(--right-width,352px),min(840px,100vw - var(--occupied) - 350px))
 }
-main:has(#library[hidden]){--occupied:0px}
-#library{width:var(--components);flex:none;top:0}
-#panel:not(.researchDesk){width:var(--inspector);position:relative;top:0;flex:none;min-width:0}
-/* Block settings take the place of the component list, leaving the right side to code and tests. */
-#panel.docked{order:-1;border-left:0;border-right:1px solid var(--line)}
-main:has(#panel.docked:not([hidden])) #library{display:none}
-main:has(#panel.docked:not([hidden])){--occupied:0px}
-main:has(#panel.docked:not([hidden])) #leftResize{display:none}
-main:has(#panel.docked:not([hidden])) #rightResize{right:auto;left:calc(var(--inspector) - 6px)}
+#side{width:var(--components);flex:none;display:flex;flex-direction:column;min-height:0;background:white;border-right:1px solid var(--line);z-index:5}
+#side>.brand{height:60px;flex:none;padding:0 20px;border-bottom:1px solid var(--line)}
+.brand{cursor:pointer}
+#side>#library,#side>#panel{width:auto;flex:1;min-height:0;border:0;position:static;box-shadow:none;max-width:none}
+#side:has(>#panel:not([hidden]))>#library{display:none}
+main:not(:has(>#side>#library:not([hidden]),>#side>#panel:not([hidden]))){--occupied:0px}
+main:not(:has(>#side>#library:not([hidden]),>#side>#panel:not([hidden]))) :is(#side,#leftResize){display:none}
+main:has(>#side>#library:not([hidden]),>#side>#panel:not([hidden])) header .brand{display:none}
+#center{flex:1;min-width:0;display:flex;flex-direction:column}
+#center>header,#center>#workspace{flex:none}
+#stage{flex:1;min-height:0;display:flex;position:relative}
+#stage>#panel:not(.researchDesk){width:var(--inspector);position:relative;top:0;flex:none;min-width:0}
+main:has(#panel.researchDesk) #side{display:none}
 #panel .heading .back{margin:0 4px 0 -8px;flex:none}
 #panel .heading:has(.back){justify-content:flex-start}
-.paneResize{position:absolute;top:0;bottom:0;z-index:4;width:12px;cursor:col-resize;touch-action:none;outline:none;user-select:none}
+.paneResize{position:absolute;top:0;bottom:0;z-index:6;width:12px;cursor:col-resize;touch-action:none;outline:none;user-select:none}
 #leftResize{left:calc(var(--components) - 6px)}
-#rightResize{right:calc(var(--inspector) - 6px)}
+#rightResize{right:calc(var(--inspector) - 6px);top:101px}
 .paneResize:before,.paneResize:after{content:"";position:absolute;inset:0 5px;border-radius:6px}
 .paneResize:after{inset:calc(50% - 22px) 4px;background:#b5c3db}
 .paneResize:is(:hover,:focus-visible,.resizing):before{background:#93b1ff}
 .paneResize:is(:hover,:focus-visible,.resizing):after{background:var(--blue)}
 body:has(.resizing){cursor:col-resize;user-select:none}
-main:has(#library[hidden]) #leftResize,main:has(#panel[hidden]) #rightResize,
+main:has(#panel[hidden]) #rightResize,main:has(>#side>#panel) #rightResize,
 main:has(.researchDesk) .paneResize{display:none}
 @media(max-width:1000px){
  #leftResize{display:none}
- #library{position:absolute;top:0;left:0;bottom:0;box-shadow:6px 0 22px #172c5014}
- #panel:not(.researchDesk){box-shadow:none}
+ #side{position:absolute;top:0;left:0;bottom:0;max-width:88vw;box-shadow:6px 0 22px #172c5014}
+ #stage>#panel:not(.researchDesk){box-shadow:none}
 }
 @media(max-width:720px){
  #rightResize{display:none}
- #panel:not(.researchDesk){position:absolute;right:0;width:min(420px,94vw);max-width:94vw;box-shadow:-6px 0 22px #172c5014}
- #panel.docked{left:0;right:auto;box-shadow:6px 0 22px #172c5014}
+ #stage>#panel:not(.researchDesk){position:absolute;right:0;top:0;bottom:0;width:min(420px,94vw);max-width:94vw;box-shadow:-6px 0 22px #172c5014}
 }
 #panel .componentActions{padding:10px 8px}
 #panel .componentActions button{padding:8px 6px}
@@ -659,3 +662,5 @@ body.running #panel #compose .example,body.running #panel #secondCase{display:no
 .codeErrorLine{background:#fdecec}#codeStatus{margin:0;padding:8px 12px;font-size:12px;color:#476082;border-top:1px solid var(--line);min-height:34px}#codeStatus.error{color:#b42318}
 @media(max-width:1000px){#codePane{position:absolute;right:0;top:101px;bottom:0;z-index:3;max-width:92vw;box-shadow:-8px 0 20px #2135580c}}
 .inlineCode{height:auto;min-height:90px;border:1px solid #d2deed;border-radius:8px;font:12.5px/1.5 ui-monospace,"Cascadia Code",Consolas,monospace;margin:4px 0}.inlineCode .CodeMirror-scroll{min-height:90px;max-height:320px}.inlineCode .CodeMirror-gutters{background:#f6f8fc;border-radius:8px 0 0 8px}
+.item .itemText{display:flex;flex-direction:column;align-items:flex-start;min-width:0;text-align:left;gap:1px}
+.item .itemText small{color:var(--muted);font-size:11.5px;font-weight:400;white-space:normal;line-height:1.3}

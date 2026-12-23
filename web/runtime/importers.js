@@ -107,7 +107,7 @@ function importFlowise(flow,name){
        studio.set(n.id,null)
        b.notes.push(label+': '+({loopAgentflow:'Studio runs each step once, so the loop back to '+String(importParse(i.loopBackToNode)||'').replace(/^[^-]*-/,'')+' was left out.',
          retrieverAgentflow:'add the documents it searched to the next agent as knowledge.',httpAgentflow:'call the API with an approved API tool or an Action webhook.',
-         customFunctionAgentflow:'rewrite the custom function as a Function step or a tool plugin.',executeFlowAgentflow:'import that flow too and add it as a Workflow tool.',
+         customFunctionAgentflow:'rewrite the custom function as a code step or a tool plugin.',executeFlowAgentflow:'import that flow too and add it as a Workflow tool.',
          iterationAgentflow:'Studio has no iteration step; an autonomous agent can process lists.',toolAgentflow:'connect the tool to an agent instead.'}[d.name]||'this '+(d.type||d.name)+' step has no Studio equivalent and was left out.'))
      }
    }
