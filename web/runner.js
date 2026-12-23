@@ -88,6 +88,9 @@ function chatMarkdown(html){
    .replace(/^([ \t]*)[-*] (?=\S)/gm,'$1• ')
 }
 function chatText(s){
+ return answerParts(s).map(p=>p.chart?chartSvg(p.chart):chatLines(p.text)).join('')
+}
+function chatLines(s){
  return chatMarkdown(esc(s)).replace(/^Download · (.+?) → (\/agent-files\/[a-f0-9]{32}\/[^\s<>"']+)$/gm,
    // Charts and other images also show in the answer.
    (line,label,link)=>'<a class="download" href="'+link+'" download>'+icon('Download',14)+' '+label+'</a>'+(/\.(png|jpe?g|gif|webp|svg)$/i.test(link)?'<img class="chartPreview" src="'+link+'" alt="'+label+'" loading="lazy">':'')).replace(/^https:\/\/news\.google\.com\/(?:rss\/)?articles\/[^\s<>"']+$/gm,

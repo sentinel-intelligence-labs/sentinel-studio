@@ -7,7 +7,7 @@ const remote=require('../web/runtime/remote')
 // Loads the browser's package builder with the runtime functions it serializes.
 function builder(){
   const el=new Proxy(function(){},{get:(f,k)=>k==='then'?undefined:el,set:()=>true,apply:()=>el})
-  const context=vm.createContext({createWorkflow,...remote,...require('../web/runtime/autonomy'),...require('../web/runtime/workspace'),...require('../web/runtime/security'),console,$:()=>el,icon:()=>'',document:el,window:el,location:{}})
+  const context=vm.createContext({createWorkflow,...remote,...require('../web/runtime/chart'),...require('../web/runtime/autonomy'),...require('../web/runtime/workspace'),...require('../web/runtime/security'),console,$:()=>el,icon:()=>'',document:el,window:el,location:{}})
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','web','deploy.js'),'utf8')+'\nthis.packageFiles=packageFiles',context)
   return context.packageFiles
 }
@@ -142,4 +142,11 @@ test('prices saved in Models go into MODEL_PRICES for the models the package use
   assert.match(text,/MODEL_PRICES=DeepSeek\/deepseek-flash=0\.15\/0\.6\b/)
   assert.ok(!text.includes('deepseek-v4-pro=0.66'),'only models the agent uses')
   assert.ok(!Object.values(builder()(remote.deploymentSpec(priced),'x')).join('\n').includes('MODEL_PRICES=De'))
+})
+
+test('the deployed chat page carries the chart code and its script parses',()=>{
+  const page=builder()(remote.deploymentSpec(project),'x')['chat.html']
+  const scripts=[...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1])
+  assert.ok(scripts.some(s=>s.includes('function chartSvg(')&&s.includes('function answerParts(')))
+  for(const s of scripts)new vm.Script(s)
 })

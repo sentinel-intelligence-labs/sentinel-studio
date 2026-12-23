@@ -165,7 +165,9 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(network&&(r=>r?.versions.find(v=>v.number===r.live)?.project.nodes.some(n=>n.toolMode==='Autonomous'))(read(id)))return json(403,{error:'This agent works autonomously and runs on the Studio computer only.'})
    if(!admin&&req.method==='GET'){
      res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
-     return res.end(fs.readFileSync(path.join(__dirname,'..','web','local-chat.html')))
+     // The page draws charts in answers with the same code as Studio, inlined because the page allows inline scripts only.
+     const charts=fs.readFileSync(path.join(__dirname,'..','web','runtime','chart.js'),'utf8')
+     return res.end(fs.readFileSync(path.join(__dirname,'..','web','local-chat.html'),'utf8').replace('<script>',()=>'<script>\n'+charts+'\n'))
    }
    if(!security.sameOrigin(req,'http://'+req.headers.host))return json(403,{error:'Use Studio on this computer.'})
    let body='',data

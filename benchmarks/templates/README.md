@@ -23,6 +23,8 @@ kind of search, and compares the results.
   region `wt-wt`, which the current `ddgs` library rejects (every search came back empty), so the runner uses `us-en`;
   and it treats a search snippet longer than 100 characters as the page's full text and never scrapes it, so the
   runner passes only titles and links and GPT Researcher scrapes every result, as it does with Tavily.
+- Since December 2026, Deep research first shows a research plan for the user to edit and can add charts to its report.
+  The runner approves the plan unchanged. The Deep research scores below were measured before these two changes.
 - Scoring ([judge.cjs](judge.cjs)): a blind pairwise comparison by DeepSeek V4 Pro, run twice per input with the order
   swapped. Deep research uses the criteria of DeepResearch Bench (comprehensiveness, depth, instruction following,
   readability); wiki articles use those of the STORM paper (interest, organization, relevance, coverage,

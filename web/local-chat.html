@@ -28,8 +28,8 @@ function showAttached(){
 }
 document.getElementById('files').onchange=async e=>{
  for(const f of e.target.files){
-  if(attachments.length>=4){t=>statusLine.textContent=t('Attach up to four images or PDF files.');break}
-  if(attachments.reduce((n,a)=>n+a.size,0)+f.size>10e6){t=>statusLine.textContent=t(f.name+' is too large: attachments are limited to 10 MB in all.');continue}
+  if(attachments.length>=4){statusLine.textContent='Attach up to four images or PDF files.';break}
+  if(attachments.reduce((n,a)=>n+a.size,0)+f.size>10e6){statusLine.textContent=f.name+' is too large: attachments are limited to 10 MB in all.';continue}
   const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=no;r.readAsDataURL(f)})
   attachments.push({name:f.name,type:f.type,size:f.size,data})
  }
@@ -74,7 +74,15 @@ async function forgetTeam(){
 remember.onchange=async()=>{
  if(!remember.checked)try{await forgetTeam()}catch(e){statusLine.textContent=e.message}
 }
-const add=(text,kind)=>{by('empty').hidden=true;const el=document.createElement('p');if(kind==='answer'&&info?.papers){
+const add=(text,kind)=>{by('empty').hidden=true
+// Charts in an answer show as SVG between its paragraphs.
+const parts=kind==='answer'?answerParts(text):[]
+if(parts.some(p=>p.chart)){
+ const box=document.createElement('div');box.className=kind
+ for(const p of parts)if(p.chart)box.insertAdjacentHTML('beforeend',chartSvg(p.chart));else if(p.text.trim()){const t=document.createElement('div');t.textContent=p.text.trim();box.append(t)}
+ by('log').append(box);by('log').scrollTop=by('log').scrollHeight;return
+}
+const el=document.createElement('p');if(kind==='answer'&&info?.papers){
  for(const part of text.split(/(https:\/\/(?:doi\.org|openalex\.org)\/[^\s<>"\]]+)/gi)){
    if(/^https:\/\/(?:doi\.org|openalex\.org)\//i.test(part)){
      const a=document.createElement('a');a.href=part;a.textContent=part;a.rel='noopener noreferrer';a.target='_blank';el.append(a)

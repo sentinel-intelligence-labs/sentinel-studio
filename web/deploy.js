@@ -34,7 +34,7 @@ const chatPage=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name=
 main{margin:5vh auto;max-width:690px;padding:24px}small{color:#3267ef;font-weight:650}
 input,textarea,button{font:inherit;padding:12px;border:1px solid #d6deed;border-radius:10px;width:100%;margin:6px 0 14px}
 button{background:#3267ef;color:white;cursor:pointer;border:none}button:disabled{opacity:.5}.attach{display:inline-block;cursor:pointer;color:#3267ef;font-weight:600;margin:0 0 8px}.link{background:none;color:#3267ef;width:auto;padding:0 4px;margin:0;text-decoration:underline}#attached{display:block;margin-bottom:8px}
-p{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:14px;padding:16px;line-height:1.6}
+p,div.reply{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:14px;padding:16px;line-height:1.6}
 .user{background:#e6eeff;margin-left:12%}label,aside{font-size:14px;color:#495979}aside{margin-bottom:16px}
 .steps{background:white;border-radius:14px;padding:10px 16px;margin:0 0 16px;font-size:14px;color:#495979}.steps summary{cursor:pointer}.steps ol{margin:8px 0 0;padding-left:22px;line-height:1.5}
 .rate{display:flex;gap:8px;margin:-8px 0 12px}.rate button{width:auto;margin:0;padding:4px 10px;background:white;border:1px solid #d6deed;color:#172340}
@@ -45,6 +45,7 @@ p{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:14p
 <section aria-live="polite"></section><label><span id="caption">Message</span><textarea id="message" required rows="3" maxlength="8000"></textarea></label>
 <label class="attach" title="Attach images or PDF files for the agent to read">Attach<input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden></label><small id="attached"></small><button>Send</button><button type="button" id="decline" hidden>Decline and stop</button><aside id="status" role="status"></aside></form></main>
 <script>
+${[chartSpec,answerParts,chartNumber,chartSvg].join('\n')}
 const token=document.querySelector('#token'),entry=document.querySelector('#message'),button=document.querySelector('button'),info=document.querySelector('#status')
 const decline=document.querySelector('#decline'),caption=document.querySelector('#caption')
 let session,review,steps
@@ -57,8 +58,8 @@ function showAttached(){
 }
 document.getElementById('files').onchange=async e=>{
  for(const f of e.target.files){
-  if(attachments.length>=4){t=>info.textContent=t('Attach up to four images or PDF files.');break}
-  if(attachments.reduce((n,a)=>n+a.size,0)+f.size>10e6){t=>info.textContent=t(f.name+' is too large: attachments are limited to 10 MB in all.');continue}
+  if(attachments.length>=4){info.textContent='Attach up to four images or PDF files.';break}
+  if(attachments.reduce((n,a)=>n+a.size,0)+f.size>10e6){info.textContent=f.name+' is too large: attachments are limited to 10 MB in all.';continue}
   const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=no;r.readAsDataURL(f)})
   attachments.push({name:f.name,type:f.type,size:f.size,data})
  }
@@ -92,6 +93,13 @@ function resetReview(){
 token.oninput=()=>{session=undefined;resetReview();document.querySelector('section').replaceChildren()}
 decline.onclick=()=>send(false)
 function add(text,kind){
+ // Charts in a reply show as SVG between its paragraphs.
+ const parts=kind==='reply'?answerParts(text):[]
+ if(parts.some(x=>x.chart)){
+  const box=document.createElement('div');box.className=kind
+  for(const x of parts)if(x.chart)box.insertAdjacentHTML('beforeend',chartSvg(x.chart));else if(x.text.trim()){const t=document.createElement('div');t.textContent=x.text.trim();box.append(t)}
+  return document.querySelector('section').append(box)
+ }
  const p=document.createElement('p');p.className=kind
  // Files an autonomous agent shared arrive as Download lines and become links.
  text.split('\\n').forEach((line,i)=>{

@@ -35,7 +35,7 @@ const only=process.env.ONLY?process.env.ONLY.split(',').map(Number):questions.ma
      const t0=Date.now();let totals=''
      for(let k=0;k<900;k++){
        await p.waitForTimeout(2000)
-       // Skip the optional Tavily key and allow online requests.
+       // Skip the optional Tavily key, allow online requests and approve the Deep research plan unchanged.
        if(await p.$('#modal[open]'))await p.click(await p.$('#serviceAsk')?'#modal[open] #cancel':'#modal[open] #confirm')
        totals=await p.evaluate(()=>[...document.querySelectorAll('.totals')].at(-1)?.textContent||'').catch(()=>totals)||totals
        if(k>2&&!await p.evaluate(()=>busy))break

@@ -114,6 +114,16 @@ assert.ok(await p.evaluate(()=>{
    return agents.length>=3&&agents.every(n=>n.model===preferred)&&localAssistant().nodes[0].model.startsWith('device:')&&before===JSON.stringify(workspace.projects)
  }finally{workspace.defaultModel=saved}
 }))
+// Deep research asks the user to review its plan before searching, and charts in answers are drawn.
+assert.ok(await p.evaluate(()=>{
+ const g=deepResearch().graph,named=s=>g.nodes.find(n=>n.name===s),review=named('Review the plan')
+ const into=n=>g.edges.filter(([,b])=>b===n.id).map(([a])=>a)
+ return review.type==='approval'&&into(review).includes(named('Plan research').id)&&into(named('Search')).includes(review.id)&&into(named('Write report')).includes(review.id)
+}))
+assert.ok(await p.evaluate(()=>{
+ const html=chatText('Before\n```chart\n{"type":"bar","labels":["A","B"],"series":[{"name":"X","values":[1,2]}]}\n```\nAfter **bold**')
+ return html.includes('<figure class="answerChart">')&&html.includes('<strong>bold</strong>')&&!html.includes('```')
+}))
 console.log('menus OK')
 await c('#tracking');await c('#traceToggle');await c('#traceToggle');await c('#panel .close')
 await c('#projects');await c('#resumeProject')
