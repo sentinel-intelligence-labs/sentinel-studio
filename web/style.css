@@ -88,7 +88,7 @@ dialog .actions{justify-content:end;margin-top:20px}
 #panel.chat{width:350px}
 @media(max-width:1250px){:root{--left:260px;--right:270px}.section{padding:16px}.brand{font-size:17px}}
 @media(max-width:1000px){#saved{display:none}#panel,#panel.chat{position:absolute;right:0;top:66px;bottom:0;box-shadow:-8px 0 20px #2135580c;max-width:88vw}#library{position:absolute;top:66px;bottom:0}.project{border:0;padding:0}header{gap:4px;padding:0 8px}.brand{font-size:0}.brand span{margin:0}}
-@media(max-width:650px){#undo,#redo,.actions i,#security span{display:none}#run{padding:10px}.brand svg{margin:0}.bar{left:9px}.project{flex:1}.actions{gap:0}}
+@media(max-width:650px){.actions i,#security span{display:none}#run{padding:10px}.brand svg{margin:0}.bar{left:9px}.project{flex:1}.actions{gap:0}}
 /* Workspace chrome */
 header{height:60px;gap:22px}
 #menus,#workspace,#tabs,.tab,.segments{display:flex;align-items:center}
