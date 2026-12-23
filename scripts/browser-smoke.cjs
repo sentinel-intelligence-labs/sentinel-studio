@@ -37,7 +37,8 @@ await c('#modal .close')
 await p.setViewportSize({width:1440,height:900})
 await modal('#homeConnections');await modal('#describeAgent');await modal('#chooseKit');await c('#blankProject')
 await modal('#startTemplate');await modal('#startTask');await c('#startAgent')
-// Block settings replace the component list; the back button brings it back.
+// The run panel stays closed until Test & deploy; block settings replace the component list.
+if(await p.isVisible('#panel'))throw Error('The run panel should start closed')
 if(await p.locator('#library').isVisible()||!await p.locator('#settings').isVisible())throw Error('Agent settings should take the place of the components')
 await c('#settings .back')
 if(!await p.locator('#library').isVisible()||await p.locator('#settings').isVisible())throw Error('Back should return to the components')
