@@ -11,7 +11,7 @@ const key='a'.repeat(40)
 
 function builder(){
   const el=new Proxy(function(){},{get:(f,k)=>k==='then'?undefined:el,set:()=>true,apply:()=>el})
-  const context=vm.createContext({createWorkflow,...remote,...require('../web/runtime/chart'),...require('../web/runtime/autonomy'),...require('../web/runtime/workspace'),...require('../web/runtime/security'),console,$:()=>el,icon:()=>'',document:el,window:el,location:{}})
+  const context=vm.createContext({createWorkflow,...remote,...require('../web/runtime/chart'),...require('../web/runtime/chat-page'),...require('../web/runtime/shell'),...require('../web/runtime/pdf'),...require('../web/runtime/autonomy'),...require('../web/runtime/workspace'),...require('../web/runtime/security'),console,$:()=>el,icon:()=>'',document:el,window:el,location:{}})
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','web','deploy.js'),'utf8')+'\nthis.packageFiles=packageFiles',context)
   return context.packageFiles
 }
@@ -80,7 +80,7 @@ test('a deployed autonomous agent runs code in the sandbox and shares a file for
   const url='http://127.0.0.1:'+server.address().port
   const res=await fetch(url+'/chat',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({message:'Make a table of squares as a CSV file',stream:true})})
   const lines=(await res.text()).trim().split('\n').map(l=>JSON.parse(l))
-  assert.ok(lines.some(l=>/Analyst · Running code/.test(l.progress||'')),'progress names the step: '+JSON.stringify(lines.slice(0,-1)))
+  assert.ok(lines.some(l=>/Analyst · Running Python/.test(l.progress||'')),'progress names the step: '+JSON.stringify(lines.slice(0,-1)))
   assert.deepEqual(lines.filter(l=>l.step).map(l=>l.step),["Analyst · Running code · with open('squares.csv','w',newline='') as f:",'Analyst · Sharing · squares.csv','Analyst · Shared · squares.csv'])
   const reply=lines.at(-1)
   assert.match(reply.answer,/Made the table of squares\./)
@@ -94,4 +94,113 @@ test('a deployed autonomous agent runs code in the sandbox and shares a file for
   assert.equal((await file.text()).replace(/\r/g,''),'n,square\n1,1\n2,4\n3,9\n')
   assert.equal((await fetch(url+'/files/'+'0'.repeat(32)+'/squares.csv')).status,404)
   assert.equal((await fetch(url+link[1].replace('squares.csv','../data/workflow.json'))).status,404)
+})
+
+// The shell setting works the same once deployed: the person chatting allows each command; an API call or schedule,
+// with nobody to ask, is refused and the agent is told why.
+test('a deployed agent runs a shell command the chat allows, and is refused one when nobody can be asked',{skip:!require('../web/runtime/shell').shellKinds().length&&'no shell'},async t=>{
+  const kind=require('../web/runtime/shell').shellKinds()[0]
+  const spec=remote.deploymentSpec(project({code:false,extensions:{shell:true}}))
+  assert.equal(spec.project.nodes.find(n=>n.id==='a').extensions.shell,true)
+  const dir=write(builder()(spec,'x'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}))
+  const offered=[]
+  const model=http.createServer((req,res)=>{
+    let body='';req.on('data',c=>body+=c);req.on('end',()=>{
+      const r=JSON.parse(body),results=r.messages.filter(m=>m.role==='tool')
+      offered.push(r.tools.map(x=>x.function.name))
+      const message=results.length?{role:'assistant',content:'Result: '+results[0].content}:
+        {role:'assistant',content:null,tool_calls:[{id:'c0',type:'function',function:{name:'run_shell',arguments:JSON.stringify({command:'echo shell-ok',shell:kind})}}]}
+      res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message,finish_reason:'stop'}],usage:{prompt_tokens:10,completion_tokens:5}}))
+    })
+  })
+  await new Promise(r=>model.listen(0,'127.0.0.1',r));t.after(()=>model.close())
+  const {createAgentServer}=require(path.join(dir,'runtime.cjs'))
+  const server=createAgentServer({AGENT_TOKEN:key,LOCAL_MODEL_URL:'http://127.0.0.1:'+model.address().port+'/v1/chat/completions',LOG_REQUESTS:'0'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close())
+  const url='http://127.0.0.1:'+server.address().port,headers={Authorization:'Bearer '+key,'Content-Type':'application/json'}
+  // The chat page: the command waits for Allow, then runs.
+  const res=await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({message:'Check the shell',stream:true})})
+  const lines=[];let buffer=''
+  for await(const chunk of res.body.pipeThrough(new TextDecoderStream())){
+    buffer+=chunk;const parts=buffer.split('\n');buffer=parts.pop()
+    for(const part of parts.filter(Boolean)){
+      const line=JSON.parse(part);lines.push(line)
+      if(line.act==='ask'){
+        assert.equal(line.command,'echo shell-ok')
+        // Someone else's answer is refused; the chat's own is taken.
+        assert.equal((await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({action:'approve',ask:'0'.repeat(32),allow:true})})).status,404)
+        assert.equal((await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({action:'approve',ask:line.ask,allow:true})})).status,200)
+      }
+    }
+  }
+  assert.ok(lines.some(l=>l.act==='code'&&/echo shell-ok/.test(l.text)))
+  assert.ok(lines.some(l=>l.act==='asked'&&l.allow===true))
+  assert.ok(lines.some(l=>l.act==='out'&&/shell-ok/.test(l.text)))
+  assert.match(lines.at(-1).answer,/Result: Finished[\s\S]*shell-ok/)
+  assert.ok(offered[0].includes('run_shell'))
+  // An API call without the chat stream has nobody to ask.
+  const api=await (await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({message:'Check the shell'})})).json()
+  assert.match(api.answer,/Result: Nobody is chatting in this run/)
+})
+
+test('the shell setting reaches a deployment only when it is on',()=>{
+  const spec=remote.deploymentSpec(project({code:false,extensions:{specialists:0}}))
+  assert.equal(spec.project.nodes.find(n=>n.id==='a').extensions.shell,undefined)
+})
+
+// Server packages carry pdf.js, so a deployed agent reads PDF files as it does in Studio.
+test('a deployed agent reads an attached PDF with read_pdf from the package',async t=>{
+  const vendor=path.join(__dirname,'..','web','vendor')
+  const pdfjs=Object.fromEntries(['pdf.min.mjs','pdf.worker.min.mjs','pdfjs-LICENSE'].map(f=>[f,fs.readFileSync(path.join(vendor,f),'utf8')]))
+  const files=builder()(remote.deploymentSpec(project({code:false})),'x',{pdfjs})
+  assert.ok(files['vendor/pdf.min.mjs']&&files['vendor/pdf.worker.min.mjs'])
+  assert.match(files.Dockerfile,/COPY vendor\/ \.\/vendor\//)
+  assert.match(files['.dockerignore'],/!vendor\//)
+  const dir=write(files)
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}))
+  const model=http.createServer((req,res)=>{
+    let body='';req.on('data',c=>body+=c);req.on('end',()=>{
+      const r=JSON.parse(body),results=r.messages.filter(m=>m.role==='tool')
+      const message=results.length?{role:'assistant',content:'Read: '+results[0].content}:
+        {role:'assistant',content:null,tool_calls:[{id:'c0',type:'function',function:{name:'read_pdf',arguments:JSON.stringify({path:'data/invoice.pdf'})}}]}
+      res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message,finish_reason:'stop'}],usage:{prompt_tokens:10,completion_tokens:5}}))
+    })
+  })
+  await new Promise(r=>model.listen(0,'127.0.0.1',r));t.after(()=>model.close())
+  const {createAgentServer}=require(path.join(dir,'runtime.cjs'))
+  const server=createAgentServer({AGENT_TOKEN:key,LOCAL_MODEL_URL:'http://127.0.0.1:'+model.address().port+'/v1/chat/completions',LOG_REQUESTS:'0'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close())
+  const stream='BT /F1 14 Tf 72 720 Td (Invoice 4471 total 1250 EUR) Tj ET'
+  const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+  let pdf='%PDF-1.4\n';const at=[];objs.forEach((o,i)=>{at.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n'})
+  const x=pdf.length;pdf+='xref\n0 6\n0000000000 65535 f \n'+at.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+x+'\n%%EOF\n'
+  const reply=await (await fetch('http://127.0.0.1:'+server.address().port+'/chat',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+    body:JSON.stringify({message:'What is the total?',attachments:[{name:'invoice.pdf',type:'application/pdf',data:Buffer.from(pdf).toString('base64')}]})})).json()
+  assert.match(reply.answer,/Read: data\/invoice\.pdf · 1 page[\s\S]*Invoice 4471 total 1250 EUR/)
+})
+test('a deployed agent hands parts to specialists that work at the same time, as in the test panel',async t=>{
+  const files=builder()(remote.deploymentSpec(project({code:false,extensions:{specialists:2,depth:1}})),'x',{})
+  const dir=write(files)
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}))
+  // Each specialist's first request waits until both have asked: the run only finishes if they work together.
+  let waiting=0,release;const both=new Promise(r=>release=r)
+  const model=http.createServer((req,res)=>{
+    let body='';req.on('data',c=>body+=c);req.on('end',async()=>{
+      const r=JSON.parse(body),role=/Your specialist role: (\w+)/.exec(r.messages[0].content)?.[1],results=r.messages.filter(m=>m.role==='tool')
+      const call=(id,args)=>({id,type:'function',function:{name:'spawn_agent',arguments:JSON.stringify(args)}})
+      let message
+      if(role){if(++waiting===2)release();await Promise.race([both,new Promise(ok=>setTimeout(ok,5000))]);message={role:'assistant',content:role+' report'}}
+      else message=results.length?{role:'assistant',content:'Combined: '+results.map(m=>/(North|South) report/.exec(m.content)?.[0]).join(', ')}:
+        {role:'assistant',content:null,tool_calls:[call('a',{role:'North',task:'Research the north.',files:[]}),call('b',{role:'South',task:'Research the south.',files:[]})]}
+      res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message,finish_reason:'stop'}],usage:{prompt_tokens:10,completion_tokens:5}}))
+    })
+  })
+  await new Promise(r=>model.listen(0,'127.0.0.1',r));t.after(()=>model.close())
+  const {createAgentServer}=require(path.join(dir,'runtime.cjs'))
+  const server=createAgentServer({AGENT_TOKEN:key,LOCAL_MODEL_URL:'http://127.0.0.1:'+model.address().port+'/v1/chat/completions',LOG_REQUESTS:'0'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close())
+  const reply=await (await fetch('http://127.0.0.1:'+server.address().port+'/chat',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({message:'Compare the regions.'})})).json()
+  assert.equal(waiting,2)
+  assert.equal(reply.answer,'Combined: North report, South report')
 })

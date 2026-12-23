@@ -30,10 +30,8 @@ foreach ($edition in 'Windows-x64','Team') {
   }
   New-Item -ItemType Directory -Path (Join-Path $folder 'backend') | Out-Null
   New-Item -ItemType Directory -Path (Join-Path $folder 'scripts') | Out-Null
-  # The whole web folder: pages, scripts, tool modules and vendor files. local-chat.html serves local deployments,
-  # which only the desktop edition has.
+  # The whole web folder: pages, scripts, tool modules and vendor files.
   Copy-Item -LiteralPath 'web' -Destination $folder -Recurse
-  if ($edition -ne 'Windows-x64') { Remove-Item -LiteralPath (Join-Path $folder 'web/local-chat.html') }
   foreach ($file in $files) {
     if ($file -like 'backend/*') { Copy-Item -LiteralPath $file -Destination (Join-Path $folder 'backend') }
     elseif ($file -eq 'scripts/studio-cli.cjs') { Copy-Item -LiteralPath $file -Destination (Join-Path $folder 'scripts') }

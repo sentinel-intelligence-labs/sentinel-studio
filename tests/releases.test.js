@@ -30,11 +30,14 @@ test('release survives restart, supports restore, enforces revision checks and o
  assert.equal((await post({action:'pause',id,revision})).code,422)
  const restored=await post({action:'restore',id,revision:next.revision,number:1})
  assert.equal((await post({message:'Hi',revision:restored.revision},route)).answer,'HI')
- assert.equal((await post({action:'delete',id,revision:restored.revision})).code,422)
  const paused=await post({action:'pause',id,revision:restored.revision})
  assert.equal((await post({message:'Hi',revision:paused.revision},route)).code,409)
  assert.equal((await post({action:'delete',id,revision:paused.revision})).deleted,true)
  assert.equal((await post({action:'info'},route)).code,404)
+ // A live agent is deleted in one step, without pausing it first.
+ const other=await post({action:'publish',project:flow('Uppercase')})
+ assert.equal((await post({action:'delete',id:other.id,revision:other.revision})).deleted,true)
+ assert.equal((await post({action:'list'})).items.length,0)
 })
 test('desktop publication refuses external origins, hosted models, uninstalled models and local-only projects',async t=>{
  const {post}=await setup(t)
@@ -132,7 +135,8 @@ test('with this computer\'s keys, local agents use cloud models and can be share
 })
 
 test('desktop team findings survive restart only with explicit opt-in, and can be forgotten',async t=>{
- const device={status:()=>({models:[{id:'demo',installed:true}]}),generate:async(_,messages)=>{
+ // Like the real local engine, status answers asynchronously.
+ const device={status:async()=>({models:[{id:'demo',installed:true}]}),generate:async(_,messages)=>{
    const prior=messages.filter(m=>m.role==='assistant').map(m=>m.content)
    return {answer:prior.length?'Recovered '+prior.join(' '):'First turn'}
  }}

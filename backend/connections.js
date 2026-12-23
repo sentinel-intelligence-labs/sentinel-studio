@@ -18,7 +18,7 @@ function connections(dir,keys,base=process.env){
    const out={...base}
    const hosts=[...new Set([...(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean),...data.hosts])]
    if(hosts.length)out.STUDIO_HTTP_HOSTS=hosts.join(',')
-   for(const p of ['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek']){const v=keys.get(p);if(v)out[providerKey(p)]=v}
+   for(const p of ['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter']){const v=keys.get(p);if(v)out[providerKey(p)]=v}
    if(keys.get('Tavily'))out.TAVILY_API_KEY=keys.get('Tavily')
    if(keys.get('GitHub'))out.GITHUB_TOKEN=keys.get('GitHub')
    for(const name of keys.list().filter(k=>k.startsWith('conn:'))){

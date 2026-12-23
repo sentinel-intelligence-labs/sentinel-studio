@@ -1,4 +1,6 @@
-const http=require('node:http'),fs=require('node:fs')
+const http=require('node:http'),fs=require('node:fs'),crypto=require('node:crypto')
+// Shell commands that wait for the person's Allow or Deny, by request id.
+const approvals=new Map()
 // Ports, folders and time limits: backend/config.js, set in studio.config.json or environment variables.
 const {config}=require('./backend/config')
 const port=config.port
@@ -81,7 +83,7 @@ async function handle(req,res,teamOrigin){
    res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'})
    if(!desktop||teamOrigin)return res.end('window.studioTeam=null')
    let disk
-   try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),folder:dataDir}}
+   try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),folder:dataDir}}
    catch{disk={error:'Could not read workspace.json in the Studio data folder. Restore workspace.previous.json or move the file aside, then reload.'}}
    return res.end('window.studioTeam=null;window.studioDisk=JSON.parse('+JSON.stringify(JSON.stringify(disk))+')')
  }
@@ -119,13 +121,15 @@ async function handle(req,res,teamOrigin){
  res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Content-Security-Policy':security.pagePolicy})
  return res.end(fs.readFileSync(file))
  }
- if(!['/generate','/agent','/device','/research','/mcp','/functions','/keys','/provider-models','/http-tool','/tool','/connections','/action','/sources'].includes(req.url)||!security.sameOrigin(req,teamOrigin||'http://'+host))return json(403,{error:'Request denied'})
+ if(!['/generate','/agent','/device','/research','/mcp','/functions','/keys','/provider-models','/http-tool','/tool','/connections','/action','/sources','/speech','/transcribe','/imagegen'].includes(req.url)||!security.sameOrigin(req,teamOrigin||'http://'+host))return json(403,{error:'Request denied'})
  if(teamOrigin&&req.url==='/device')return json(403,{error:'Use the Windows edition for on-device models.'})
+ if(teamOrigin&&req.url==='/imagegen')return json(403,{error:'Use the Windows edition to create images on this computer.'})
+ if(teamOrigin&&req.url==='/speech')return json(403,{error:'Use the Windows edition for speech to text on this computer.'})
  try{
  let body=''
  req.setEncoding('utf8')
  // Autonomous runs may carry data files attached to the chat, so /agent accepts more.
- const most=req.url==='/agent'?40e6:req.url==='/generate'?15e6:600000
+ const most=req.url==='/agent'||req.url==='/transcribe'?40e6:req.url==='/generate'?15e6:600000
  for await(const chunk of req){body+=chunk;if(body.length>most)return json(413,{error:req.url==='/agent'?'Attached files are limited to 25 MB in all.':'Shorten the notes or question.'})}
  const {provider,model,key,instructions,input,passages,history,action,limit,temperature,focus,stream,tools,json:format,options,setup,source,images:attached}=JSON.parse(body)
  let images
@@ -156,18 +160,40 @@ async function handle(req,res,teamOrigin){
    catch(e){return json(422,{error:e.message})}
  }
  if(req.url==='/provider-models'){
-   if(!['Anthropic','Gemini','DeepSeek'].includes(provider))return json(400,{error:'Choose Claude, Gemini or DeepSeek.'})
+   if(!['Anthropic','Gemini','DeepSeek','OpenAI','OpenRouter'].includes(provider))return json(400,{error:'Choose Claude, Gemini, OpenAI, DeepSeek or OpenRouter.'})
+   // OpenRouter publishes its models, with names and prices, without a key.
+   if(provider==='OpenRouter'){
+     try{return json(200,{...require('./backend/model-catalog').openRouter(await (await fetch('https://openrouter.ai/api/v1/models',{redirect:'error',signal:AbortSignal.timeout(15000)})).json()),source:'provider'})}
+     catch{return json(502,{error:'Could not load the OpenRouter model list.'})}
+   }
    if(desktop)await desktop.keys.ready
    const token=key||saved(provider)||(!teamOrigin&&process.env[providerKey(provider)])
-   if(!token)return json(400,{error:'Add your '+(provider==='Anthropic'?'Claude':provider)+' key first.'})
+   // The public catalog names and dates models. Without a key, its latest chat models are the list.
+   const catalog=require('./backend/model-catalog')
+   let known=[]
+   try{known=catalog.released(await catalog.load(),provider)}catch{}
+   if(!token){
+     const list=catalog.chat(known,provider)
+     if(!list.length)return json(502,{error:'Could not load the latest models. Paste your key to list them.'})
+     return json(200,{models:list.map(m=>m.id),names:catalog.names(list),source:'catalog'})
+   }
    try{
      const claude=provider==='Anthropic'
-     const response=await fetch(claude?'https://api.anthropic.com/v1/models?limit=100':provider==='DeepSeek'?'https://api.deepseek.com/models':'https://generativelanguage.googleapis.com/v1beta/openai/models',{redirect:'error',signal:AbortSignal.timeout(10000),
+     const response=await fetch(claude?'https://api.anthropic.com/v1/models?limit=100':provider==='DeepSeek'?'https://api.deepseek.com/models':provider==='OpenAI'?'https://api.openai.com/v1/models':'https://generativelanguage.googleapis.com/v1beta/openai/models',{redirect:'error',signal:AbortSignal.timeout(10000),
        headers:claude?{'x-api-key':token,'anthropic-version':'2026-10-21'}:{Authorization:'Bearer '+token}})
      const data=await response.json().catch(()=>null)
      if(!response.ok)return json(502,{error:failure(provider,'',response.status,data)})
-     const ids=(data?.data||[]).map(m=>String(m.id||'').replace(/^models\//,'')).filter(id=>/^[\w./:-]{1,150}$/.test(id)&&(claude||provider==='DeepSeek'||/^gemini/.test(id)&&!/embedding|image|tts|audio/.test(id)))
-     return json(200,{models:[...new Set(ids)]})
+     // Newest first: Claude lists its models that way; OpenAI gives creation times; Gemini names carry the version.
+     // OpenAI and Gemini also list models that cannot chat, such as speech, image and embedding models.
+     const version=id=>Number(id.match(/(\d+(?:\.\d+)?)/)?.[1]||0)
+     const list=(data?.data||[]).map(m=>({id:String(m.id||'').replace(/^models\//,''),name:claude&&typeof m.display_name==='string'?m.display_name.slice(0,80):undefined,created:Number(m.created)||0}))
+       .filter(m=>/^[\w./:-]{1,150}$/.test(m.id)&&(claude||provider==='DeepSeek'||
+         provider==='OpenAI'&&/^(gpt-|o\d|chatgpt-)/.test(m.id)&&!/audio|realtime|tts|transcribe|image|search|embedding|instruct|moderation/.test(m.id)||
+         provider==='Gemini'&&/^gemini/.test(m.id)&&!/embedding|image|tts|audio|live/.test(m.id)))
+     if(provider==='OpenAI')list.sort((a,b)=>b.created-a.created)
+     if(provider==='Gemini')list.sort((a,b)=>version(b.id)-version(a.id))
+     const ids=catalog.order([...new Set(list.map(m=>m.id))],known)
+     return json(200,{models:ids,names:{...catalog.names(known),...Object.fromEntries(list.filter(m=>m.name).map(m=>[m.id,m.name]))},source:'provider'})
    }catch{return json(502,{error:'Could not load the '+provider+' model list.'})}
  }
  if((limit!==undefined&&(!Number.isInteger(limit)||limit<1||limit>16384))||(temperature!==undefined&&!(typeof temperature==='number'&&temperature>=0&&temperature<=2)))return json(400,{error:'Check the model output settings.'})
@@ -190,8 +216,14 @@ async function handle(req,res,teamOrigin){
      if(!supported)return json(403,{error:'The code sandbox runs in the Windows desktop edition.'})
      try{await sb.prepare();return json(200,{code:true,data:sb.dataReady(),supported})}catch(e){return json(422,{error:e.message})}
    }
+   // The person's answer to a shell command the agent wants to run.
+   if(action==='approve'){
+     const decide=approvals.get(b.id)
+     if(!decide)return json(404,{error:'This request has ended.'})
+     decide(b.allow===true)
+     return json(200,{ok:true})
+   }
    const {task,skills=[],blocks=[],documents=[],turns,toolLimit,code:allowCode}=b
-   if(images&&provider==='On device')return json(400,{error:'On-device models can\'t see images or PDF files yet. Choose a Claude, Gemini or OpenAI model for this agent.'})
    if(b.extensions!=null&&(typeof b.extensions!=='object'||JSON.stringify(b.extensions).length>12000))return json(400,{error:'Check agent capabilities.'})
    if(toolLimit!==undefined&&(!Number.isSafeInteger(toolLimit)||toolLimit<0))return json(400,{error:'Check the tool call limit.'})
    if(typeof task!=='string'||!task.trim()||task.length>20000)return json(400,{error:'Write a task of up to 20,000 characters.'})
@@ -213,6 +245,8 @@ async function handle(req,res,teamOrigin){
    const token=device?'':key||saved(provider)||(!teamOrigin&&process.env[providerKey(provider)])
    if(!device&&!token)return json(400,{error:(provider==='Anthropic'?'Claude':provider)+' isn’t connected yet. Open Models and add your key.'})
    const remote=require('./web/runtime/remote'),abort=new AbortController()
+   // The project's image engine, checked the same way as in a deployment.
+   const draw=b.draw&&remote.imageMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['images'],draw:b.draw.engine,drawModel:b.draw.model}]})
    res.on('close',()=>abort.abort())
    const signal=AbortSignal.any([abort.signal,AbortSignal.timeout(20*60*1000)])
    const env=desktop&&!teamOrigin?desktop.connections.env():process.env
@@ -224,17 +258,32 @@ async function handle(req,res,teamOrigin){
    if(services!==undefined&&!(services&&typeof services==='object'&&Object.entries(services).every(([k,v])=>['Tavily','GitHub'].includes(k)&&(v==null||typeof v==='string'&&v.length<=400))))return json(400,{error:'Check the service keys.'})
    const tavily=services?.Tavily||saved('Tavily')||(!teamOrigin&&process.env.TAVILY_API_KEY)
    const github=services?.GitHub||saved('GitHub')||(!teamOrigin&&process.env.GITHUB_TOKEN)
+   // A local model reads attached PDF files as text extracted here.
+   if(device&&images)try{images=await require('./backend/pdf-text').localAttachments(images,local.attachmentRoom(model))}catch(e){return json(400,{error:e.message})}
    const turn=device?async r=>{
-     const out=await local.generate(model,remote.agentMessages(r),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:limit||4096,temperature:temperature??0.2})
+     const out=await local.generate(model,remote.agentMessages({...r,provider:'On device'}),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:limit||4096,temperature:temperature??0.2,onTokens:r.onTokens})
      return remote.agentReply(out.message,out.usage)
    }:r=>remote.agentTurn({...r,provider,model,limit,temperature},token,AbortSignal.any([signal,AbortSignal.timeout(Math.max(config.cloudAnswerSeconds,180)*1000)]))
    res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
    const line=obj=>{if(!res.writableEnded)res.write(JSON.stringify(obj)+'\n')}
+   // PowerShell and Bash on this computer, in desktop Studio only. Each command is shown in the chat and waits for
+   // Allow or Deny; an unanswered request is denied after 10 minutes, and when the chat stops.
+   const shell=supported&&b.extensions?.shell===true?({cwd,emit,signal:taskSignal})=>require('./web/runtime/shell').createShell({cwd,emit,signal:taskSignal,
+     approve:request=>new Promise(resolve=>{
+       const id=crypto.randomBytes(16).toString('hex')
+       const done=allow=>{clearTimeout(timer);approvals.delete(id);signal.removeEventListener('abort',deny);line({event:{type:'approval',id,status:allow?'allowed':'denied'}});resolve(allow)}
+       const deny=()=>done(false),timer=setTimeout(deny,600000)
+       approvals.set(id,done);signal.addEventListener('abort',deny,{once:true})
+       line({event:{type:'approval',id,status:'waiting',...request}})
+     })}):undefined
    try{
-     const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,toolLimit,steps:turns,code:allowCode!==false&&supported},
-       {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,tavily,github,hooks,signal,emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
+     const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model},
+       {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,
+       // Images the agent creates, with the engine the project's Chat output names: the keys in Studio, or Z-Image here.
+       generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
+       vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
      const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
-     line({done:true,answer:result.answer,files:result.files,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
+     line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
    }catch(e){
      // The on-device engine runs on this computer, so its own reason is shown; provider text is filtered.
      line({error:e.status&&!device?failure(provider,model,e.status,e.data):signal.aborted?'Stopped.':String(e.message||'The agent stopped unexpectedly.')})
@@ -282,20 +331,46 @@ async function handle(req,res,teamOrigin){
    if(focus)return json(200,await require('./web/runtime/remote').paperSearch(input,focus,abort.signal));if(desktop)await desktop.keys.ready;return json(200,await require('./web/runtime/remote').webResearch(input,key||saved('Tavily')||(!teamOrigin&&process.env.TAVILY_API_KEY),abort.signal,options&&typeof options==='object'?options:{}))}
    catch(error){return json(502,{error:error.message})}
  }
+ // Whisper on this computer: install and status, from the Chat input settings.
+ if(req.url==='/speech'){
+   try{return json(200,await require('./backend/speech').command(action,{id:JSON.parse(body).id}))}
+   catch(e){return json(400,{error:e.message})}
+ }
+ // Z-Image Turbo on this computer: install and status, from the Chat output settings.
+ if(req.url==='/imagegen'){
+   try{return json(200,await require('./backend/imagegen').command(action))}
+   catch(e){return json(400,{error:e.message})}
+ }
+ // The Test panel's audio, as text, the same way a deployment transcribes it before the run.
+ if(req.url==='/transcribe'){
+   const b=JSON.parse(body),remote=require('./web/runtime/remote')
+   if(!Array.isArray(b.audio)||!b.audio.length||!b.audio.every(a=>remote.attachmentKind(String(a?.type||''))==='audio'))return json(400,{error:'Attach audio to transcribe.'})
+   const project={nodes:[{type:'input',accepts:['audio'],transcribe:b.transcribe}]}
+   const abort=new AbortController()
+   res.on('close',()=>abort.abort())
+   try{
+     const list=remote.checkAttachments(b.audio,project)
+     const env={OPENAI_API_KEY:typeof key==='string'&&key||saved('OpenAI')||undefined,...(teamOrigin?{}:{speechUrl:(id,signal)=>require('./backend/speech').url(id,signal)})}
+     return json(200,{heard:await remote.transcribeAudio(list,project,env,abort.signal)})
+   }catch(e){return json(400,{error:e.message})}
+ }
  if(req.url==='/device'){
    await local.readyGPU
-   try{return json(200,await local.command(action,{model,setup,source}))}
+   try{return json(200,await local.command(action,{model,setup,source,vision:JSON.parse(body).vision}))}
    catch(e){return json(400,{error:e.message})}
  }
  if(provider==='On device'){
    if(teamOrigin)return json(400,{error:'On-device models require the Windows edition. Choose a hosted model instead.'})
-   if(images)return json(400,{error:'On-device models can\'t see images or PDF files yet. Choose a Claude, Gemini or OpenAI model for this agent.'})
    const abort=new AbortController()
    res.on('close',()=>abort.abort())
-   const messages=[{role:'system',content:instructions+'\nUse the retrieved passages as reference material.'},
-     ...(history||[]).flatMap(([user,assistant])=>[{role:'user',content:user},{role:'assistant',content:assistant}]),
-     {role:'user',content:(passages?'Reference material:\n'+passages+'\n\n':'')+input}]
-   try{return json(200,await local.generate(model,messages,abort.signal,{temperature,limit,json:format}))}
+   const user=(passages?'Reference material:\n'+passages+'\n\n':'')+input
+   try{
+     // Attached images go to the model's vision; PDF files go in as their text.
+     const files=images&&require('./web/runtime/remote').attachmentParts('On device',await require('./backend/pdf-text').localAttachments(images,local.attachmentRoom(model)))
+     const messages=[{role:'system',content:instructions+'\nUse the retrieved passages as reference material.'},
+       ...(history||[]).flatMap(([user,assistant])=>[{role:'user',content:user},{role:'assistant',content:assistant}]),
+       {role:'user',content:files?[{type:'text',text:user},...files]:user}]
+     return json(200,await local.generate(model,messages,abort.signal,{temperature,limit,json:format}))}
    catch(e){return json(503,{error:e.message})}
  }
  if(!providerKey(provider))return json(400,{error:'Choose a supported model provider.'})
@@ -322,7 +397,7 @@ async function handle(req,res,teamOrigin){
    if(e.name==='TimeoutError'&&!abort.signal.aborted)return reply(504,{error:'The model did not finish within '+seconds+' seconds. Lower the output limit, choose a faster model or raise STUDIO_CLOUD_ANSWER_SECONDS.'})
    if(e.status)return reply(502,{error:failure(provider,model,e.status,e.data)})
    if(/can't (?:read|see) (?:images|PDF)/.test(e.message))return reply(400,{error:e.message})
-   if(/^(?:Claude|OpenAI|Gemini|DeepSeek|Hugging Face) (?:declined|reached|stopped)/.test(e.message))return reply(502,{error:e.message})
+   if(/^(?:Claude|OpenAI|Gemini|DeepSeek|OpenRouter|Hugging Face) (?:declined|reached|stopped)/.test(e.message))return reply(502,{error:e.message})
    if(started)return reply(502,{error:'The reply stopped early. Try again.'})
    throw e
  }

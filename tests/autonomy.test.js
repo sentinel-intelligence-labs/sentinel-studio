@@ -311,3 +311,59 @@ test('one model turn cannot run more tools than the remaining allowance',async()
  await assert.rejects(runAutonomous({task:'test',turn,caps:{files},limits:{tools:1}}),/tool call limit/)
  assert.deepEqual([...files.store.keys()],['one'])
 })
+
+test('an autonomous answer ends with its sources, which the chat shows as links',async()=>{
+ const {answerSources}=require('../web/runtime/chat-page'),createWorkflow=require('../web/runtime/engine')
+ const graph={name:'A',nodes:[{id:'i',type:'input'},{id:'a',type:'agent',name:'A',model:'claude:claude-sonnet-5-5',toolMode:'Autonomous'},{id:'o',type:'output'}],edges:[['i','a'],['a','o']]}
+ const hooks={signal:new AbortController().signal,generate:async()=>({text:'',calls:[]}),
+   autonomous:async()=>({answer:'Oslo has 729,000 people.',sources:[{title:'Population → Oslo',url:'https://www.ssb.no/en/oslo'},{title:'Bad',url:'javascript:alert(1)'}]})}
+ const it=createWorkflow(graph).execute('How many people live in Oslo?',new Map(),hooks);let r;while(!(r=await it.next()).done);
+ assert.match(r.value.answer,/Oslo has 729,000 people\.\n\nSource · Population - Oslo → https:\/\/www\.ssb\.no\/en\/oslo$/)
+ const parts=answerSources(r.value.answer)
+ assert.equal(parts.text,'Oslo has 729,000 people.')
+ assert.deepEqual(parts.sources,[{title:'Population - Oslo',url:'https://www.ssb.no/en/oslo'}])
+ // A case report's own "Source ·" lines, without an address, stay in the text.
+ assert.equal(answerSources('Source · records.csv row 4').sources.length,0)
+})
+
+test('sources are the pages the agent opened first, then the top results of its searches',async()=>{
+ const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+ const {agentWorkspaces}=require('../web/runtime/workspace')
+ const runtime=path.join(__dirname,'..','web','runtime')
+ const context=vm.createContext({require:id=>require(id.startsWith('./')?path.join(runtime,id):id),console,Buffer,URL,AbortSignal,AbortController,setTimeout,clearTimeout,TextDecoder,
+   createWorkflow:require('../web/runtime/engine'),
+   searchWeb:async q=>({answer:'results for '+q,sources:[{title:q+' one',url:'https://one.example/'+q.length},{title:q+' two',url:'https://two.example/'+q.length},{title:q+' three',url:'https://three.example/'+q.length}]}),
+   readWebPage:async url=>({title:'Opened page',url,answer:'page text'}),pageTables:async()=>[]})
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'..','web','runtime','autonomy.js'),'utf8'),context)
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sources-'))
+ const replies=[{calls:[{id:'1',name:'web_search',input:{query:'oslo'}},{id:'2',name:'web_search',input:{query:'bergen'}}]},{calls:[{id:'3',name:'fetch_url',input:{url:'https://www.ssb.no/en/oslo'}}]},{text:'Oslo is bigger.'}]
+ try{
+   const r=await context.agentTask({task:'Compare Oslo and Bergen',code:false},{turn:async()=>replies.shift(),workspaces:agentWorkspaces(dir,{ready:()=>false,packages:[]}),fileUrl:(_,n)=>n,limits:{review:false}})
+   assert.equal(r.answer,'Oslo is bigger.')
+   assert.deepEqual([...r.sources].map(s=>s.url),['https://www.ssb.no/en/oslo','https://one.example/4','https://one.example/6','https://two.example/4'])
+   assert.equal(r.sources[0].title,'Opened page')
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})
+
+test('a Chat output that returns text only keeps files out of the answer, in Studio and every deployment',async()=>{
+ const createWorkflow=require('../web/runtime/engine'),{deploymentSpec}=require('../web/runtime/remote')
+ const graph={name:'A',nodes:[{id:'i',type:'input',accepts:['images','csv']},{id:'a',type:'agent',name:'A',model:'claude:claude-sonnet-5-5',toolMode:'Autonomous'},{id:'o',type:'output',returns:['text']}],edges:[['i','a'],['a','o']]}
+ let job
+ const hooks={signal:new AbortController().signal,generate:async()=>({text:'',calls:[]}),
+   autonomous:async(n,j)=>{job=j;return {answer:'Revenue rose 4%.\n\nDownload · report.xlsx → /files/'+'a'.repeat(32)+'/report.xlsx'}}}
+ const it=createWorkflow(graph).execute('Summarise the sales',new Map(),hooks);let r;while(!(r=await it.next()).done);
+ assert.equal(job.share,false)
+ assert.equal(r.value.answer,'Revenue rose 4%.')
+ // Deployments keep both settings, without unknown kinds.
+ const spec=deploymentSpec(graph)
+ assert.deepEqual(spec.project.nodes.find(n=>n.type==='input').accepts,['images'])
+ assert.deepEqual(spec.project.nodes.find(n=>n.type==='output').returns,['text'])
+ // Without the share tool the agent is told to answer in text.
+ const {turn,seen}=scripted([{text:'Revenue rose 4%.',calls:[]}])
+ await runAutonomous({task:'Summarise',turn,caps:{files:memoryFiles(),share:false}})
+ assert.ok(!seen[0].tools.includes('share_file'))
+ assert.match(seen[0].instructions,/text only/)
+ const open=scripted([{text:'Done.',calls:[]}])
+ await runAutonomous({task:'Summarise',turn:open.turn,caps:{files:memoryFiles()}})
+ assert.ok(open.seen[0].tools.includes('share_file'))
+})

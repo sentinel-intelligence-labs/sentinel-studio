@@ -23,26 +23,46 @@ function traceDetail(e){
  return inputs+detail+skills+notes+model+output+'<details><summary>Technical details</summary><pre>'+esc(JSON.stringify(e,null,2))+'</pre></details>'
 }
 const activitySeconds=ms=>ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s'
+// Chat input and Chat output only pass the message along: their rows show only when something went wrong there.
+const plumbing=e=>['input','output'].includes(e.nodeType)&&(e.status===undefined||['Done','Skipped'].includes(e.status))
 function activityRows(trace){
  const feed=trace.feed||trace.steps.map((e,i)=>({step:i}))
  return feed.map((item,k)=>{
    if(item.step!=null){
-     const e=trace.steps[item.step],state=e.status===undefined?'running':['Done','Skipped'].includes(e.status)?e.status.toLowerCase():'failed'
+     const e=trace.steps[item.step]
+     if(plumbing(e))return ''
+     const state=e.status===undefined?'running':['Done','Skipped'].includes(e.status)?e.status.toLowerCase():'failed'
      const glyph=state==='running'?'LoaderCircle':state==='failed'?'CircleX':'CircleCheck'
      return '<details class="actRow actStep '+state+'" data-k="'+k+'"><summary>'+icon(glyph,14)+'<b>'+esc(e.name)+'</b><small>'+esc(state==='running'?'Running':e.status)+(e.ms!=null&&state!=='running'?' · '+activitySeconds(e.ms):'')+'</small></summary><div class="actBody"></div></details>'
    }
+   if(item.tool?.code)return codeBlock(item.tool,k)
    if(item.tool){
      const t=item.tool
      return '<details class="actRow actTool '+t.status+'" data-k="'+k+'"><summary>'+icon(t.status==='running'?'LoaderCircle':t.status==='failed'?'CircleX':'Wrench',13)+'<span>'+esc(t.name)+(t.detail?' · '+esc(String(t.detail).slice(0,90)):'')+'</span>'+(t.branch?'<small>'+esc(t.branch)+'</small>':'')+'</summary><div class="actBody"></div></details>'
    }
    return '<div class="actRow actLine"><small>'+esc(item.line.name)+'</small><span>'+esc(item.line.text)+'</span></div>'
- }).join('')
+ }).join('')+(trace.thinking!=null&&!trace.finished?'<div class="actRow actThinking">'+icon('LoaderCircle',13)+'<span>Thinking'+(trace.thinking?' ('+tokensShort(trace.thinking)+(trace.thinking===1?' token)':' tokens)'):'…')+'</span></div>':'')
+}
+const tokensShort=n=>n<1000?String(n):(n/1000).toFixed(1).replace(/\.0$/,'')+'k'
+// A command or program the agent runs, as coding agents show it: the language, what goes in, what comes out, and
+// for a command on this computer, Allow and Deny until the person decides.
+function codeBlock(t,k){
+ const a=t.approval,state=a?.status==='waiting'?'waiting':a?.status==='denied'?'denied':t.background==='running'?'background':t.status
+ const label={waiting:'Waiting for you',denied:'Denied',background:'Running in the background',running:'Running',failed:'Failed',done:'Done'}[state]||''
+ const lines=(text,most)=>{const all=String(text).replace(/\s+$/,'').split('\n');return esc(all.slice(0,most).join('\n'))+(all.length>most?'\n'+esc('… '+(all.length-most)+' more lines'):'')}
+ const out=t.result!=null?String(t.result).replace(/^(Finished|Failed) in [\d.]+ s \(exit code -?\d+\)\.\s*(Output:\s*)?/,'').replace(/^Started in the background as job \d+\..*$/s,''):''
+ return '<div class="actRow actCode '+state+'" data-k="'+k+'"><div class="codeHead">'+icon(state==='running'||state==='background'?'LoaderCircle':state==='failed'||state==='denied'?'CircleX':state==='waiting'?'CircleDot':'CircleCheck',13)+'<b>'+esc(t.code.lang)+'</b>'+(t.branch?'<small>'+esc(t.branch)+'</small>':'')+'<small>'+esc(label)+'</small></div>'+
+   '<div class="codeIO"><span>IN</span><pre>'+lines(t.code.text,8)+'</pre></div>'+
+   (state==='waiting'?'<div class="codeAsk"><span>Run this on your computer?</span><button class="primary" data-approve="'+esc(a.id)+'" data-allow="1">Allow</button><button class="outline" data-approve="'+esc(a.id)+'">Deny</button></div>':'')+
+   (out.trim()||t.backgroundOutput?'<div class="codeIO"><span>OUT</span><pre>'+lines(out.trim()?out:t.backgroundOutput,14)+'</pre></div>':'')+
+   (t.background==='done'?'<p class="codeNote">Background job finished'+(t.exit!=null?' with exit code '+t.exit:'')+'.</p>':'')+'</div>'
 }
 function activitySummary(trace){
- const steps=trace.steps.length
+ const steps=trace.steps.filter(e=>!plumbing(e)).length
  if(!trace.finished){
    const running=trace.steps.filter(e=>e.status===undefined).map(e=>e.name)
-   return icon('LoaderCircle',14)+'<b>'+(running.length?'Running '+esc(running.join(' + ')):'Working')+'…</b>'
+   const waiting=(trace.feed||[]).some(i=>i.tool?.approval?.status==='waiting')
+   return icon('LoaderCircle',14)+'<b>'+(waiting?'Waiting for your approval':running.length?'Running '+esc(running.join(' + ')):'Working')+'…</b>'
  }
  const c=trace.counts||{}
  return icon('Workflow',14)+'<b>'+steps+' step'+(steps===1?'':'s')+'</b><small>'+[c.tasks?c.tasks+' tasks':'',c.models?c.models+' model call'+(c.models===1?'':'s'):'',c.tools?c.tools+' tool call'+(c.tools===1?'':'s'):'',c.cost||'',activitySeconds(Date.parse(trace.finished)-Date.parse(trace.started))].filter(Boolean).join(' · ')+'</small>'
@@ -76,6 +96,15 @@ function bindActivity(chat,log){
    if(trace)fillActivity(row,trace)
  },true)
  chat.addEventListener('click',e=>{
+   // Allow or Deny for a command on this computer goes to the run that is waiting for it.
+   const ask=e.target.closest('[data-approve]')
+   if(ask){
+     const item=(chat._log.flatMap(([,t])=>t?.feed||[])).find(i=>i.tool?.approval?.id===ask.dataset.approve)?.tool
+     if(item)item.approval.status=ask.dataset.allow?'allowed':'denied'
+     fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'approve',id:ask.dataset.approve,allow:!!ask.dataset.allow})}).catch(()=>{})
+     refreshActivity()
+     return
+   }
    const button=e.target.closest('.actExport')
    if(!button)return
    const trace=chat._log[+button.closest('.runActivity').dataset.log]?.[1]
@@ -130,15 +159,21 @@ function chatMarkdown(html){
  }).replace(/^#{1,4} (.+)$/gm,'<strong class="subhead">$1</strong>')
    .replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>')
    .replace(/`([^`\n]+)`/g,'<code>$1</code>')
-   .replace(/^([ \t]*)[-*] (?=\S)/gm,'$1• ')
+   .replace(/^([ \t]*)[-*][ \t]+(?=\S)/gm,'$1• ')
 }
 function chatText(s){
- return answerParts(s).map(p=>p.chart?chartSvg(p.chart):chatLines(p.text)).join('')
+ // An autonomous agent's sources show as numbered links under its answer, as on the deployed chat page.
+ const {text,sources}=answerSources(s)
+ const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u}}
+ // The site names each source; when one site gives several, their page titles tell them apart.
+ const label=x=>sources.filter(y=>host(y.url)===host(x.url)).length>1?x.title:host(x.url)
+ return answerParts(text).map(p=>p.chart?chartSvg(p.chart):chatLines(p.text)).join('')+
+   (sources.length?'<div class="answerSources">'+sources.map((x,i)=>'<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer" title="'+esc(x.title+'\n'+x.url)+'"><span>'+(i+1)+'</span><em>'+esc(label(x))+'</em></a>').join('')+'</div>':'')
 }
 function chatLines(s){
  return chatMarkdown(esc(s)).replace(/^Download · (.+?) → (\/agent-files\/[a-f0-9]{32}\/[^\s<>"']+)$/gm,
    // Charts and other images also show in the answer.
-   (line,label,link)=>'<a class="download" href="'+link+'" download>'+icon('Download',14)+' '+label+'</a>'+(/\.(png|jpe?g|gif|webp|svg)$/i.test(link)?'<img class="chartPreview" src="'+link+'" alt="'+label+'" loading="lazy">':'')).replace(/^https:\/\/news\.google\.com\/(?:rss\/)?articles\/[^\s<>"']+$/gm,
+   (line,label,link)=>(/\.(png|jpe?g|gif|webp|svg)$/i.test(link)?'<img class="chartPreview" src="'+link+'" alt="'+label+'" loading="lazy">':'')+'<a class="download" href="'+link+'" download>'+icon('Download',14)+' '+label+'</a>').replace(/^https:\/\/news\.google\.com\/(?:rss\/)?articles\/[^\s<>"']+$/gm,
    link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">Read article</a>')
    .replace(/^https:\/\/en\.wikipedia\.org\/wiki\/[^\s<>"']+$/gm,
    link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">Read on Wikipedia</a>')
@@ -242,7 +277,7 @@ function run(target){
  if(online.length)names.push(...new Set(online.map(t=>t.value==='Web research'?(t.searchProvider==='Tavily'||t.searchProvider!=='Public sources'&&hasKey('Tavily')?'Web research · Tavily':'Web research · DuckDuckGo and the pages it finds') :t.value==='Plugin'?t.name+' · '+pluginLabel(t)+' receives the tool inputs':t.value==='MCP tool'?'MCP · '+t.mcpName+' receives the input or generated query':t.value==='HTTP API'?t.name+' · '+(t.method==='POST'?'POST':'GET')+' '+((t.url||'').match(/^https?:\/\/([^/?#]+)/)?.[1]||'API')+' receives the input':t.value+' · online tool')))
   const localAuto=agents.length===1&&agents[0].allowDirect&&agents[0].toolMode==='Automatic'&&provider(modelFor(agents[0]))==='On device'&&online.length&&
     project.nodes.every(n=>['agent','tool','input','output','memory','knowledge','note'].includes(n.type))&&online.every(t=>assistantCapabilities().some(m=>m.name===t.value))
- p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="testSettingsBox" hidden></div><div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions"><button class="outline iconOnly" id="testSettings" title="Tests & limits" aria-label="Tests & limits" aria-expanded="false">'+icon('Settings2',16)+'</button>'+(project.nodes.some(n=>n.toolMode==='Autonomous')?'<button class="outline iconOnly" id="attachData" aria-label="Attach files" title="Attach images, PDF files or data files such as CSV, Excel and JSON, 25 MB in all">'+icon('Paperclip',16)+'</button><input type="file" id="dataInput" multiple hidden>':'<button class="outline iconOnly" id="attachData" aria-label="Attach files" title="Attach images or PDF files for models that can read them: up to four, 10 MB in all">'+icon('Paperclip',16)+'</button><input type="file" id="dataInput" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden>')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
+ p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="testSettingsBox" hidden></div><div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions"><button class="outline iconOnly" id="testSettings" title="Tests & limits" aria-label="Tests & limits" aria-expanded="false">'+icon('Settings2',16)+'</button>'+attachButton(project)+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
  panelTabs('Test',selected)
  // The test questions and call caps used by tests and deployments open from the settings icon by Send.
  if($('testSettings')){
@@ -317,9 +352,11 @@ function run(target){
      $('query').placeholder=reuse?'Ask a follow-up about these papers…':'Ask a research question…'
    }
  }
+ const consent=[...new Set(names)].join('\n')
  $('send').onclick=async()=>{
    if(busy)return controller.abort()
-   const q=$('query').value.trim();if(!q){$('query').focus();$('query').placeholder='Enter a message before sending';return}
+   const voice=(chatData.get(project.id)||[]).some(f=>attachmentKind(f.type)==='audio')
+   const q=$('query').value.trim();if(!q&&!voice){$('query').focus();$('query').placeholder='Enter a message before sending';return}
    // The first time this workflow needs an optional service key, offer to add it or go without.
    await askForServices(project)
    if(busy)return
@@ -328,7 +365,8 @@ function run(target){
    if(localAuto)execute(levels,q,project,log,memory,cache,{names,online})
    else if(createWorkflow(project).webGreeting(q)||desk&&papersOnly)execute(levels,q,project,log,memory,cache)
    else if(papersOnly)dialog('Search public papers?','<p>Studio sends your topic to OpenAlex and, if needed, Crossref. Only share public information. No cloud model key is needed.</p>','Search papers',()=>execute(levels,q,project,log,memory,cache))
-   else if(names.length)dialog('Allow online requests?',`<p>${[...new Set(names)].map(esc).join('<br>')}</p><p>${online.some(t=>t.value!=='Plugin')?'Online tools send input or model-generated queries to Google News, Wikipedia, Open-Meteo, OpenAlex, Crossref or Tavily. A supervisor can use earlier findings in new queries. ':''}${online.some(t=>t.value==='Plugin')?'Imported tools send their inputs to the MCP servers and APIs named above. ':''}${online.length?'Only submit material you can share. ':''}${cloud.length?(project.nodes.some(n=>n.behavior==='Report')?'Paper reports with evidence checks can use two writing calls. ':'')+'Cloud models receive your message, instructions, notes, earlier results and memory'+(project.nodes.some(n=>n.toolMode==='Autonomous')?', plus what the agent finds and the output of its code':'')+'. '+(cloud.some(n=>provider(modelFor(n))==='Hugging Face')?'Hugging Face may route to partners. ':'')+'Charges may apply.':''}</p>`,'Allow this run',()=>execute(levels,q,project,log,memory,cache))
+   // Asked once per project; again only when the models or services it would use change.
+   else if(names.length&&graph.onlineConsent!==consent)dialog('Allow online requests?',`<p>${[...new Set(names)].map(esc).join('<br>')}</p><p>${online.some(t=>t.value!=='Plugin')?'Online tools send input or model-generated queries to Google News, Wikipedia, Open-Meteo, OpenAlex, Crossref or Tavily. A supervisor can use earlier findings in new queries. ':''}${online.some(t=>t.value==='Plugin')?'Imported tools send their inputs to the MCP servers and APIs named above. ':''}${online.length?'Only submit material you can share. ':''}${cloud.length?(project.nodes.some(n=>n.behavior==='Report')?'Paper reports with evidence checks can use two writing calls. ':'')+'Cloud models receive your message, instructions, notes, earlier results and memory'+(project.nodes.some(n=>n.toolMode==='Autonomous')?', plus what the agent finds and the output of its code':'')+'. '+(cloud.some(n=>provider(modelFor(n))==='Hugging Face')?'Hugging Face may route to partners. ':'')+'Charges may apply.':''}</p><p>Studio asks again only if this changes. To keep a project offline, use Settings → Permissions.</p>`,'Allow',()=>{graph.onlineConsent=consent;save(false);execute(levels,q,project,log,memory,cache)})
    else execute(levels,q,project,log,memory,cache)
  }
  $('query').onkeydown=e=>{if(!busy&&!e.isComposing&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}}
@@ -338,30 +376,83 @@ function run(target){
 const chatData=new Map()
 const seeTypes=['image/png','image/jpeg','image/webp','image/gif','application/pdf']
 const chatImages=id=>(chatData.get(id)||[]).filter(f=>seeTypes.includes(f.type)).slice(0,4).map(({name,type,data})=>({name,type,data}))
+// The paperclip offers what the Chat input accepts, as deployments do; with nothing ticked there is no paperclip.
+function attachButton(project){
+ const accepts=acceptedInputs(project)
+ if(!accepts.length)return ''
+ const names={images:'images',pdf:'PDF files',files:'data files such as CSV, Excel and JSON',audio:'audio'}
+ const types=accepts.includes('files')?'':[accepts.includes('images')?'image/png,image/jpeg,image/webp,image/gif':'',accepts.includes('pdf')?'application/pdf':'',accepts.includes('audio')?'audio/*':''].filter(Boolean).join(',')
+ const kinds=accepts.map(k=>names[k]),title='Attach '+(kinds.length>1?kinds.slice(0,-1).join(', ')+' or '+kinds.at(-1):kinds[0])+(accepts.includes('files')?', 25 MB in all':': up to four, 10 MB in all')
+ return '<button class="outline iconOnly" id="attachData" aria-label="Attach files" title="'+esc(title)+'">'+icon('Paperclip',16)+'</button><input type="file" id="dataInput" '+(types?'accept="'+types+'" ':'')+'multiple hidden>'+
+   (accepts.includes('audio')&&navigator.mediaDevices&&window.MediaRecorder?'<button class="outline iconOnly" id="recordVoice" aria-label="Record a voice message" title="Record a voice message">'+icon('Mic',16)+'</button>':'')
+}
 function dataAttachments(project){
- const autonomous=project.nodes.some(n=>n.toolMode==='Autonomous')
+ const accepts=acceptedInputs(project),names={images:'images',pdf:'PDF files',files:'files such as CSV or Excel',audio:'audio'}
  const files=chatData.get(project.id)||[]
  chatData.set(project.id,files)
- const show=()=>{$('dataFiles').innerHTML=files.map((f,i)=>'<span class="dataChip">'+icon('FileText',13)+esc(f.name)+'<button data-drop="'+i+'" title="Remove '+esc(f.name)+'" aria-label="Remove '+esc(f.name)+'">'+icon('X',12)+'</button></span>').join('')
+ // Files attached before the Chat input changed are dropped if it no longer accepts them.
+ for(let i=files.length-1;i>=0;i--)if(!accepts.includes(attachmentKind(files[i].type)))files.splice(i,1)
+ const show=()=>{$('dataFiles').innerHTML=files.map((f,i)=>'<span class="dataChip'+(attachmentKind(f.type)==='audio'?' audio':'')+'">'+icon(attachmentKind(f.type)==='audio'?'Mic':'FileText',13)+esc(f.name)+'<button data-drop="'+i+'" title="Remove '+esc(f.name)+'" aria-label="Remove '+esc(f.name)+'">'+icon('X',12)+'</button></span>').join('')
    $('dataFiles').querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>{if(!busy){files.splice(+b.dataset.drop,1);show()}})}
- show()
+ show();files.refresh=()=>{if($('dataFiles'))show()}
  $('attachData').onclick=()=>{if(!busy)$('dataInput').click()}
- $('dataInput').onchange=async e=>{
-   for(const file of e.target.files){
-     if(!autonomous&&!seeTypes.includes(file.type)){toast(file.name+': attach images or PDF files. Data files need an autonomous agent.');continue}
-     if(!autonomous&&files.length>=4){toast('Attach up to four images or PDF files.');break}
-     if(!autonomous&&files.reduce((n,f)=>n+f.size,0)+file.size>10e6){toast(file.name+' is too large: images and PDF files are limited to 10 MB in all.');continue}
+ // Files chosen with the paperclip, or images pasted into the message, such as a copy from the Snipping Tool.
+ const add=async list=>{
+   for(let file of list){
+     // The same rule as every deployment: what the Chat input accepts, up to four images or PDF files (10 MB).
+     let kind=attachmentKind(file.type)
+     const visual=files.filter(f=>['images','pdf'].includes(attachmentKind(f.type))),sounds=files.filter(f=>attachmentKind(f.type)==='audio')
+     // Audio becomes 16 kHz WAV here, as on the chat page, then text before the run.
+     if(kind==='audio'&&accepts.includes('audio')){
+       if(sounds.length>=3){toast('Attach up to three audio files or voice messages.');continue}
+       try{file=await audioToWav(file)}catch(e){toast(e.message);continue}
+       if(sounds.reduce((n,f)=>n+f.size,0)+file.size>20e6){toast(file.name+' is too long: audio is limited to 20 MB in all, about ten minutes.');continue}
+     }
+     if(!accepts.includes(kind)){toast(file.name+': this agent accepts text'+(accepts.length?', '+accepts.map(k=>names[k]).join(' and '):' only')+'. Change it in the Chat input block.');continue}
+     if(['images','pdf'].includes(kind)&&visual.length>=4){toast('Attach up to four images or PDF files.');continue}
+     if(['images','pdf'].includes(kind)&&visual.reduce((n,f)=>n+f.size,0)+file.size>10e6){toast(file.name+' is too large: images and PDF files are limited to 10 MB in all.');continue}
      if(files.length>=10){toast('Attach up to ten files.');break}
      if(files.reduce((n,f)=>n+f.size,0)+file.size>25e6){toast(file.name+' is too large: attached files are limited to 25 MB in all.');continue}
      const data=await new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=fail;r.readAsDataURL(file)})
      const at=files.findIndex(f=>f.name===file.name)
      at<0?files.push({name:file.name,size:file.size,type:file.type,data}):files.splice(at,1,{name:file.name,size:file.size,type:file.type,data})
    }
-   e.target.value='';show()
+   show()
  }
+ $('dataInput').onchange=async e=>{await add(e.target.files);e.target.value=''}
+ // A voice message from the microphone, until pressed again (ten minutes at most).
+ if($('recordVoice')){
+   let recorder=null
+   $('recordVoice').onclick=async()=>{
+     const b=$('recordVoice')
+     if(recorder)return recorder.stop()
+     if(busy)return
+     let stream
+     try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch{return toast('Allow the microphone in your browser to record a voice message.')}
+     const chunks=[],began=Date.now()
+     recorder=new MediaRecorder(stream)
+     recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+     recorder.onstop=async()=>{
+       clearInterval(tick);stream.getTracks().forEach(t=>t.stop())
+       const type=(recorder.mimeType||'audio/webm').split(';')[0];recorder=null
+       b.classList.remove('recording');b.innerHTML=icon('Mic',16);b.title='Record a voice message'
+       const stamp=new Date().toTimeString().slice(0,8).replace(/:/g,'')
+       await add([new File(chunks,'Voice message '+stamp+'.webm',{type})])
+     }
+     recorder.start();b.classList.add('recording');b.title='Stop recording'
+     const show=()=>{const s=Math.floor((Date.now()-began)/1000);b.innerHTML=icon('Square',14)+'<span>'+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+'</span>';if(s>=600&&recorder)recorder.stop()}
+     show();const tick=setInterval(show,500)
+   }
+ }
+ $('query').addEventListener('paste',e=>{
+   const pasted=pastedImages(e.clipboardData)
+   if(!pasted.length)return
+   e.preventDefault()
+   if(!busy)add(pasted)
+ })
 }
 // An autonomous agent works on the Studio server. Its steps stream in as they happen; the answer comes at the end.
-async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,updateCounts=()=>{},run,testing=false,toolCall}){
+async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,updateCounts=()=>{},run,testing=false,toolCall,thinking=()=>{}}){
  const model=modelFor(n),request={provider:provider(model),model:modelId(model)}
  // Skills saved in My blocks and read-only tools from My tools are available too, besides what is attached.
  const skills=[...payload.skills]
@@ -369,17 +460,18 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  const blocks=[...payload.blocks]
  for(const m of myTools().filter(m=>m.effects==='read'))if(!blocks.some(t=>t.plugin?.id===m.id)&&blocks.length<40)blocks.push({type:'tool',value:'Plugin',name:m.name,plugin:structuredClone(m)})
  const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),signal,body:JSON.stringify({...request,key:keys.get(request.provider),serviceKeys:{Tavily:keys.get('Tavily'),GitHub:keys.get('GitHub')},task:payload.task,history:payload.history,extensions:payload.extensions,hasRules:payload.hasRules,instructions:payload.instructions,
-   skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,limit:payload.limit,temperature:payload.temperature,...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
+   skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)!=='audio').map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,limit:payload.limit,temperature:payload.temperature,...(payload.share===false?{share:false}:{}),...(payload.draw?{draw:payload.draw,imageKey:keys.get(payload.draw.engine)}:{}),...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
  if(!(response.headers.get('content-type')||'').includes('ndjson')){
    const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
    throw Error(data.error)
  }
  const say=text=>activity(n,text)
  if(!testing)startActivity(n)
- const names={spawn_agent:'Delegating',install_package:'Installing package',find_skills:'Finding skills',fetch_skill:'Fetching skill',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',run_python:'Running code',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
+ const names={spawn_agent:'Delegating',install_package:'Installing package',find_skills:'Finding skills',fetch_skill:'Fetching skill',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',run_python:'Running code',run_shell:'Running a command',shell_output:'Checking a command',shell_stop:'Stopping a command',read_pdf:'Reading a PDF',view_image:'Looking at an image',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
  let buffer='',final
- const calls=new Map()
+ const calls=new Map(),jobs=new Map()
+ let shell=null
  for(;;){
    const {done,value}=await reader.read()
    if(done)break
@@ -389,13 +481,32 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      const part=JSON.parse(line),e=part.event
      if(!e){final=part;continue}
      if(!testing)activityEvent(n,e)
-     if(e.type==='model'){run.modelStarted();counts.models++;updateCounts()}
+     // While the model writes, the chat shows Thinking with the tokens so far; anything it then does ends that line.
+     if(e.type==='thinking'){thinking(e.tokens);continue}
+     if(['tool','result','note','plan','file','specialist'].includes(e.type))thinking(null)
+     if(e.type==='approval'){
+       if(shell&&e.status==='waiting')shell.approval={id:e.id,status:'waiting'}
+       else if(shell?.approval?.id===e.id)shell.approval.status=e.status
+       toolCall(null);continue
+     }
+     if(e.type==='background'){
+       const item=e.status==='running'?shell:jobs.get(e.job)
+       if(item){
+         if(e.status==='running'){jobs.set(e.job,item);item.background='running'}
+         else{item.background='done';item.exit=e.exit;item.backgroundOutput=String(e.text||'')}
+       }
+       toolCall(null);continue
+     }
+     if(e.type==='model'){run.modelStarted();counts.models++;updateCounts();thinking(0)}
      else if(e.type==='usage'){spend.add(request,{input:Number(e.usage.input_tokens??e.usage.prompt_tokens??0),output:Number(e.usage.output_tokens??e.usage.completion_tokens??0)});updateCounts()}
      else if(e.type==='tool'){
        run.lookupStarted()
-       const i=e.input||{},detail=i.role||i.package||i.source||i.query||i.url||i.path||i.name||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')||''
+       const i=e.input||{},detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||i.name||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')||''
        if(toolCall){
-         const item={name:n.name+' · '+(names[e.name]||e.name),detail,input:e.input,branch:e.branch||'',status:'running'},key=e.name+'|'+(e.branch||'')
+         // The agent's name only helps when the workflow has several agents.
+         const item={name:(graph.nodes.filter(x=>x.type==='agent').length>1?n.name+' · ':'')+(names[e.name]||e.name),detail,input:e.input,branch:e.branch||'',status:'running',
+           ...(e.name==='run_shell'?{code:{lang:i.shell==='bash'?'Bash':'PowerShell',text:String(i.command||'')}}:e.name==='run_python'&&!i.from?{code:{lang:'Python',text:String(i.code||'')||'Run '+String(i.path||'')}}:{})},key=e.name+'|'+(e.branch||'')
+         if(e.name==='run_shell')shell=item
          if(!calls.has(key))calls.set(key,[])
          calls.get(key).push(item);toolCall(item)
        }else say((e.branch?e.branch+' / ':'')+(names[e.name]||e.name)+(detail?' · '+String(detail).slice(0,90):''))
@@ -411,6 +522,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      else if(e.type==='file')say('Shared · '+e.file.name)
    }
  }
+ thinking(null)
  if(!final||final.error)throw Error(final?.error||'The agent stopped early. Try again.')
  if(final.stopped)say(final.stopped==='repeats'?'Stopped · the agent repeated the same steps without progress':'Stopped at the '+(final.stopped==='time'?'time':'step')+' limit')
  if(!testing)for(const skill of final.proposals||[])offerSkill(n,skill)
@@ -421,9 +533,23 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
 // can look back, and clear when the next run starts.
 let liveRun=null
 const activityKinds={
- web_search:['search','Web search','Search'],fetch_url:['pages','Web pages','ArrowUpRight'],run_python:['code','Python code','SquareTerminal'],
+ web_search:['search','Web search','Search'],fetch_url:['pages','Web pages','ArrowUpRight'],run_python:['code','Python code','SquareTerminal'],run_shell:['shell','Commands','SquareTerminal'],
  install_package:['packages','Python packages','Layers'],find_skills:['skills','Skills','BookOpen'],fetch_skill:['skills','Skills','BookOpen'],load_skill:['skills','Skills','BookOpen'],
- spawn_agent:['specialists','Specialists','UserRound'],list_files:['files','Files','Files'],read_file:['files','Files','Files'],write_file:['files','Files','Files'],share_file:['files','Files','Files']
+ spawn_agent:['specialists','Specialists','UserRound'],generate_image:['images','Images','Image'],list_files:['files','Files','Files'],read_file:['files','Files','Files'],write_file:['files','Files','Files'],share_file:['files','Files','Files'],
+ edit_file:['files','Files','Files'],search_files:['files','Files','Files'],shell_output:['shell','Commands','SquareTerminal'],shell_stop:['shell','Commands','SquareTerminal'],read_pdf:['files','Files','Files'],view_image:['files','Files','Files']
+}
+// What an autonomous agent may use, from its settings: each shows on the canvas below it, faded until used.
+function capabilityCards(n){
+ const ext=n.extensions||{},card=(key,title,glyph)=>({key,title,glyph,steps:[],idle:true})
+ return [
+   ...(ext.web===false?[]:[card('search','Web search','Search'),card('pages','Web pages','ArrowUpRight')]),
+   ...(n.code===false?[]:[card('code','Python code','SquareTerminal')]),
+   ...(ext.shell===true?[card('shell','Commands','SquareTerminal')]:[]),
+   ...(ext.packages&&n.code!==false?[card('packages','Python packages','Layers')]:[]),
+   ...(ext.sources||ext.github?[card('skills','Skills','BookOpen')]:[]),
+   ...(+ext.specialists?[card('specialists','Specialists','UserRound')]:[]),
+   card('files','Files','Files')
+ ]
 }
 function startActivity(n){
  liveRun={project:graph,agent:n.id,cards:new Map(),pending:new Map()}
@@ -433,13 +559,26 @@ function clearActivity(){liveRun=null;closeActivityDetail();drawActivity()}
 function activityEvent(n,e){
  if(!liveRun||liveRun.project!==graph||liveRun.agent!==n.id)return
  const i=e.input||{}
+ // Each specialist the agent starts gets its own card: its role, what it does as it works, and its report.
+ if(e.type==='specialist'){
+   const key='agent:'+e.name,[role,...rest]=String(e.detail||'').split(' - ')
+   const added=!liveRun.cards.has(key)
+   const card=liveRun.cards.get(key)||{key,title:role||e.name,glyph:'UserRound',steps:[],specialist:e.name}
+   card.status=e.status
+   if(e.status==='Started')card.task=rest.join(' - ');else card.report=rest.join(' - ')
+   liveRun.cards.set(key,card);drawActivity()
+   if(added&&!manualView)fit()
+   return
+ }
  if(e.type==='tool'){
    if(['update_plan','find_tools','propose_skill'].includes(e.name))return
-   const [key,title,glyph]=activityKinds[e.name]||(e.name==='call_tool'?['tool:'+String(i.name||'Tool'),String(i.name||'Studio tool'),'Wrench']:['other:'+e.name,e.name.replace(/_/g,' '),'Wrench'])
+   // A specialist's own steps go on its card.
+   const owner=e.branch&&e.name!=='spawn_agent'&&liveRun.cards.get('agent:'+String(e.branch).split('/')[0])
+   const [key,title,glyph]=owner?[owner.key,owner.title,owner.glyph]:activityKinds[e.name]||(e.name==='call_tool'?['tool:'+String(i.name||'Tool'),String(i.name||'Studio tool'),'Wrench']:['other:'+e.name,e.name.replace(/_/g,' '),'Wrench'])
    const added=!liveRun.cards.has(key)
    const card=liveRun.cards.get(key)||{key,title,glyph,steps:[]}
    liveRun.cards.set(key,card)
-   const label=e.name==='run_python'?String(i.code||''):e.name==='call_tool'?JSON.stringify(i.input??i.inputs??i.arguments??{}):String(i.query||i.url||i.package||i.role||i.task||i.name||i.source||i.path||'')
+   const label=e.name==='run_python'?String(i.code||''):e.name==='run_shell'?String(i.command||''):e.name==='shell_output'?'Check background job '+i.job:e.name==='shell_stop'?'Stop background job '+i.job:e.name==='call_tool'?JSON.stringify(i.input??i.inputs??i.arguments??{}):String(i.query||i.url||i.package||i.role||i.task||i.prompt||i.name||i.source||i.path||'')
    const step={tool:e.name,branch:e.branch||'',label,detail:e.name==='fetch_url'&&i.save_as?'Saved as '+i.save_as:e.name==='spawn_agent'&&i.task?String(i.task):'',status:'running'}
    card.steps.push(step)
    const queue=liveRun.pending.get(e.name+'|'+step.branch)||[]
@@ -460,19 +599,31 @@ function activityEvent(n,e){
  }
 }
 // Card positions: rows of three below the agent and anything already attached to it.
+// Cards under each autonomous agent: what it may use, filled in with what it used in the current or last run.
 function activityBoxes(){
- const a=liveRun&&liveRun.project===graph&&node(liveRun.agent)
- if(!a||!liveRun.cards.size)return []
- const near=graph.nodes.filter(m=>!concealed(m)&&Math.abs(m.x+width(m)/2-(a.x+width(a)/2))<520&&m.y>=a.y)
- const top=Math.max(a.y+height(a),...near.map(m=>m.y+height(m)))+70
- const center=a.x+width(a)/2
- return [...liveRun.cards.values()].map((card,i)=>({card,x:center-100+((i%3)-1)*224,y:top+Math.floor(i/3)*118,w:200,h:86}))
+ return graph.nodes.filter(a=>a.type==='agent'&&a.toolMode==='Autonomous'&&!concealed(a)).flatMap(a=>{
+   const used=liveRun&&liveRun.project===graph&&liveRun.agent===a.id?liveRun.cards:new Map()
+   const cards=capabilityCards(a).map(c=>used.get(c.key)||c)
+   for(const [key,c] of used)if(!cards.some(x=>x.key===key))cards.push(c)
+   const near=graph.nodes.filter(m=>m!==a&&!concealed(m)&&Math.abs(m.x+width(m)/2-(a.x+width(a)/2))<520&&m.y>=a.y)
+   const top=Math.max(a.y+height(a),...near.map(m=>m.y+height(m)))+70
+   const center=a.x+width(a)/2
+   return cards.map((card,i)=>({card,agent:a,i,x:center-100+((i%3)-1)*224,y:top+Math.floor(i/3)*118,w:200,h:86}))
+ })
 }
 function drawActivity(){
  const layer=$('activityNodes'),lines=$('activityLines')
  if(!layer)return
- const boxes=activityBoxes(),a=boxes.length&&node(liveRun.agent)
+ const boxes=activityBoxes()
  layer.innerHTML=boxes.map(({card,x,y,w},i)=>{
+   if(card.idle)return '<button class="liveNode idle" data-card="'+i+'" style="left:'+x+'px;top:'+y+'px;width:'+w+'px" title="Change what this agent can use">'+
+     '<span class="liveTop">'+icon(card.glyph,17)+'<b>'+esc(card.title)+'</b></span><small>Available · not used yet</small></button>'
+   if(card.specialist){
+     const working=card.status==='Started',last=card.steps.at(-1)
+     const summary=working?(last?(last.label.split('\n').find(l=>l.trim())||'').slice(0,80):'Starting…'):(card.status==='Completed'?'Done':card.status==='Limited'?'Stopped at its limit':'Problem')+' · '+card.steps.length+' step'+(card.steps.length===1?'':'s')
+     return '<button class="liveNode specialist'+(working?' running':'')+(card.status==='Failed'?' failed':'')+'" data-card="'+i+'" style="left:'+x+'px;top:'+y+'px;width:'+w+'px" title="Show what this specialist did">'+
+       '<span class="liveTop">'+icon(card.glyph,17)+'<b>'+esc(card.title)+'</b></span><small>'+esc(summary)+'</small></button>'
+   }
    const failed=card.steps.filter(s=>s.status==='failed').length,count=card.steps.length
    const last=card.steps.at(-1)
    const summary=card.key==='code'?count+(count===1?' run':' runs')+(failed?' · '+failed+' fixed or failed':''):card.key==='files'&&card.shared?.length?'Shared '+card.shared.join(', '):
@@ -480,11 +631,17 @@ function drawActivity(){
    return '<button class="liveNode '+(liveRun.active===card.key?'running':'')+(failed&&failed===count?' failed':'')+'" data-card="'+i+'" style="left:'+x+'px;top:'+y+'px;width:'+w+'px" title="Show what the assistant did">'+
      '<span class="liveTop">'+icon(card.glyph,17)+'<b>'+esc(card.title)+'</b>'+(count>1?'<i>'+count+'</i>':'')+'</span><small>'+esc(summary)+'</small></button>'
  }).join('')
- const base=a&&{x:a.x+width(a)/2,y:a.y+height(a)}
  // The first row links to the agent; later rows hang below the card above them.
  const line=(a,b)=>{const dy=(b.y-a.y)*.5;return '<path d="M'+a.x+' '+a.y+' C'+a.x+' '+(a.y+dy)+' '+b.x+' '+(b.y-dy)+' '+b.x+' '+b.y+'" fill="none" stroke="#9aa9c2" stroke-width="1.6" stroke-dasharray="4 4"/>'}
- lines.innerHTML=boxes.map(({x,y,w},i)=>line(i<3?base:{x:boxes[i-3].x+w/2,y:boxes[i-3].y+boxes[i-3].h},{x:x+w/2,y})).join('')
- layer.querySelectorAll('.liveNode').forEach(b=>b.onclick=()=>{if(!lastPanMoved)activityDetail(boxes[+b.dataset.card].card,b)})
+ lines.innerHTML=boxes.map((b,k)=>{const a=b.agent,above=boxes[k-3]
+   return line(b.i<3?{x:a.x+width(a)/2,y:a.y+height(a)}:{x:above.x+b.w/2,y:above.y+above.h},{x:b.x+b.w/2,y:b.y})}).join('')
+ // A used card shows what the agent did; an unused one opens the agent's settings.
+ layer.querySelectorAll('.liveNode').forEach(b=>b.onclick=()=>{
+   if(lastPanMoved)return
+   const box=boxes[+b.dataset.card]
+   if(box.card.idle){if(!busy)extensionDialog(box.agent);return}
+   activityDetail(box.card,b)
+ })
  const open=$('activityDetail')
  if(open&&!open.hidden){const card=liveRun?.cards.get(open.dataset.key);if(card)fillActivityDetail(card);else closeActivityDetail()}
 }
@@ -514,10 +671,12 @@ function fillActivityDetail(card){
  const d=$('activityDetail'),scroll=d.querySelector('.liveSteps')?.scrollTop
  const status={running:'Running…',done:'Done',failed:'Problem'}
  d.innerHTML='<div class="heading"><div class="flex">'+icon(card.glyph,17)+esc(card.title)+'</div><button class="close" title="Close">'+icon('X')+'</button></div>'+
-   '<p class="hint">Added by the assistant during the run. Not part of the saved workflow.</p><ol class="liveSteps">'+card.steps.map(s=>
+   (card.specialist?'<p class="hint">A temporary specialist the agent started for part of the task. Not part of the saved workflow.</p>'+(card.task?'<p><b>Task</b><br>'+esc(card.task.slice(0,1000))+'</p>':''):
+   '<p class="hint">Added by the assistant during the run. Not part of the saved workflow.</p>')+'<ol class="liveSteps">'+card.steps.map(s=>
    '<li class="'+s.status+'"><small>'+(s.branch?esc(s.branch)+' · ':'')+status[s.status]+'</small>'+
    (s.tool==='run_python'?'<pre>'+esc(s.label.slice(0,6000))+'</pre>':'<b>'+esc(s.label.slice(0,300))+'</b>')+(s.detail?'<span>'+esc(s.detail.slice(0,400))+'</span>':'')+
    (s.result?'<details><summary>Result</summary><pre>'+esc(s.result)+'</pre></details>':'')+'</li>').join('')+'</ol>'+
+   (card.report?'<details open><summary>Report</summary><pre>'+esc(card.report.slice(0,8000))+'</pre></details>':'')+
    (card.shared?.length?'<p>Shared with you: '+card.shared.map(esc).join(', ')+'</p>':'')+
    (card.key.startsWith('tool:')&&!busy&&keepable(card.title)?'<button class="outline" id="keepTool">Keep as a tool block</button>':'')
  d.querySelector('.close').onclick=closeActivityDetail
@@ -681,7 +840,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
  document.body.classList.add('running');clearActivity()
  $('panel').querySelector('.close').disabled=true
  if(trace)trace.feed=[]
- $('query').value='';$('query').dispatchEvent(new Event('input'));$('send').textContent='Stop';log.push(['msg user',q]);if(trace)log.push(['steps',trace]);renderChat(log);draw()
+ $('query').value='';$('query').dispatchEvent(new Event('input'));$('send').textContent='Stop';log.push(['msg user',q||'Voice message']);if(trace)log.push(['steps',trace]);renderChat(log);draw()
  $('panel').querySelectorAll('.panelTabs button,#fullTest,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=true)
  $('debugMode').disabled=true
  const board=$('taskBoard'),pause=$('pauseRun')
@@ -711,6 +870,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
  const updateCounts=()=>{if(trace)trace.counts={...counts,cost:costLabel(spend)}}
  const activity=(n,detail)=>{if(trace){trace.feed.push({line:{name:n.name,text:detail}});refreshActivity()}}
  const toolCall=item=>{if(trace&&item)trace.feed.push({tool:item});refreshActivity()}
+ const thinking=tokens=>{if(trace){trace.thinking=tokens;refreshActivity()}}
  const running=new Set()
  let declined=false
  const askOnline=permission&&confirmToolUse(permission.names,signal)
@@ -743,7 +903,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
    lookupStarted(){counts.tools++;updateCounts()},
    async autonomous(n,payload,event,run){
      await gate()
-     return requestAutonomous(n,payload,signal,{activity,spend,counts,updateCounts,run,toolCall})
+     return requestAutonomous(n,payload,signal,{activity,spend,counts,updateCounts,run,toolCall,thinking})
    },
    afterStage:(level,results,paths)=>$('debugMode').checked?inspectStage(level,results,paths,signal):undefined,
    delay:()=>new Promise(resolve=>setTimeout(resolve,260)),
@@ -751,10 +911,11 @@ async function execute(levels,q,project,log,memory,cache,permission){
      if(job){counts.tasks++;updateCounts()}
      if(job)$('n'+n.id)?.classList.remove('skipped','done')
      if(job)activity(n,'Round '+job.round+' · '+job.task.slice(0,100))
-     if(event&&trace){trace.steps.push(event);trace.feed.push({step:trace.steps.length-1});refreshActivity()}
+     if(event&&trace){event.nodeType=n.type;trace.steps.push(event);trace.feed.push({step:trace.steps.length-1});refreshActivity()}
      if(!active)return
      running.add(n.name)
-     $('progress').textContent='Running '+[...running].join(' + ')+'…'
+     // The activity list's heading already says what runs.
+     if(!trace)$('progress').textContent='Running '+[...running].join(' + ')+'…'
      $('n'+n.id)?.classList.add('active')
      document.querySelectorAll('.wire').forEach(line=>{
        const [a,b]=graph.edges[+line.dataset.edge]
@@ -780,7 +941,23 @@ async function execute(levels,q,project,log,memory,cache,permission){
  try{
    const images=chatImages(graph.id)
    if(images.length)hooks.images=images
-   const iterator=workflow.execute(q,memory,hooks)
+   // Audio becomes text first, as in every deployment; the chat shows what was heard.
+   const audio=(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)==='audio')
+   let message=q
+   if(audio.length){
+     $('progress').textContent='Transcribing audio…'
+     const response=await fetch('/transcribe',{method:'POST',headers:studioHeaders(),signal,body:JSON.stringify({audio:audio.map(({name,type,data})=>({name,type,data})),transcribe:transcriber(project),key:keys.get('OpenAI')})})
+     const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+     if(!response.ok)throw Error(data.error)
+     const files=chatData.get(graph.id);for(const a of audio)files.splice(files.indexOf(a),1)
+     files.refresh?.()
+     // What was heard goes right under the message.
+     log.splice(log.findLastIndex(l=>l[0]==='msg user')+1,0,...data.heard.map(h=>['small','Heard: “'+h.text+'”']))
+     renderChat(log)
+     message=withTranscripts(q,data.heard)
+     if(trace)trace.question=message
+   }
+   const iterator=workflow.execute(message,memory,hooks)
    let result=await iterator.next()
    while(!result.done){
      await gate();signal.throwIfAborted()

@@ -1,0 +1,786 @@
+// The chat page people see for a deployed agent: "local" for agents published on this computer (served by Studio at
+// /apps/<id>), "server" for server packages (chat.html, served at /). One page for both, so they look and work the same.
+// The run streams as JSON lines: progress for the status line, act events for the step list (a step starting, what it
+// does, how it ended), then the result. Chats are kept in this browser and listed in the sidebar. The page only allows
+// inline scripts and styles, so everything is inlined: scripts holds the chart code, and icons are inline SVG.
+const chatPageTemplate=String.raw`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{--bg:#fff;--side:#f9f9f9;--ink:#1f2328;--soft:#5d6470;--faint:#8b919b;--line:#e6e8ec;--hover:#ececef;--panel:#f4f4f5;--user:#f1f2f4;--code:#f6f7f9;--field:#fff;--send:#1f2328;--sendInk:#fff;--off:#c9ccd2;--accent:#2f6bf0;--danger:#b4321f;--ok:#1f8a5b;--shadow:0 2px 12px rgba(20,30,50,.07)}
+@media(prefers-color-scheme:dark){:root{--bg:#212121;--side:#171717;--ink:#ececec;--soft:#b4b4b4;--faint:#8e8e8e;--line:#3a3a3a;--hover:#2a2a2a;--panel:#2f2f2f;--user:#303030;--code:#1a1a1a;--field:#303030;--send:#ececec;--sendInk:#171717;--off:#4d4d4d;--accent:#7aa2ff;--danger:#ff8a7a;--ok:#4cc38a;--shadow:none}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;display:flex;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+button:disabled{cursor:default;opacity:.45}
+svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icon{display:inline-flex;align-items:center;justify-content:center;padding:8px;border-radius:10px;color:var(--soft);cursor:pointer}
+.icon:hover{background:var(--hover);color:var(--ink)}
+.mark{width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,#3b74f5,#7a5cf0);flex:none}
+.pill{font-size:12px;color:var(--soft);border:1px solid var(--line);border-radius:999px;padding:0 8px;white-space:nowrap}
+/* Sidebar */
+#side{width:260px;flex:none;background:var(--side);display:flex;flex-direction:column;padding:8px;font-size:14px;border-right:1px solid var(--line)}
+body.sideClosed #side{display:none}
+.sideTop{display:flex;align-items:center;gap:8px;padding:4px 2px 10px 8px;min-height:48px}
+.sideTop b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sideTop .icon{margin-left:auto}
+.nav{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:10px;text-align:left}
+.nav:hover:not(:disabled){background:var(--hover)}
+#side h2{font-size:12.5px;font-weight:600;color:var(--faint);margin:18px 10px 6px}
+#recentsBox{flex:1;overflow-y:auto;min-height:0}
+#recents{list-style:none;margin:0;padding:0}
+#recents li{display:flex;align-items:center;border-radius:10px}
+#recents li:hover,#recents li.current{background:var(--hover)}
+#recents .open{flex:1;min-width:0;text-align:left;padding:7px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recents .drop{padding:6px;margin-right:4px;border-radius:8px;color:var(--faint);visibility:hidden;display:inline-flex}
+#recents li:hover .drop,#recents li.current .drop{visibility:visible}
+#recents .drop:hover{color:var(--danger)}
+#recents .drop svg{width:16px;height:16px}
+#noChats{color:var(--faint);margin:2px 10px}
+.sideFoot{border-top:1px solid var(--line);padding:10px 8px 4px;color:var(--faint);font-size:12.5px;line-height:1.45}
+.sideFoot p{margin:0 0 6px}
+.sideFoot label{display:flex;gap:6px;align-items:flex-start;color:var(--soft);margin-bottom:6px}
+.sideFoot a{color:var(--accent)}
+#shade{display:none}
+/* Main column */
+#main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:6px;padding:8px 12px;min-height:52px}
+#openSide,#newTop,#topName{display:none}
+body.sideClosed #openSide,body.sideClosed #newTop{display:inline-flex}
+body.sideClosed #topName{display:block}
+#topName{font-weight:600;margin-left:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#scroll{flex:1;overflow-y:auto}
+.thread{max-width:768px;margin:0 auto;padding:0 20px}
+#log{padding:8px 20px 28px}
+#empty{text-align:center;padding:0 0 26px}
+#empty h1{font-size:28px;font-weight:600;letter-spacing:-.01em;margin:0}
+#empty p{color:var(--soft);margin:6px 0 0}
+/* A new chat puts the greeting and the message box in the middle of the page. */
+#main.fresh #scroll{display:flex;flex-direction:column;justify-content:flex-end}
+#main.fresh .dock{flex:1}
+/* Suggested first messages, under the message box of a new chat. */
+#starters{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:14px 0 0}
+#main:not(.fresh) #starters{display:none}
+#starters button{border:1px solid var(--line);border-radius:18px;padding:7px 14px;font-size:14px;color:var(--soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#starters button:hover{background:var(--hover);color:var(--ink)}
+.turn{margin:22px 0}
+.turn.user{display:flex;flex-direction:column;align-items:flex-end}
+.bubble{background:var(--user);border-radius:20px;padding:10px 16px;max-width:82%;white-space:pre-wrap;overflow-wrap:anywhere}
+.files{font-size:13px;color:var(--soft);margin-top:4px}
+.shot{display:block;margin:8px 0 4px}.shot img{display:block;max-width:min(100%,512px);border-radius:12px;border:1px solid var(--line)}
+.heard{font-size:13px;color:var(--soft);margin-top:4px;max-width:85%;text-align:right;white-space:pre-wrap}
+#mic.rec{color:#c4434c;gap:4px;font-size:13px;font-variant-numeric:tabular-nums}
+.md{overflow-wrap:anywhere}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md p{margin:0 0 14px}
+.md h1,.md h2,.md h3,.md h4{line-height:1.3;margin:24px 0 10px;font-weight:650}
+.md h1{font-size:24px}.md h2{font-size:20px}.md h3{font-size:17px}.md h4{font-size:16px}
+.md ul,.md ol{margin:0 0 14px;padding-left:26px}.md li{margin:4px 0}
+.md a{color:var(--accent);text-decoration:none}.md a:hover{text-decoration:underline}
+.md code{font:13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
+.md pre{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;margin:0 0 14px}
+.md pre code{background:none;border:0;padding:0;white-space:pre}
+.md blockquote{margin:0 0 14px;padding:2px 14px;border-left:3px solid var(--line);color:var(--soft)}
+.md hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.md table{border-collapse:collapse;margin:0 0 14px;font-size:14.5px;display:block;overflow-x:auto}
+.md th,.md td{border:1px solid var(--line);padding:7px 11px;text-align:left;vertical-align:top}
+.md th{background:var(--panel);font-weight:600}
+.md .chart{margin:0 0 14px;background:#fff;border-radius:12px;padding:8px;color:#1f2328}
+.md .chart svg{width:auto;height:auto;stroke:none;fill:initial;max-width:100%}
+/* The steps of a run, above its answer */
+.acts{margin:0 0 12px;font-size:14px;color:var(--soft)}
+.acts>summary{list-style:none;display:inline-flex;align-items:center;gap:8px;cursor:pointer;padding:4px 10px 4px 6px;border-radius:9px;user-select:none}
+.acts>summary::-webkit-details-marker,.act summary::-webkit-details-marker{display:none}
+.acts>summary:hover{background:var(--hover);color:var(--ink)}
+.acts .chev{transition:transform .15s;width:15px;height:15px}
+.acts[open]>summary .chev{transform:rotate(90deg)}
+.acts ol{list-style:none;margin:6px 0 0 14px;padding:0 0 0 14px;border-left:1px solid var(--line)}
+.act{margin:2px 0}
+.act summary{list-style:none;display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:8px;cursor:pointer}
+.act summary:hover{background:var(--hover)}
+.act b{font-weight:550;color:var(--ink)}
+.act .meta{margin-left:auto;color:var(--faint);font-size:12.5px;font-variant-numeric:tabular-nums}
+.act ul{margin:2px 0 6px 32px;padding:0;list-style:none;color:var(--soft);font-size:13.5px}
+.act ul li{padding:1px 0;overflow-wrap:anywhere}
+.act ul li.thinking{display:flex;align-items:center;gap:6px;color:var(--soft)}.act ul li.thinking svg{width:14px;height:14px}
+.act ul li.code{padding:4px 0}
+/* A run with one agent: its row would repeat the heading, so its activity sits directly under the heading. */
+.acts.single .act>details>summary{display:none}
+.acts.single .act ul{margin:2px 0 6px 0}
+.io{display:grid;grid-template-columns:36px minmax(0,1fr);border:1px solid var(--line);border-radius:8px;background:var(--code);margin:0 0 4px;overflow:hidden}
+.io>span{font:11px ui-monospace,Consolas,monospace;color:var(--faint);padding:7px 0 0 9px}
+.io pre{margin:0;padding:6px 10px 6px 0;font:12.5px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;color:var(--ink)}
+.io.out pre{color:var(--soft)}.io.bad pre{color:var(--danger)}
+.lang{font-size:12.5px;font-weight:600;color:var(--ink);margin:0 0 4px}
+.ask{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 4px;background:var(--panel);font-size:13px;color:var(--ink)}
+.ask span{flex:1;min-width:180px}.ask button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:5px 12px;font:inherit;cursor:pointer}
+.ask button.allow{background:var(--send);color:var(--sendInk);border-color:var(--send)}.ask button:disabled{opacity:.5;cursor:default}
+.asked{font-size:12px;color:var(--faint);margin:0 0 4px}
+.act.failed b{color:var(--danger)}
+.ok{color:var(--ok)}.bad{color:var(--danger)}
+.spin{animation:spin 1s linear infinite;color:var(--accent)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.shimmer{background:linear-gradient(90deg,var(--soft) 30%,var(--ink) 50%,var(--soft) 70%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 1.6s linear infinite}
+@keyframes shine{to{background-position:-200% 0}}
+.tools{display:flex;gap:2px;margin-top:8px}
+.tools button{padding:6px;border-radius:8px;color:var(--faint);display:inline-flex}
+.tools button:hover:not(:disabled){background:var(--hover);color:var(--ink)}
+.tools button.chosen{color:var(--accent)}
+.review{border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:var(--panel);font-size:15px}
+.review b{display:block;margin-bottom:2px}
+/* Message box */
+.dock{display:flex;flex-direction:column;padding:0 0 10px}
+.dock .thread{width:100%}
+#access{border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:0 0 10px;font-size:14px;color:var(--soft)}
+#access input{width:100%;margin-top:6px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
+#access a{color:var(--accent)}
+#status{font-size:14px;color:var(--danger);margin:0 4px 8px}
+#status:empty{display:none}
+#composer{border:1px solid var(--line);border-radius:28px;padding:8px;box-shadow:var(--shadow);background:var(--field)}
+#composer:focus-within{border-color:var(--faint)}
+.row{display:flex;align-items:flex-end;gap:4px}
+#entry{flex:1;border:0;outline:0;resize:none;font:inherit;line-height:1.5;max-height:40vh;padding:7px 4px;background:none;color:inherit;min-width:0}
+#entry::placeholder{color:var(--faint)}
+#send{width:36px;height:36px;border-radius:50%;background:var(--send);color:var(--sendInk);display:inline-flex;align-items:center;justify-content:center;flex:none}
+#send.wide{width:auto;border-radius:18px;padding:0 16px;font-size:14px;font-weight:600}
+#send:disabled{background:var(--off);opacity:1}
+#decline{padding:7px 12px;border-radius:18px;color:var(--soft);font-size:14px}
+#decline:hover{background:var(--hover);color:var(--ink)}
+#chips{display:flex;flex-wrap:wrap;gap:6px;padding:2px 4px 6px}
+#chips:empty{display:none}
+.sources{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+.sources a{display:inline-flex;align-items:center;gap:6px;max-width:220px;border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;font-size:12.5px;color:var(--soft);text-decoration:none;background:var(--bg)}
+.sources a:hover{background:var(--hover);color:var(--ink)}
+.sources a span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sources .n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;border-radius:9px;background:var(--panel);font-size:11px;font-weight:600;color:var(--soft)}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px 6px 4px 10px;font-size:13px;max-width:260px}
+.chip img{width:28px;height:28px;object-fit:cover;border-radius:6px;margin-left:-6px;flex:none}
+.chip .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{display:inline-flex;padding:2px;border-radius:6px;color:var(--faint)}
+.fine{text-align:center;font-size:12px;color:var(--faint);margin:auto 0 0;padding-top:10px}
+@media(max-width:760px){
+ #side{position:fixed;z-index:5;top:0;bottom:0;left:0;transform:translateX(-100%);transition:transform .2s;display:flex!important}
+ body.sideOpen #side{transform:none;box-shadow:0 0 24px rgba(0,0,0,.2)}
+ body.sideOpen #shade{display:block;position:fixed;inset:0;z-index:4;background:rgba(0,0,0,.35)}
+ #openSide,#newTop{display:inline-flex}
+ #topName{display:block}
+ .thread{padding:0 12px}#log{padding:8px 12px 20px}#empty h1{font-size:23px}.bubble{max-width:90%}
+}
+</style></head>
+<body data-mode="__MODE__">
+<aside id="side" aria-label="Chats">
+ <div class="sideTop"><span class="mark" aria-hidden="true"></span><b id="name">__NAME__</b><span id="version" class="pill" hidden></span>
+ <button id="collapse" class="icon" title="Close sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
+ <button id="reset" class="nav"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>New chat</button>
+ <div id="recentsBox"><h2>Recents</h2><ul id="recents"></ul><p id="noChats">No chats yet</p></div>
+ <div class="sideFoot"><label id="teamOption" hidden><input type="checkbox" id="remember"> Remember team findings on this computer</label><p id="account" hidden></p><p>Chats are saved in this browser only.</p></div>
+</aside>
+<div id="shade"></div>
+<div id="main" class="fresh">
+<header class="top"><button id="openSide" class="icon" title="Open sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
+<button id="newTop" class="icon" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button><b id="topName">__NAME__</b></header>
+<main id="scroll"><div id="log" class="thread" aria-live="polite"><div id="empty"><h1 id="greeting">How can I help?</h1><p id="intro" hidden></p></div></div></main>
+<div class="dock"><div class="thread">
+<div id="access" hidden></div>
+<div id="status" role="status"></div>
+<form id="composer"><div id="chips"></div>
+<div class="row"><label class="icon" title="Attach images or PDF files"><svg viewBox="0 0 24 24"><path d="m16 6-8.4 8.6a2 2 0 0 0 2.8 2.8l8.4-8.6a4 4 0 1 0-5.6-5.6l-8.4 8.5a6 6 0 1 0 8.5 8.5L22 12"/></svg><input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" data-accepts="__ACCEPTS__" multiple hidden></label>
+<textarea id="entry" rows="1" maxlength="20000" placeholder="Message" aria-label="Message"></textarea>
+<button type="button" id="decline" hidden>Decline</button>
+<button type="button" id="mic" class="icon" title="Record a voice message" aria-label="Record a voice message" hidden><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
+<button id="send" aria-label="Send" disabled></button></div></form>
+<div id="starters" data-list="__STARTERS__"></div>
+</div><p class="fine" id="notice">AI answers can be wrong. Check important information.</p></div>
+</div>
+<script>
+/*SCRIPTS*/
+var MODE=document.body.dataset.mode,by=function(id){return document.getElementById(id)}
+var entry=by('entry'),send=by('send'),decline=by('decline'),statusLine=by('status'),log=by('log'),scroller=by('scroll'),remember=by('remember'),main=by('main')
+var ICON={
+ up:'<svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+ chev:'<svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+ check:'<svg class="ok" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+ x:'<svg class="bad" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+ spin:'<svg class="spin" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>',
+ copy:'<svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+ thumbUp:'<svg viewBox="0 0 24 24"><path d="M7 10v12"/><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.4 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/></svg>',
+ thumbDown:'<svg viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.1 10 14H4.2a2 2 0 0 1-2-2.3l1.4-8A2 2 0 0 1 5.6 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z"/></svg>',
+ close:'<svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+ mic:'<svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>',
+ stop:'<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+ trash:'<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+}
+var info={},session,review,busy=false,attachments=[],token='',current=null
+var filePrefix=MODE==='local'?'/agent-files/':'/files/'
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+
+// ---- Markdown: headings, lists, tables, quotes, code, links, bold and italics. Text is escaped first; links only
+// go to http(s) addresses or this agent's shared files.
+function inline(text){
+ var keep=[]
+ var hold=function(html){keep.push(html);return '\u0000'+(keep.length-1)+'\u0000'}
+ var out=String(text).replace(/\x60([^\x60\n]+)\x60/g,function(m,c){return hold('<code>'+esc(c)+'</code>')})
+ out=out.replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|\/(?:agent-files|files)\/)[^\s)]+)\)/g,function(m,t,u){return hold(link(u,inlinePlain(t)))})
+ out=out.replace(/(^|[\s(])(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'])/g,function(m,pre,u){return pre+hold(link(u,esc(u)))})
+ out=esc(out)
+ out=out.replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g,'$1<em>$2</em>').replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g,'$1<em>$2</em>')
+ return out.replace(/\u0000(\d+)\u0000/g,function(m,i){return keep[+i]})
+}
+function inlinePlain(t){return esc(t).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>')}
+function link(u,label){
+ var file=u.indexOf(filePrefix)===0
+ // Images the agent created or shared show in the answer, above their download link.
+ if(file&&/\.(png|jpe?g|webp|gif)$/i.test(u))return '<a class="shot" href="'+esc(u)+'" target="_blank" rel="noopener"><img src="'+esc(u)+'" alt="" loading="lazy"></a><a href="'+esc(u)+'" download>'+label+'</a>'
+ return '<a href="'+esc(u)+'"'+(file?' download':' target="_blank" rel="noopener noreferrer"')+'>'+label+'</a>'
+}
+function markdown(text){
+ // Files an agent shared arrive as "Download · name → /files/..." lines.
+ text=String(text).replace(/^Download · (.+) → (\/(?:agent-files|files)\/[a-f0-9]{32}\/\S+)$/gm,'[Download · $1]($2)')
+ var lines=text.replace(/\r/g,'').split('\n'),html=[],i=0
+ var isTable=function(k){return /^\s*\|.*\|\s*$/.test(lines[k]||'')&&/^\s*\|?\s*:?-{2,}/.test(lines[k+1]||'')}
+ var cells=function(l){return l.trim().replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim()})}
+ while(i<lines.length){
+  var l=lines[i]
+  if(/^\s*\x60\x60\x60/.test(l)){var code=[];i++;while(i<lines.length&&!/^\s*\x60\x60\x60/.test(lines[i]))code.push(lines[i++]);i++;html.push('<pre><code>'+esc(code.join('\n'))+'</code></pre>');continue}
+  var h=l.match(/^(#{1,6})\s+(.*)$/)
+  if(h){var level=Math.min(4,h[1].length);html.push('<h'+level+'>'+inline(h[2])+'</h'+level+'>');i++;continue}
+  if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)){html.push('<hr>');i++;continue}
+  if(isTable(i)){
+   var head=cells(l),rows=[];i+=2
+   while(i<lines.length&&/^\s*\|.*\|\s*$/.test(lines[i]))rows.push(cells(lines[i++]))
+   html.push('<table><thead><tr>'+head.map(function(c){return '<th>'+inline(c)+'</th>'}).join('')+'</tr></thead><tbody>'+rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+inline(c)+'</td>'}).join('')+'</tr>'}).join('')+'</tbody></table>')
+   continue
+  }
+  if(/^\s*>/.test(l)){var q=[];while(i<lines.length&&/^\s*>/.test(lines[i]))q.push(lines[i++].replace(/^\s*>\s?/,''));html.push('<blockquote>'+markdown(q.join('\n'))+'</blockquote>');continue}
+  var list=l.match(/^\s*([-*+]|\d+[.)])\s+/)
+  if(list){
+   var ordered=/\d/.test(list[1]),items=[]
+   while(i<lines.length){
+    var m=lines[i].match(/^\s*([-*+]|\d+[.)])\s+(.*)$/)
+    if(m&&/\d/.test(m[1])===ordered){items.push(m[2]);i++}
+    else if(lines[i].trim()&&/^\s{2,}/.test(lines[i])&&items.length){items[items.length-1]+='\n'+lines[i].trim();i++}
+    else break
+   }
+   html.push((ordered?'<ol>':'<ul>')+items.map(function(t){return '<li>'+inline(t).replace(/\n/g,'<br>')+'</li>'}).join('')+(ordered?'</ol>':'</ul>'))
+   continue
+  }
+  if(!l.trim()){i++;continue}
+  var para=[]
+  while(i<lines.length&&lines[i].trim()&&!/^(#{1,6}\s|\s*\x60\x60\x60|\s*>|\s*([-*+]|\d+[.)])\s)/.test(lines[i])&&!isTable(i))para.push(lines[i++])
+  html.push('<p>'+para.map(inline).join('<br>')+'</p>')
+ }
+ return html.join('')
+}
+// An answer with charts shows each chart as SVG between its text parts.
+function answerHtml(text){
+ var parts=typeof answerParts==='function'?answerParts(text):[{text:text}]
+ return parts.map(function(p){return p.chart?'<div class="chart">'+chartSvg(p.chart)+'</div>':markdown(p.text)}).join('')
+}
+
+// ---- Conversation
+function nearBottom(){return scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<120}
+function follow(stick){if(stick)scroller.scrollTop=scroller.scrollHeight}
+function started(){by('empty').hidden=true;main.classList.remove('fresh')}
+// Suggested first messages from the agent's examples: a click sends one, or puts it in the box until the chat can start.
+// A server package has them in the page; an agent on this computer sends them with its details, after the share code.
+function showStarters(list){
+ by('starters').replaceChildren()
+ ;(list||[]).forEach(function(text){
+  var b=document.createElement('button');b.type='button';b.textContent=text;b.title=text
+  b.onclick=function(){entry.value=text;fit();setSend();if(!send.disabled)submit(true);else entry.focus()}
+  by('starters').append(b)
+ })
+}
+try{showStarters(JSON.parse(by('starters').dataset.list||'[]'))}catch(e){}
+function addUser(text,files,heard){
+ started()
+ var t=document.createElement('div');t.className='turn user'
+ var b=document.createElement('div');b.className='bubble';b.textContent=text||'Voice message';t.append(b)
+ if(files&&files.length){var f=document.createElement('div');f.className='files';f.textContent='Attached: '+files.join(', ');t.append(f)}
+ if(heard)showHeard(heard,t)
+ log.append(t);follow(true)
+}
+// What the agent heard in each voice message or audio file, under the message.
+function showHeard(list,t){
+ t=t||[].slice.call(log.querySelectorAll('.turn.user')).pop()
+ if(!t||!Array.isArray(list))return
+ list.forEach(function(h){var p=document.createElement('div');p.className='heard';p.textContent='Heard: “'+String(h.text||'').slice(0,2000)+'”';t.append(p)})
+ follow(true)
+}
+// The assistant's turn: its steps as they happen, then the answer. record keeps what the sidebar's saved chat needs.
+function botTurn(){
+ started()
+ var t=document.createElement('div');t.className='turn bot'
+ var acts=document.createElement('details');acts.className='acts';acts.open=true
+ acts.innerHTML='<summary>'+ICON.spin+'<span class="label shimmer">Thinking…</span>'+ICON.chev+'</summary><ol></ol>'
+ t.append(acts);log.append(t);follow(true)
+ var steps={},order=[],begun=Date.now(),record={role:'bot',steps:[]}
+ function label(text,cls){var s=acts.querySelector('.label');s.textContent=text;s.className='label'+(cls?' '+cls:'')}
+ function head(icon){acts.querySelector('summary').firstElementChild.outerHTML=icon}
+ function unthink(step){var li=step.li.querySelector('li.thinking');if(li)li.remove()}
+ function stepEnd(step,status,ms){
+  unthink(step)
+  // A lone step has no row of its own to open it again, so it stays open; the heading folds the run.
+  if(order.length>1)step.li.querySelector('details').open=false
+  step.li.classList.remove('running');if(status!=='Done')step.li.classList.add('failed')
+  step.li.querySelector('summary').firstElementChild.outerHTML=status==='Done'?ICON.check:ICON.x
+  step.saved.status=status;step.saved.ms=ms===undefined?Date.now()-step.start:ms
+  step.li.querySelector('.meta').textContent=seconds(step.saved.ms)
+  var list=step.li.querySelector('ul');if(list&&!list.children.length)list.remove()
+ }
+ return {el:t,record:record,
+  start:function(e){
+   var li=document.createElement('li');li.className='act running'
+   // A running step stays open, so what it does shows as it happens; it folds when it ends.
+   li.innerHTML='<details open><summary>'+ICON.spin+'<b></b><span class="meta"></span></summary><ul></ul></details>'
+   li.querySelector('b').textContent=e.name
+   acts.querySelector('ol').append(li)
+   var saved={name:String(e.name),lines:[]};record.steps.push(saved)
+   var step={li:li,start:Date.now(),saved:saved};steps[e.id]=step;order.push(step)
+   acts.classList.toggle('single',order.length===1)
+   if(order.length===2&&!order[0].li.classList.contains('running'))order[0].li.querySelector('details').open=false
+   if(order.length>1)label(e.name+'…','shimmer');follow(nearBottom())
+  },
+  // The model writing: one line in its step that counts the tokens, gone when the step does something.
+  think:function(e){
+   var step=steps[e.id];if(!step)return
+   var text='Thinking'+(e.tokens?' ('+tokensShort(e.tokens)+(e.tokens===1?' token)':' tokens)'):'…')
+   // With one agent the heading says it; with several, the step's own line does.
+   if(order.length===1){label(text,'shimmer');follow(nearBottom());return}
+   var li=step.li.querySelector('li.thinking')
+   if(!li){li=document.createElement('li');li.className='thinking';step.li.querySelector('ul').append(li)}
+   li.innerHTML=ICON.spin+'<span></span>';li.lastChild.textContent=text
+   // The open list already shows the count in the step; the summary repeats it only when the list is folded.
+   label(acts.open?step.saved.name+'…':text,'shimmer');follow(nearBottom())
+  },
+  // Code the agent runs: what went in, then what came out.
+  code:function(e){
+   var step=steps[e.id];if(!step)return
+   unthink(step)
+   var saved={lang:String(e.lang),text:String(e.text)};if(step.saved.lines.length<60)step.saved.lines.push(saved)
+   step.li.querySelector('ul').append(codeItem(saved))
+   label('Running '+e.lang+' code','shimmer');follow(nearBottom())
+  },
+  // A command the agent wants to run on the computer it runs on waits here for Allow or Deny.
+  ask:function(e){
+   var step=steps[e.id];if(!step)return
+   var items=step.li.querySelectorAll('li.code'),li=items[items.length-1];if(!li)return
+   var box=document.createElement('div');box.className='ask';box.dataset.ask=e.ask
+   box.innerHTML='<span></span><button class="allow">Allow</button><button>Deny</button>'
+   box.firstChild.textContent=e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
+   box.querySelectorAll('button').forEach(function(b,i){b.onclick=function(){
+     box.querySelectorAll('button').forEach(function(x){x.disabled=true})
+     fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:i===0})}).catch(function(){})
+   }})
+   if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
+   li.append(box);label('Waiting for you to allow a command','');follow(nearBottom())
+  },
+  asked:function(e){
+   var box=document.querySelector('.ask[data-ask="'+String(e.ask).replace(/[^a-f0-9]/g,'')+'"]');if(!box)return
+   var note=document.createElement('div');note.className='asked';note.textContent=e.allow?'Allowed':'Denied'
+   box.replaceWith(note)
+  },
+  out:function(e){
+   var step=steps[e.id];if(!step)return
+   var items=step.li.querySelectorAll('li.code'),li=items[items.length-1];if(!li)return
+   var saved=step.saved.lines.filter(function(x){return typeof x==='object'}).pop();if(saved){saved.out=String(e.text);saved.error=!!e.error}
+   li.append(ioBlock('OUT',e.text,e.error));follow(nearBottom())
+  },
+  line:function(e){
+   var step=steps[e.id];if(!step)return
+   unthink(step)
+   if(step.saved.lines.length<60)step.saved.lines.push(String(e.text))
+   var li=document.createElement('li');li.textContent=e.text;step.li.querySelector('ul').append(li)
+   if(step.li.classList.contains('running'))label(String(e.text).slice(0,90),'shimmer')
+   follow(nearBottom())
+  },
+  end:function(e,ms){if(steps[e.id])stepEnd(steps[e.id],e.status,ms)},
+  progress:function(text){if(!order.length)label(text.slice(0,90),'shimmer')},
+  // When the run ends the list folds to one line, as in Claude.
+  done:function(failed,ms){
+   order.forEach(function(step){if(step.li.classList.contains('running'))stepEnd(step,'Stopped')})
+   var n=order.length
+   record.ms=ms===undefined?Date.now()-begun:ms;record.failed=failed
+   head(failed?ICON.x:ICON.check)
+   if(!n||n===1&&!order[0].saved.lines.length&&!failed){acts.remove();return}
+   label(n===1?(failed?'Stopped after ':'Worked for ')+seconds(record.ms):(failed?'Stopped after ':'')+n+' steps · '+seconds(record.ms))
+   acts.open=false
+  }
+ }
+}
+// A saved assistant turn, drawn again when a chat is opened from the sidebar.
+function replayBot(saved){
+ var turn=botTurn()
+ ;(saved.steps||[]).forEach(function(s,i){turn.start({id:i,name:s.name});(s.lines||[]).forEach(function(l){if(typeof l==='string')turn.line({id:i,text:l});else{turn.code({id:i,lang:l.lang,text:l.text});if(l.out!=null)turn.out({id:i,text:l.out,error:l.error})}});turn.end({id:i,status:s.status||'Done'},s.ms||0)})
+ turn.done(!!saved.failed,saved.ms||0)
+ turn.record.text=saved.text;turn.record.turn=saved.turn;turn.record.rating=saved.rating
+ if(typeof saved.text==='string')showAnswer(turn)
+ return turn.record
+}
+function tokensShort(n){return n<1000?String(n):(n/1000).toFixed(1).replace(/\.0$/,'')+'k'}
+function ioBlock(kind,text,bad){
+ var box=document.createElement('div');box.className='io'+(kind==='OUT'?' out':'')+(bad?' bad':'')
+ var tag=document.createElement('span');tag.textContent=kind
+ var pre=document.createElement('pre');pre.textContent=String(text).replace(/\s+$/,'')||'(no output)'
+ box.append(tag,pre);return box
+}
+function codeItem(saved){
+ var li=document.createElement('li');li.className='code'
+ var lang=document.createElement('div');lang.className='lang';lang.textContent=saved.lang
+ li.append(lang,ioBlock('IN',saved.text))
+ return li
+}
+function seconds(ms){return ms<1000?ms+' ms':ms<60000?(ms/1000).toFixed(1)+' s':Math.floor(ms/60000)+' min '+Math.round(ms%60000/1000)+' s'}
+function showAnswer(turn){
+ var record=turn.record,parts=answerSources(record.text),text=parts.text
+ var md=document.createElement('div');md.className='md';md.innerHTML=answerHtml(text);turn.el.append(md)
+ // Where the facts came from: numbered links to the pages, as AI search answers show them.
+ if(parts.sources.length){
+  var list=document.createElement('div');list.className='sources'
+  parts.sources.forEach(function(s,i){
+   var a=document.createElement('a');a.href=s.url;a.target='_blank';a.rel='noopener noreferrer';a.title=s.title+'\n'+s.url
+   var n=document.createElement('span');n.className='n';n.textContent=String(i+1)
+   // The site names each source; when one site gives several, their page titles tell them apart.
+   var site=function(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return u}}
+   var host=document.createElement('span');host.textContent=parts.sources.filter(function(x){return site(x.url)===site(s.url)}).length>1?s.title:site(s.url)
+   a.append(n,host);list.append(a)
+  })
+  turn.el.append(list)
+  text+='\n\nSources:\n'+parts.sources.map(function(s,i){return '['+(i+1)+'] '+s.title+' - '+s.url}).join('\n')
+ }
+ var tools=document.createElement('div');tools.className='tools'
+ var copy=document.createElement('button');copy.type='button';copy.title='Copy';copy.innerHTML=ICON.copy
+ copy.onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(text).then(function(){copy.innerHTML=ICON.check;setTimeout(function(){copy.innerHTML=ICON.copy},1500)})}
+ tools.append(copy)
+ // A server package records feedback on each answer.
+ if(MODE==='server'&&record.turn)[['up','Helpful',ICON.thumbUp],['down','Not helpful',ICON.thumbDown]].forEach(function(r){
+  var b=document.createElement('button');b.type='button';b.title=r[1];b.innerHTML=r[2];b.dataset.rate=r[0]
+  if(record.rating){b.disabled=true;if(record.rating===r[0])b.classList.add('chosen')}
+  b.onclick=function(){
+   tools.querySelectorAll('button[data-rate]').forEach(function(x){x.disabled=true});b.classList.add('chosen')
+   record.rating=r[0];store()
+   fetch('/feedback',{method:'POST',headers:headers(),body:JSON.stringify({turn:record.turn,rating:r[0]})}).catch(function(){})
+  }
+  tools.append(b)
+ })
+ turn.el.append(tools);follow(nearBottom())
+}
+function showReview(turn,data){
+ var card=document.createElement('div');card.className='review'
+ var b=document.createElement('b');b.textContent=(data.name||'Review')+' needs your review'
+ var p=document.createElement('div');p.textContent=(data.prompt||'')+' Edit the draft below if needed, then approve or decline. The review expires in 10 minutes.'
+ card.append(b,p);turn.el.append(card);follow(true)
+}
+
+// ---- Saved chats: kept in this browser's storage, newest first, at most 50.
+var chatsKey='chats:'+(MODE==='local'?location.pathname:location.host)
+function loadChats(){try{var list=JSON.parse(localStorage.getItem(chatsKey)||'[]');return Array.isArray(list)?list:[]}catch(e){return []}}
+function saveChats(list){
+ for(var keep=50;keep>0;keep=Math.floor(keep/2)){try{localStorage.setItem(chatsKey,JSON.stringify(list.slice(0,keep)));return}catch(e){}}
+}
+function store(){
+ if(!current||!current.turns.length)return
+ current.session=session;current.updated=Date.now()
+ saveChats([current].concat(loadChats().filter(function(c){return c.id!==current.id})))
+ showRecents()
+}
+function showRecents(){
+ var list=loadChats(),box=by('recents');box.replaceChildren()
+ by('noChats').hidden=list.length>0
+ list.forEach(function(chat){
+  var li=document.createElement('li');if(current&&chat.id===current.id)li.className='current'
+  var open=document.createElement('button');open.className='open';open.textContent=chat.title||'Chat';open.title=chat.title||''
+  open.onclick=function(){openChat(chat.id)}
+  var drop=document.createElement('button');drop.className='drop';drop.title='Delete chat';drop.innerHTML=ICON.trash
+  drop.onclick=function(){
+   if(busy)return
+   saveChats(loadChats().filter(function(c){return c.id!==chat.id}))
+   if(current&&current.id===chat.id)clearChat();else showRecents()
+  }
+  li.append(open,drop);box.append(li)
+ })
+}
+function clearChat(){
+ session=undefined;review=undefined;current=null;attachments=[];showChips();entry.value='';fit();entry.maxLength=20000
+ log.querySelectorAll('.turn').forEach(function(t){t.remove()})
+ by('empty').hidden=false;main.classList.add('fresh');statusLine.textContent='';fit();setSend();showRecents()
+}
+function openChat(id){
+ if(busy)return
+ var chat=loadChats().find(function(c){return c.id===id});if(!chat)return
+ clearChat();current=chat;session=chat.session
+ chat.turns=(chat.turns||[]).map(function(t){if(t.role==='user'){addUser(t.text,t.files,t.heard);return t}return replayBot(t)})
+ showRecents();closeSide();follow(true);entry.focus()
+}
+function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+
+// ---- Sidebar: a column on wide screens, a drawer on phones.
+var narrow=window.matchMedia('(max-width:760px)')
+function closeSide(){document.body.classList.remove('sideOpen')}
+by('openSide').onclick=function(){if(narrow.matches)document.body.classList.add('sideOpen');else{document.body.classList.remove('sideClosed');localStorage.removeItem('chat:side')}}
+by('collapse').onclick=function(){if(narrow.matches)closeSide();else{document.body.classList.add('sideClosed');localStorage.setItem('chat:side','closed')}}
+by('shade').onclick=closeSide
+if(localStorage.getItem('chat:side')==='closed')document.body.classList.add('sideClosed')
+
+// ---- Composer
+function fit(){entry.style.height='auto';entry.style.height=Math.min(entry.scrollHeight,window.innerHeight*.4)+'px'}
+function setSend(){
+ send.classList.toggle('wide',!!review);send.innerHTML=review?'Approve and continue':ICON.up
+ send.setAttribute('aria-label',review?'Approve and continue':'Send')
+ decline.hidden=!review
+ send.disabled=busy||!ready()||!!recorder||(!review&&!entry.value.trim()&&!attachments.some(function(a){return kindOf(a.type)==='audio'}))
+}
+function ready(){return MODE==='local'?info.status==='Live':!!(token||info.sso)}
+entry.oninput=function(){fit();setSend()}
+entry.onkeydown=function(e){if(!review&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit(true)}}
+by('composer').onsubmit=function(e){e.preventDefault();submit(true)}
+decline.onclick=function(){submit(false)}
+function showChips(){
+ var box=by('chips');box.replaceChildren()
+ attachments.forEach(function(a,i){
+  var c=document.createElement('span');c.className='chip';c.title=a.name
+  if(/^image\//.test(a.type)){var img=document.createElement('img');img.src='data:'+a.type+';base64,'+a.data;img.alt='';c.append(img)}
+  var n=document.createElement('span');n.className='name';n.textContent=a.name;c.append(n)
+  var x=document.createElement('button');x.type='button';x.title='Remove';x.innerHTML=ICON.close;x.onclick=function(){attachments.splice(i,1);showChips();setSend()}
+  c.append(x);box.append(c)
+ })
+}
+// Files sent with the next message, as the agent's Chat input allows: images and PDF files (up to four, 10 MB in all),
+// and files such as CSV or Excel for agents that work autonomously (up to ten in all, 25 MB). The server checks the
+// same. They come from the paperclip, a paste into the message (such as a copy from the Snipping Tool) or a drop.
+var accepts=['images','pdf'],kindNames={images:'images',pdf:'PDF files',files:'files such as CSV or Excel',audio:'audio'}
+function kindOf(type){return /^image\/(png|jpeg|webp|gif)$/.test(type)?'images':type==='application/pdf'?'pdf':/^audio\//.test(type)?'audio':'files'}
+function setAccepts(list){
+ accepts=['images','pdf','files','audio'].filter(function(k){return list.indexOf(k)>=0})
+ var input=by('files'),clip=input.parentNode,names=accepts.map(function(k){return kindNames[k]})
+ clip.style.display=accepts.length?'':'none'
+ input.accept=accepts.indexOf('files')>=0?'':[accepts.indexOf('images')>=0?'image/png,image/jpeg,image/webp,image/gif':'',accepts.indexOf('pdf')>=0?'application/pdf':'',accepts.indexOf('audio')>=0?'audio/*':''].filter(Boolean).join(',')
+ clip.title='Attach '+(names.length>1?names.slice(0,-1).join(', ')+' or '+names[names.length-1]:names[0])
+ // Recording needs a microphone and a secure page (https, or this computer).
+ by('mic').hidden=accepts.indexOf('audio')<0||!(navigator.mediaDevices&&window.MediaRecorder)
+}
+try{setAccepts(JSON.parse(by('files').dataset.accepts))}catch(e){}
+async function addFiles(list){
+ var size=function(l){return l.reduce(function(n,a){return n+a.size},0)}
+ for(var f of list){
+  var kind=kindOf(f.type),visual=attachments.filter(function(a){return ['images','pdf'].indexOf(kindOf(a.type))>=0}),sounds=attachments.filter(function(a){return kindOf(a.type)==='audio'})
+  if(accepts.indexOf(kind)>=0&&kind==='audio'){
+   if(sounds.length>=3){statusLine.textContent='Attach up to three audio files or voice messages.';continue}
+   try{statusLine.textContent='Preparing '+f.name+'…';f=await audioToWav(f);statusLine.textContent=''}catch(e){statusLine.textContent=e.message;continue}
+   if(size(sounds)+f.size>20e6){statusLine.textContent=f.name+' is too long: audio is limited to 20 MB in all, about ten minutes.';continue}
+  }
+  if(accepts.indexOf(kind)<0){statusLine.textContent=accepts.length?f.name+': this agent accepts text, '+accepts.map(function(k){return kindNames[k]}).join(' and ')+'.':'This agent accepts text only.';continue}
+  if(['images','pdf'].indexOf(kind)>=0&&visual.length>=4){statusLine.textContent='Attach up to four images or PDF files.';continue}
+  if(['images','pdf'].indexOf(kind)>=0&&size(visual)+f.size>10e6){statusLine.textContent=f.name+' is too large: images and PDF files are limited to 10 MB in all.';continue}
+  if(attachments.length>=10){statusLine.textContent='Attach up to ten files.';break}
+  if(size(attachments)+f.size>25e6){statusLine.textContent=f.name+' is too large: attachments are limited to 25 MB in all.';continue}
+  var data=await new Promise(function(ok,no){var r=new FileReader();r.onload=function(){ok(String(r.result).split(',')[1]||'')};r.onerror=no;r.readAsDataURL(f)})
+  attachments.push({name:f.name,type:f.type,size:f.size,data:data})
+ }
+ showChips();setSend()
+}
+by('files').onchange=async function(e){await addFiles(e.target.files);e.target.value='';entry.focus()}
+// A voice message: the microphone records until pressed again (ten minutes at most), then joins the message as audio.
+var recorder=null
+by('mic').onclick=async function(){
+ if(recorder){recorder.stop();return}
+ var stream
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){statusLine.textContent='Allow the microphone in your browser to record a voice message.';return}
+ var chunks=[],began=Date.now(),mic=by('mic'),tick
+ recorder=new MediaRecorder(stream)
+ recorder.ondataavailable=function(e){if(e.data.size)chunks.push(e.data)}
+ recorder.onstop=async function(){
+  clearInterval(tick);stream.getTracks().forEach(function(t){t.stop()})
+  var type=recorder.mimeType||'audio/webm';recorder=null
+  mic.classList.remove('rec');mic.innerHTML=ICON.mic;mic.title=mic.getAttribute('aria-label')
+  var d=new Date(),stamp=[d.getHours(),d.getMinutes(),d.getSeconds()].map(function(n){return String(n).padStart(2,'0')}).join('')
+  await addFiles([new File(chunks,'Voice message '+stamp+'.webm',{type:type.split(';')[0]})]);setSend();entry.focus()
+ }
+ recorder.start()
+ mic.classList.add('rec');mic.title='Stop recording'
+ var show=function(){var s=Math.floor((Date.now()-began)/1000);mic.innerHTML=ICON.stop+'<span>'+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+'</span>';if(s>=600&&recorder)recorder.stop()}
+ show();tick=setInterval(show,500);setSend()
+}
+entry.addEventListener('paste',function(e){var list=pastedImages(e.clipboardData);if(list.length){e.preventDefault();addFiles(list)}})
+by('composer').addEventListener('dragover',function(e){if(e.dataTransfer&&[].indexOf.call(e.dataTransfer.types,'Files')>=0)e.preventDefault()})
+by('composer').addEventListener('drop',function(e){if(e.dataTransfer&&e.dataTransfer.files.length){e.preventDefault();addFiles(e.dataTransfer.files)}})
+
+// ---- Talking to the agent
+function headers(){
+ var h={'Content-Type':'application/json'}
+ if(MODE==='local'&&location.hash.length>1)h['X-Share-Code']=location.hash.slice(1)
+ if(MODE==='server'&&token)h.Authorization='Bearer '+token
+ return h
+}
+var endpoint=MODE==='local'?location.pathname:'/chat'
+async function post(body){
+ var res=await fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify(body)})
+ var data=await res.json()
+ if(!res.ok)throw Error(data.error)
+ return data
+}
+// A run streams its progress and steps, then the result.
+async function run(body,turn){
+ var res=await fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify(Object.assign({},body,{stream:true})),redirect:'error'})
+ if(!(res.headers.get('content-type')||'').includes('ndjson')){var d=await res.json();if(!res.ok)throw Object.assign(Error(d.error||'The run stopped early. Try again.'),{status:res.status});return d}
+ var reader=res.body.pipeThrough(new TextDecoderStream()).getReader(),buffer='',data
+ var take=function(line){
+  var part=JSON.parse(line)
+  if(part.act==='start')turn.start(part);else if(part.act==='line')turn.line(part);else if(part.act==='end')turn.end(part)
+  else if(part.act==='think')turn.think(part);else if(part.act==='code')turn.code(part);else if(part.act==='out')turn.out(part)
+  else if(part.act==='ask')turn.ask(part);else if(part.act==='asked')turn.asked(part)
+  else if(part.heard)heardNow(part.heard)
+  else if(part.progress)turn.progress(part.progress);else if(!part.step)data=part
+ }
+ for(;;){
+  var r=await reader.read()
+  if(r.done)break
+  buffer+=r.value
+  var lines=buffer.split('\n');buffer=lines.pop()
+  lines.filter(function(l){return l.trim()}).forEach(take)
+ }
+ if(buffer.trim())take(buffer)
+ if(!data||data.error)throw Error(data&&data.error||'The run stopped early. Try again.')
+ return data
+}
+var storageKey='team:'+location.pathname,heardNow=function(){}
+async function submit(ok){
+ var message=entry.value.trim()
+ if(busy||send.disabled&&ok)return
+ if(!review&&!message&&!attachments.some(function(a){return kindOf(a.type)==='audio'}))return
+ busy=true;statusLine.textContent='';setSend();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=true
+ var files=attachments.map(function(a){return a.name})
+ if(!current)current={id:newId(),title:(message||'Voice message').replace(/\s+/g,' ').slice(0,60),turns:[]}
+ // The message moves into the conversation at once; it comes back to the composer if the run fails.
+ if(!review){addUser(message,files);entry.value='';fit();current.turns.push({role:'user',text:message,files:files});store()}
+ var turn=botTurn(),body
+ if(review)body={review:review,approved:ok,text:message}
+ else{body={message:message,session:session};if(attachments.length)body.attachments=attachments.map(function(a){return {name:a.name,type:a.type,data:a.data}})}
+ if(MODE==='local'){body.revision=info.revision;body.remember=remember.checked}
+ var wasReview=review,heardShown=false
+ heardNow=function(list){heardShown=true;showHeard(list);var rec=current.turns.filter(function(t){return t.role==='user'}).pop();if(rec)rec.heard=list;store()}
+ try{
+  var data=await run(body,turn)
+  if(data.heard&&!heardShown)heardNow(data.heard)
+  turn.done(false)
+  entry.value='';attachments=[];showChips()
+  if(data.review){review=data.review;entry.value=data.draft||'';entry.maxLength=250000;showReview(turn,data)}
+  else{
+   review=undefined;entry.maxLength=20000;session=data.session
+   turn.record.text=data.answer;if(MODE==='server'&&data.turn)turn.record.turn=data.turn
+   showAnswer(turn);current.turns.push(turn.record)
+   if(MODE==='local'&&remember.checked&&session)localStorage.setItem(storageKey,JSON.stringify({session:session,revision:info.revision}))
+  }
+ }catch(e){
+  turn.done(true);current.turns.push(turn.record)
+  statusLine.textContent=e.message==='Failed to fetch'?'Could not reach the agent.':e.message
+  if(!wasReview&&!entry.value)entry.value=message
+  if(wasReview&&(!e.status||[409,502].includes(e.status))){review=undefined;entry.value=''}
+ }finally{busy=false;store();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=false;fit();setSend();entry.focus()}
+}
+async function forgetTeam(){
+ if(session&&info.teamMemory)await post({action:'forgetTeam',session:session,revision:info.revision})
+ localStorage.removeItem(storageKey);session=undefined
+}
+remember.onchange=async function(){if(!remember.checked)try{await forgetTeam()}catch(e){statusLine.textContent=e.message}}
+by('reset').onclick=by('newTop').onclick=async function(){
+ if(busy)return
+ try{if(MODE==='local'&&info.teamMemory)await forgetTeam()}catch(e){statusLine.textContent=e.message;return}
+ clearChat();closeSide();entry.focus()
+}
+
+// ---- Start
+send.innerHTML=ICON.up
+showRecents()
+if(MODE==='local'){
+ post({action:'info'}).then(function(data){
+  info=data;by('name').textContent=by('topName').textContent=document.title=data.name
+  by('version').hidden=false;by('version').textContent=(data.status==='Live'?'':data.status+' · ')+'v'+data.version
+  entry.placeholder='Message '+data.name
+  if(Array.isArray(data.accepts))setAccepts(data.accepts)
+  if(Array.isArray(data.starters))showStarters(data.starters.filter(function(t){return typeof t==='string'}).slice(0,3))
+  if(data.teamMemory){
+   by('teamOption').hidden=false
+   try{
+    var stored=JSON.parse(localStorage.getItem(storageKey)||'null')
+    if(stored&&stored.revision===data.revision){session=stored.session;remember.checked=true;statusLine.textContent='Using saved team findings. New chat clears them.'}
+   }catch(e){remember.disabled=true}
+  }
+  if(data.papers){by('greeting').textContent='What would you like to research?';entry.placeholder='Ask a research question';by('notice').textContent='Search terms go to OpenAlex and, if needed, Crossref. Use public topics only.'}
+  if(data.status!=='Live')statusLine.textContent='This agent is paused.'
+  setSend();entry.focus()
+ }).catch(function(e){statusLine.textContent=e.message})
+}else{
+ // A server package asks for a chat token, or uses the sign-in session when single sign-on is set up.
+ var access=by('access');access.hidden=false
+ access.innerHTML='<label>Chat token <input id="token" type="password" autocomplete="off" placeholder="Ask the server owner for a chat token"></label>'
+ by('notice').textContent='Messages are processed by this server’s AI providers and online tools. AI answers can be wrong.'
+ by('token').oninput=function(e){token=e.target.value.trim();session=undefined;review=undefined;setSend()}
+ entry.placeholder='Message '+by('name').textContent
+ fetch('/auth/me').then(function(r){return r.json()}).then(function(me){
+  if(!me.sso)return
+  info.sso=!!me.user
+  if(me.user){
+   access.hidden=true
+   var account=by('account');account.hidden=false;account.append('Signed in as '+me.user+' · ')
+   var out=document.createElement('a');out.href='/logout';out.textContent='Sign out';account.append(out)
+  }else{access.replaceChildren();var a=document.createElement('a');a.href='/login';a.textContent='Sign in with your work account to chat';access.append(a)}
+  setSend()
+ }).catch(function(){})
+ setSend();entry.focus()
+}
+</script></body></html>`
+
+// Source lines an autonomous agent's answer ends with ("Source · title → address"), taken out of the text so the chat
+// can show them as links under the answer. Used by the chat page and the Studio test panel.
+function answerSources(text){
+ var sources=[],keep=[]
+ String(text==null?'':text).split('\n').forEach(function(line){
+  var m=/^Source · (.+) → (https?:\/\/[^\s<>"']+)$/.exec(line)
+  if(m&&sources.length<6)sources.push({title:m[1],url:m[2]});else if(!m)keep.push(line)
+ })
+ return {text:keep.join('\n').replace(/\s+$/,''),sources:sources}
+}
+// Images in a paste, such as a copy from the Snipping Tool, as files with a readable name. Used by the chat page and the
+// Studio test panel.
+// Any recording or audio file the browser can play, as 16 kHz mono WAV: what Whisper reads without converting, and
+// small enough for ten minutes in 20 MB. Used by the chat page and Studio's Test panel alike.
+async function audioToWav(file){
+ var Context=window.AudioContext||window.webkitAudioContext,context=new Context(),audio
+ try{audio=await context.decodeAudioData(await file.arrayBuffer())}
+ catch(e){throw Error(file.name+' could not be played. Attach MP3, M4A, WAV, OGG, FLAC or WebM audio.')}
+ finally{context.close()}
+ if(audio.duration>600)throw Error(file.name+' is longer than ten minutes. Shorten it, or split it into parts.')
+ var rate=16000,offline=new OfflineAudioContext(1,Math.max(1,Math.ceil(audio.duration*rate)),rate),source=offline.createBufferSource()
+ source.buffer=audio;source.connect(offline.destination);source.start()
+ var pcm=(await offline.startRendering()).getChannelData(0),out=new DataView(new ArrayBuffer(44+pcm.length*2))
+ var text=function(at,s){for(var i=0;i<s.length;i++)out.setUint8(at+i,s.charCodeAt(i))}
+ text(0,'RIFF');out.setUint32(4,36+pcm.length*2,true);text(8,'WAVEfmt ');out.setUint32(16,16,true);out.setUint16(20,1,true);out.setUint16(22,1,true)
+ out.setUint32(24,rate,true);out.setUint32(28,rate*2,true);out.setUint16(32,2,true);out.setUint16(34,16,true);text(36,'data');out.setUint32(40,pcm.length*2,true)
+ for(var i=0;i<pcm.length;i++){var v=Math.max(-1,Math.min(1,pcm[i]));out.setInt16(44+i*2,v<0?v*0x8000:v*0x7fff,true)}
+ return new File([out.buffer],file.name.replace(/\.[^.]+$/,'')+'.wav',{type:'audio/wav'})
+}
+function pastedImages(data){
+ var list=[],stamp=new Date().toTimeString().slice(0,8).replace(/:/g,''),items=(data&&data.items)||[]
+ for(var i=0;i<items.length;i++){
+  var item=items[i];if(item.kind!=='file'||!/^image\/(png|jpeg|webp|gif)$/.test(item.type))continue
+  var f=item.getAsFile();if(!f)continue
+  list.push(new File([f],'Pasted image '+stamp+(list.length?'-'+(list.length+1):'')+'.'+f.type.split('/')[1].replace('jpeg','jpg'),{type:f.type}))
+ }
+ return list
+}
+// Up to three suggested first messages: the examples and sample question the builder wrote for people to see. Test
+// questions stay out, as they may hold private details.
+function chatStarters(project){
+ const seen=new Set()
+ return [...(Array.isArray(project?.examples)?project.examples:[]),project?.sample]
+   .map(t=>typeof t==='string'?t.trim():'').filter(t=>t&&t.length<=200&&!/^(?:what can you help me with|hello)[?!. ]*$/i.test(t)&&!seen.has(t)&&seen.add(t)).slice(0,3)
+}
+function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf']){
+ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+ return chatPageTemplate.replace('__MODE__',mode==='server'?'server':'local').replace('__TITLE__',esc(name)).replace(/__NAME__/g,()=>esc(name)).replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts)))
+   .replace('/*SCRIPTS*/',()=>scripts+'\n'+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString())
+}
+if(typeof module!=='undefined')module.exports={chatPage,pastedImages,chatStarters,answerSources,audioToWav}

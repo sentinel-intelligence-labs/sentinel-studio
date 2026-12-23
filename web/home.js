@@ -112,9 +112,10 @@ function openSaved(i){
  if(i<n)activate(i)
  else newProject(workspace.closed.splice(i-n,1)[0])
 }
-// True until a personal Studio has any way to generate answers. Team servers configure models centrally.
+// True until a personal Studio has any way to generate answers: a key, a chosen model or a model installed on this
+// computer. Team servers configure models centrally.
 function needsModel(){
- if(teamSession)return false
+ if(teamSession||deviceAdvice?.installed)return false
  return !keys.size&&![...savedKeys].some(k=>!k.startsWith('conn:')&&k!=='Tavily')&&(!workspace.defaultModel||workspace.defaultModel===models[0])
 }
 function openHome(){
@@ -685,7 +686,7 @@ function servers(){
 }
 // open: 'api' or 'servers' expands that section, for callers that send people here for one thing.
 function connections(onReturn,open){
- const connected=['Anthropic','Gemini','OpenAI','DeepSeek','Hugging Face'].filter(hasKey).map(providerName)
+ const connected=['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Hugging Face'].filter(hasKey).map(providerName)
  dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p class="'+(connected.length?'':'danger')+'">'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No model key connected yet.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your Windows account.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Approve the hosts your HTTP tools and actions may call, and save their secrets. Secrets are encrypted for your Windows account and never saved in projects.</p><label class="field">Approved hosts · one per line, *.example.com includes subdomains<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name · used as the credential name in tools<input id="credName" maxlength="40" placeholder="CRM"></label><label class="field">Header · optional, Bearer token in Authorization if blank<input id="credHeader" maxlength="60" placeholder="X-API-Key"></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name · letters, numbers or _<input id="mcpName" maxlength="40" placeholder="GITHUB"></label><label class="field">Address · Streamable HTTP<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token · optional, sent as a Bearer token<input id="mcpToken" type="password" autocomplete="off"></label><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL, and optionally _TOKEN, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details><details class="hubSection" '+(open==='servers'?'open':'')+'><summary>Deployment servers</summary><p>Save the address only. Deploy checks the server with a token before you can replace a workflow.</p><div id="destList"></div><label class="field">Name<input id="destName" maxlength="50" placeholder="Staging"></label><label class="field">Server address<input id="destOrigin" type="url" placeholder="https://agent.example.com"></label><button class="outline" id="saveDest">Save server</button><p id="destError" role="alert"></p></details></div>')
  if(typeof onReturn==='function'){
    const back=document.createElement('button')
@@ -739,6 +740,8 @@ async function apiConnections(){
    if(data.serverHosts.length)status.textContent='Also approved by the server environment: '+data.serverHosts.join(', ')
  }
  try{render(await call({action:'list'}))}catch(e){status.textContent=e.message;return}
+ // The list arrives after a moment; by then the person may have left this view.
+ if(!$('saveHosts'))return
  $('saveHosts').onclick=()=>call({action:'hosts',hosts:$('apiHosts').value.split(/[\n,]/)}).then(d=>{render(d);status.textContent='Hosts saved.'},e=>status.textContent=e.message)
  $('saveCred').onclick=async()=>{
    try{

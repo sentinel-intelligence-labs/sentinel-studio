@@ -19,6 +19,7 @@ function importedModel(kind,name){
  if(/anthropic|claude/.test(k))return 'claude:'+name
  if(/google|gemini|vertex/.test(k))return 'gemini:'+name
  if(/deepseek/.test(k))return 'deepseek:'+name
+ if(/openrouter/.test(k))return 'openrouter:'+name
  if(!k||/openai|azure/.test(k))return name
  return null
 }

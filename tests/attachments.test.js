@@ -2,7 +2,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {checkAttachments,chatCompletion,agentTurn,deploymentSpec,createAgentServer}=require('../web/runtime/remote')
+const {checkAttachments,acceptedInputs,chatCompletion,agentTurn,deploymentSpec,createAgentServer}=require('../web/runtime/remote')
 
 const png={name:'chart.png',type:'image/png',data:'iVBORw0KGgo='}
 const pdf={name:'report.pdf',type:'application/pdf',data:'JVBERi0xLjQ='}
@@ -21,8 +21,8 @@ test('attachments are checked: images and PDF files only, up to four and 10 MB i
   assert.equal(checkAttachments([]),undefined)
   assert.equal(checkAttachments(undefined),undefined)
   assert.throws(()=>checkAttachments([png,png,png,png,png]),/up to four/)
-  assert.throws(()=>checkAttachments([{...png,type:'text/html'}]),/images or PDF/)
-  assert.throws(()=>checkAttachments([{...png,data:'not base64!'}]),/images or PDF/)
+  assert.throws(()=>checkAttachments([{...png,type:'text/html'}]),/doesn't accept files such as CSV or Excel\. It accepts text, images and PDF files/)
+  assert.throws(()=>checkAttachments([{...png,data:'not base64!'}]),/Check the attached files/)
   assert.throws(()=>checkAttachments([{...png,data:'A'.repeat(15e6)}]),/10 MB/)
 })
 
@@ -94,5 +94,19 @@ test('the agent server takes attachments with a chat message and refuses bad one
   assert.equal(sent.at(-1).messages.at(-1).content[0].type,'image')
   const bad=await post({message:'And this?',attachments:[{...png,type:'text/html'}]})
   assert.equal(bad.status,400)
-  assert.match((await bad.json()).error,/images or PDF/)
+  assert.match((await bad.json()).error,/doesn't accept files such as CSV/)
+})
+
+test('the Chat input decides what a message may carry, the same in Studio and every deployment',()=>{
+  const csv={name:'sales.csv',type:'text/csv',data:Buffer.from('a,b\n1,2').toString('base64')}
+  const flow=(accepts,mode)=>({nodes:[{id:'i',type:'input',...(accepts?{accepts}:{})},{id:'a',type:'agent',...(mode?{toolMode:mode}:{})},{id:'o',type:'output'}],edges:[['i','a'],['a','o']]})
+  // Before the setting: images and PDF files, plus files for autonomous agents.
+  assert.deepEqual(acceptedInputs(flow()),['images','pdf'])
+  assert.deepEqual(acceptedInputs(flow(undefined,'Autonomous')),['images','pdf','files'])
+  // Files only reach agents that work autonomously, whatever is ticked.
+  assert.deepEqual(acceptedInputs(flow(['images','files'])),['images'])
+  assert.deepEqual(checkAttachments([png,csv],flow(['images','files'],'Autonomous')).map(a=>a.name),[png.name,'sales.csv'])
+  assert.throws(()=>checkAttachments([pdf],flow(['images'],'Autonomous')),/doesn't accept PDF files\. It accepts text, images\./)
+  assert.throws(()=>checkAttachments([png],flow([])),/accepts text only/)
+  assert.throws(()=>checkAttachments(Array(11).fill(csv),flow(undefined,'Autonomous')),/up to ten files, 25 MB/)
 })

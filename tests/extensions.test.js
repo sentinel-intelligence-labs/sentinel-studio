@@ -209,3 +209,39 @@ test('a GitHub token goes only to the GitHub API, and the limit without one is e
  assert.match(await go('ghp_example_token'),/Check that the GitHub token is valid/)
  assert.equal(seen.at(-1)[1],'Bearer ghp_example_token')
 })
+test('specialists started in the same step work at the same time and share the budget',async t=>{
+ const {run}=environment(t)
+ // Each specialist's first turn waits until both have started: this only finishes if they run together.
+ let started=0,release
+ const both=new Promise(r=>release=r)
+ let parentTurns=0
+ const r=await run({steps:20,extensions:{specialists:3}},async q=>{
+   const role=/Your specialist role: (\w+)/.exec(q.instructions)?.[1]
+   if(role){
+     if(!q.conversation.some(m=>m.role==='tool')){if(++started===2)release();await Promise.race([both,new Promise((_,no)=>setTimeout(()=>no(Error('specialists ran one after the other')),5000))])}
+     return {text:role+' report'}
+   }
+   if(parentTurns++===0)return {calls:[{id:'a',name:'spawn_agent',input:{role:'North',task:'Research the north.',files:[]}},{id:'b',name:'spawn_agent',input:{role:'South',task:'Research the south.',files:[]}}]}
+   assert.match(JSON.stringify(q.conversation),/North report[\s\S]*South report/)
+   return {text:'Both regions covered.'}
+ })
+ assert.equal(r.answer,'Both regions covered.')
+ assert.deepEqual(r.steps.filter(e=>e.type==='specialist'&&e.status==='Completed').map(e=>e.name).sort(),['worker-1','worker-2'])
+})
+test('specialists working at the same time each count only their own steps against their share',async t=>{
+ const {run}=environment(t)
+ let parentTurns=0
+ const r=await run({steps:20,extensions:{specialists:3}},async q=>{
+   const role=/Your specialist role: (\w+)/.exec(q.instructions)?.[1]
+   if(role){
+     // Five steps each, taken in turns with the other specialist, then the report.
+     await new Promise(r=>setTimeout(r,5))
+     const done=q.conversation.filter(m=>m.role==='tool').length
+     return done<5?invoke('write_file',{path:role+done+'.txt',content:'x'}):{text:role+' report'}
+   }
+   if(parentTurns++===0)return {calls:[{id:'a',name:'spawn_agent',input:{role:'North',task:'Research the north.',files:[]}},{id:'b',name:'spawn_agent',input:{role:'South',task:'Research the south.',files:[]}}]}
+   return {text:'Both regions covered.'}
+ })
+ assert.equal(r.answer,'Both regions covered.')
+ assert.deepEqual(r.steps.filter(e=>e.type==='specialist').map(e=>e.status),['Started','Started','Completed','Completed'])
+})

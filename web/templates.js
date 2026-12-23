@@ -79,9 +79,9 @@ async function everydayModel(){
  if(!teamSession&&location.protocol!=='file:'){
    try{
      const response=await fetch('/device',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'status'}),signal:AbortSignal.timeout(2500)})
-     const installed=(await response.json()).models.filter(m=>m.installed)
-     const largest=installed.sort((a,b)=>(Number(b.size)||0)-(Number(a.size)||0))[0]
-     if(largest)return 'device:'+largest.id
+     // The model Studio recommends among those installed, as for new agents elsewhere.
+     const best=(await response.json()).bestInstalled
+     if(best)return 'device:'+best
    }catch{}
  }
  return preferred||(teamSession?'gpt-4.1-mini':'device:Qwen/Qwen3.5-2B')

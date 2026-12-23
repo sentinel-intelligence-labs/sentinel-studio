@@ -4,10 +4,10 @@ function createWorkflow(graph){
  const node=id=>graph.nodes.find(n=>n.id===id), config=n=>!['agent','input','output','note','decision','approval','function','action'].includes(n.type)
 const attached=id=>graph.edges.filter(e=>e[1]===id).map(e=>node(e[0])).filter(config)
  function provider(v){
- return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':'OpenAI'
+ return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':v.startsWith('openrouter:')?'OpenRouter':'OpenAI'
 }
-const cloud=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek'].includes(provider(v))
-const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek):/,'')
+const cloud=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter'].includes(provider(v))
+const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek|openrouter):/,'')
  const modelFor=n=>n?.model||models[0]
  // Context window in tokens, by provider. On-device models run with 4,096 to 8,192 tokens.
  const contextWindow=(p,id)=>p==='On device'||p==='Local'?4096:p==='Anthropic'?200000:p==='Gemini'?1000000:p==='DeepSeek'?128000:p==='Hugging Face'?32000:/gpt-4\.1|gpt-5/.test(String(id))?400000:128000
@@ -915,7 +915,7 @@ async function performTools(n,list,input,event,hooks,round,history=[]){
    if(n.think)menu.push({id:tools.length+1,think:true,description:'Think · Write a short reflection on what you found, what is missing and what to do next. No external call.'})
    const researchOnly=!optional&&tools.length===1&&['Web research','Paper search'].includes(tools[0].value)&&!n.think&&parallel===1
    let used=0,nudge='',repeated=false,retried=false
-   const searcher0=()=>!optional&&!gathers&&menu.some(m=>m.tool?.value==='Web research')
+   const searcher0=()=>!optional&&menu.some(m=>m.tool?.value==='Web research')
    const reader=menu.find(m=>m.tool?.value==='Read web page'),address=reader&&(input.match(/https?:\/\/\S+/)||[])[0]
    const pageHint=address?' The message gives a web address: read it with tool '+reader.id+'.':''
    const documents=list.filter(c=>c.type==='knowledge').map(c=>{
@@ -978,7 +978,7 @@ async function performTools(n,list,input,event,hooks,round,history=[]){
      }
      if(choice==null&&!used&&!researchOnly&&!searcher0())throw Error('The planner returned an invalid decision. Choose a model that follows JSON instructions or use local rules.')
      let calls=choice==null?null:Array.isArray(choice)?choice:Array.isArray(choice.calls)?choice.calls:choice.tool==null||Number(choice.tool)===0?[]:[choice]
-     const searcher=!optional&&!used&&nudge&&!gathers&&menu.find(m=>m.tool?.value==='Web research')
+     const searcher=!optional&&!used&&nudge&&menu.find(m=>m.tool?.value==='Web research')
      if(calls===null&&!(researchOnly&&!used)&&!searcher)break
      calls=(calls||[]).map(c=>({tool:Number(c?.tool),query:String(typeof c?.query==='string'?c.query:c?.args?.query??'').trim(),args:c?.args&&typeof c.args==='object'?c.args:undefined}))
      if(researchOnly&&!used&&(calls.length!==1||calls[0].tool!==1||!calls[0].query)){
@@ -986,7 +986,8 @@ async function performTools(n,list,input,event,hooks,round,history=[]){
        hooks.activity?.(n,'Using assigned search phrase')
      }
      if(searcher&&!calls.length){
-       // Still no call after the reminder: a web research agent searches the message itself.
+       // Still no call after the reminder: a web research agent searches the message itself. This includes agents that
+       // return their findings, such as the search step of Deep research, so a model that will not call tools still finds sources.
        calls=[{tool:searcher.id,query:input.slice(0,400)}]
        hooks.activity?.(n,'Searching the message')
      }
@@ -1215,6 +1216,12 @@ async function* execute(question,history,hooks){
  // Images or PDF files attached to the question go to every model call that works on the question itself.
  const images=Array.isArray(original.images)&&original.images.length?original.images:null
  const sees=text=>images&&String(text||'').includes(String(question).trim())
+ // Other files attached to the question, such as CSV or Excel, go to autonomous agents that work on it.
+ const attachedFiles=Array.isArray(original.files)&&original.files.length?original.files:null
+ // A Chat output set to return text only: agents can't send files, and download links are left out of the answer.
+ const textOnly=(()=>{const out=graph.nodes.find(n=>n.type==='output');return Array.isArray(out?.returns)&&!out.returns.includes('files')})()
+ // Images the agents create, when the Chat output returns them (imageMaker in remote.js).
+ const draw=(typeof imageMaker==='function'?imageMaker:require('./remote').imageMaker)(graph)
  hooks={...original,get signal(){return original.signal},
    async generate(request,...args){
      if(sees(request.input)&&!request.images)request={...request,images}
@@ -1456,7 +1463,7 @@ async function* execute(question,history,hooks){
          steps=Math.min(steps,left-1)
        }
        const rules=n.systemPrompt?.trim()
-       const result=await hooks.autonomous(n,{task:text,...(sees(text)?{images}:{}),hasRules:!!rules,history:remembers(n)?history.get(n.id)||[]:[],
+       const result=await hooks.autonomous(n,{task:text,...(sees(text)?{images}:{}),...(attachedFiles&&String(text||'').includes(String(question).trim())?{files:attachedFiles}:{}),...(textOnly?{share:false}:{}),...(draw?{draw}:{}),hasRules:!!rules,history:remembers(n)?history.get(n.id)||[]:[],
          instructions:[n.role&&n.role!=='Custom'?'Role: '+n.role:'',n.instructions||'',rules?'\nMandatory agent rules for every response:\n'+rules+'\nCheck the final answer against these rules, including its exact format, before sending.' : ''].filter(Boolean).join('\n'),
          skills:list.filter(s=>s.type==='skill'&&s.value==='Markdown instructions'&&s.guide?.trim()).map(s=>({name:s.name,description:s.description||'',guide:s.guide})),
          blocks:list.filter(t=>t.type==='tool'),
@@ -1467,6 +1474,9 @@ async function* execute(question,history,hooks){
        answer=String(result.answer||'')
        // Shared files follow the answer as download lines; the chat turns them into links.
        if(result.files?.length)answer+='\n\n'+result.files.map(f=>'Download · '+f.name+(f.description?' · '+f.description:'')+' → '+f.url).join('\n')
+       // Where its facts came from, as source lines the chat shows as links under the answer.
+       const sources=(result.sources||[]).filter(s=>/^https?:\/\/\S+$/.test(String(s?.url||''))).slice(0,6)
+       if(sources.length)answer+='\n\n'+sources.map(s=>'Source · '+String(s.title||s.url).replace(/\s+/g,' ').replace(/→/g,'-').trim().slice(0,160)+' → '+s.url).join('\n')
        values={files:JSON.stringify(result.files||[])}
        if(event)Object.assign(event,{autonomous:{plan:result.plan,turns:result.turns,files:result.files,proposals:result.proposals,steps:result.steps}})
        if(!n.noMemory&&list.some(m=>m.type==='memory'))memory.set(n.id,[...(history.get(n.id)||[]),[text,answer]].slice(-400))
@@ -1580,7 +1590,9 @@ async function* execute(question,history,hooks){
    await reviewTeams(level)
    if(level!==levels.at(-1)&&hooks.afterStage)await hooks.afterStage(level,results,paths)
  }
- return {answer:results.get(levels.at(-1)[0].id)??clarification,memory}
+ let final=results.get(levels.at(-1)[0].id)??clarification
+ if(textOnly&&typeof final==='string')final=final.replace(/^Download · .+ → \/(?:agent-files|files)\/[a-f0-9]{32}\/(\S+)$\n?/gm,(line,file)=>draw&&/^images\/[\w-]+\.(png|jpg|webp)$/.test(file)?line:'').replace(/\n{3,}/g,'\n\n').trim()
+ return {answer:final,memory}
 }
 // Agents whose model chooses the tool calls itself.
 const chooses=n=>n.toolMode==='Automatic'||n.toolMode==='Autonomous'

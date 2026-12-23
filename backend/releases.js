@@ -1,9 +1,9 @@
 // Desktop-only publisher. Never mounts on the hosted team server.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,startSchedules,nextRun,webhookMessage}=require('../web/runtime/remote')
+const {attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage}=require('../web/runtime/remote')
 const security=require('./security')
 // Plain-language names for settings a local agent needs from this computer.
-const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
+const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENROUTER_API_KEY:'your OpenRouter key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
  TAVILY_API_KEY:'a Tavily key for web research',STUDIO_HTTP_HOSTS:'approved API hosts in Connections',STUDIO_MCP_URL:'an MCP server (set STUDIO_MCP_URL)',STUDIO_MCP_TOOLS:'approved MCP tools (set STUDIO_MCP_TOOLS)'}
 // env() returns this computer's settings and remembered keys. Without it, only installed models and offline tools run.
 // workspaces() returns Studio's agent workspaces and code sandbox, for autonomous agents.
@@ -38,12 +38,16 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  async function compile(project){
    const spec=deploymentSpec(project)
    const settings=env?await env():{}
-   const missing=spec.requirements.filter(k=>k!=='LOCAL_MODEL_URL'&&!settings[k])
+   // Studio runs local models, Whisper and Z-Image itself.
+   const missing=spec.requirements.filter(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k)&&!settings[k])
    if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
-   if(!env&&(spec.requirements.some(k=>k!=='LOCAL_MODEL_URL')||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
+   if(!env&&(spec.requirements.some(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k))||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
    if(spec.project.nodes.some(n=>n.steps?.some(s=>['Python','JavaScript'].includes(s.op)))&&!require('./functions.cjs').ready())throw Error('Install the function runtimes before publishing.')
-   for(const n of spec.project.nodes){
-     if(n.model?.startsWith('device:')&&!device.status().models.some(m=>m.installed&&m.id===n.model.slice(7)))throw Error('Install '+n.model.slice(7)+' in Models before publishing.')
+   // The local engine reports its models asynchronously.
+   const onDevice=spec.project.nodes.filter(n=>n.model?.startsWith('device:'))
+   const installed=onDevice.length?(await device.status()).models||[]:[]
+   for(const n of onDevice){
+     if(!installed.some(m=>m.installed&&m.id===n.model.slice(7)))throw Error('Install '+n.model.slice(7)+' in Models before publishing.')
    }
    // Autonomous agents work in Studio's workspaces; shared files download from Studio's /agent-files route.
    if(spec.autonomous){
@@ -93,7 +97,8 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    else if(data.action==='resume'){
      await compile(r.versions.find(v=>v.number===r.live).project)
      r.status='Live'
-   }else if(data.action==='delete'&&r.status==='Paused'){
+   }else if(data.action==='delete'){
+     // Delete stops a live agent too: its link, sharing, webhook and schedules end with it.
      fs.unlinkSync(file(r.id));writeTeams(r.id,[]);running.delete(r.id)
      fs.rmSync(runsFile(r.id),{force:true});arm(r.id)
      return {deleted:true}
@@ -123,7 +128,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      inflight.set(id,(inflight.get(id)||0)+1)
      try{
        if(!running.has(id))running.set(id,await compile(live(r)))
-       const settings=env?await env():{}
+       const settings=await runSettings()
        const reply=await runConversation(running.get(id),{message},AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
        if(reply.error)entry.error=reply.error
        else if(typeof reply.answer==='string'&&!reply.review)entry.answer=reply.answer.slice(0,20000)
@@ -159,13 +164,22 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    return run
  }
  const shared=()=>fs.existsSync(root)&&fs.readdirSync(root).some(n=>n.endsWith('.json')&&valid(n.slice(0,-5))&&read(n.slice(0,-5))?.share)
+ const readable=new WeakMap()
+ // This computer's settings for a run, and whether a local model can see images (its vision file is installed).
+ async function runSettings(){
+   return {...(env?await env():{}),speechUrl:(id,signal)=>require('./speech').url(id,signal),imageUrl:signal=>require('./imagegen').url(signal),localVision:async id=>((await device.status()).models||[]).find(m=>m.id===id)?.vision==='ready'}
+ }
  async function generate(r,signal,settings){
+   // A local model reads attached PDF files as text extracted on this computer, once per message; images go to its vision.
+   if(r.images&&r.provider==='On device'){
+     if(!readable.has(r.images))readable.set(r.images,require('./pdf-text').localAttachments(r.images,device.attachmentRoom?.(r.model)||12000))
+     r={...r,images:await readable.get(r.images)}
+   }
    // An autonomous agent's turn on an installed model: native tool calls, and the whole reply comes back.
    if(r.conversation&&r.provider==='On device'){
-     const out=await device.generate(r.model,agentMessages(r),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:r.limit||4096,temperature:r.temperature??0.2})
+     const out=await device.generate(r.model,agentMessages(r),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:r.limit||4096,temperature:r.temperature??0.2,onTokens:r.onTokens})
      return agentReply(out.message,out.usage)
    }
-   if(r.images&&r.provider==='On device')throw Error('On-device models can\'t see images or PDF files yet. Choose a Claude, Gemini or OpenAI model for this agent.')
    if(r.provider!=='On device'){
      if(!env)throw Error('Only installed models are supported.')
      return generateForServer(settings,r,signal)
@@ -173,6 +187,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    const messages=[{role:'system',content:r.instructions+'\nUse the retrieved passages as reference material.'},
     ...(r.history||[]).flatMap(([user,assistant])=>[{role:'user',content:user},{role:'assistant',content:assistant}]),
     {role:'user',content:(r.passages?'Reference material:\n'+r.passages+'\n\n':'')+r.input}]
+   if(r.images)messages.at(-1).content=[{type:'text',text:messages.at(-1).content},...attachmentParts('On device',r.images)]
    return (await device.generate(r.model,messages,signal,{temperature:r.temperature,limit:r.limit,json:r.json})).answer
  }
  // An agent as an MCP server for apps on this computer, such as Claude Desktop, Cursor or VS Code:
@@ -194,7 +209,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(r.status!=='Live')return [409,{error:'This agent is paused in Deployments.'}]
      if((inflight.get(id)||0)>=4)return [429,{error:'Busy. Try again shortly.'}]
      if(!running.has(id))running.set(id,await compile(project))
-     const spec=running.get(id),settings=env?await env():{}
+     const spec=running.get(id),settings=await runSettings()
      for(const map of [spec.threads,spec.pending])for(const [key,val] of map)if(val.until<=Date.now())map.delete(key)
      const controller=new AbortController()
      res.on('close',()=>{if(!res.writableFinished)controller.abort()})
@@ -227,13 +242,13 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
      // The page draws charts in answers with the same code as Studio, inlined because the page allows inline scripts only.
      const charts=fs.readFileSync(path.join(__dirname,'..','web','runtime','chart.js'),'utf8')
-     return res.end(fs.readFileSync(path.join(__dirname,'..','web','local-chat.html'),'utf8').replace('<script>',()=>'<script>\n'+charts+'\n'))
+     return res.end(require('../web/runtime/chat-page').chatPage('local',charts))
    }
    if(!security.sameOrigin(req,'http://'+req.headers.host))return json(403,{error:'Use Studio on this computer.'})
    let body='',data
    try{
      req.setEncoding('utf8')
-     for await(const chunk of req){body+=chunk;if(body.length>(admin?4100000:15e6))return json(413,{error:'Request too large.'})}
+     for await(const chunk of req){body+=chunk;if(body.length>(admin?4100000:36e6))return json(413,{error:'Request too large.'})}
      data=JSON.parse(body)
      if(!data||typeof data!=='object')throw Error()
    }catch{return json(400,{error:'Invalid request.'})}
@@ -244,7 +259,9 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(network){
        if(!security.sameSecret(req.headers['x-share-code'],r.share?.code))return json(403,{error:'This link is incomplete or no longer shared. Ask for a new link.'})
      }
-     if(data.action==='info')return json(200,{name:r.name,version:r.live,revision:r.revision,status:r.status,...(!network&&teamIds(r.versions.find(v=>v.number===r.live).project).size?{teamMemory:true}:{}),papers:r.versions.find(v=>v.number===r.live).project.nodes.some(n=>n.type==='tool'&&n.value==='Paper search')})
+     if(data.action==='info')return json(200,{name:r.name,version:r.live,revision:r.revision,status:r.status,...(!network&&teamIds(r.versions.find(v=>v.number===r.live).project).size?{teamMemory:true}:{}),starters:require('../web/runtime/chat-page').chatStarters(r.versions.find(v=>v.number===r.live)?.project),accepts:acceptedInputs(r.versions.find(v=>v.number===r.live)?.project),papers:r.versions.find(v=>v.number===r.live).project.nodes.some(n=>n.type==='tool'&&n.value==='Paper search')})
+     // Allow or Deny for a command the agent wants to run, from the chat on this computer that was asked.
+     if(data.action==='approve'){const [code,reply]=require('../web/runtime/shell').answerApproval(data,'local:'+id);return json(code,reply)}
      if(r.status!=='Live'||data.revision!==r.revision)return json(409,{error:'This deployment changed or paused. Reload the page.'})
      if(!network&&data.action==='forgetTeam'&&valid(data.session)){
        running.get(id)?.threads.delete(data.session)
@@ -253,11 +270,11 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      }
      if(data.review){
        if(typeof data.approved!=='boolean'||typeof data.text!=='string'||data.text.length>250000)return json(400,{error:'Choose a review action.'})
-     }else if(typeof data.message!=='string'||!data.message.trim()||data.message.length>20000)return json(400,{error:'Enter a message of up to 20,000 characters.'})
-     try{checkAttachments(data.attachments)}catch(e){return json(400,{error:e.message})}
+     }else if(typeof data.message!=='string'||!data.message.trim()&&!hasAudio(data)||data.message.length>20000)return json(400,{error:'Enter a message of up to 20,000 characters.'})
+     try{checkAttachments(data.attachments,r.versions.find(v=>v.number===r.live)?.project)}catch(e){return json(400,{error:e.message})}
      if((inflight.get(id)||0)>=4)return json(429,{error:'Busy. Try again shortly.'})
      if(!running.has(id))running.set(id,await compile(r.versions.find(v=>v.number===r.live).project))
-     const spec=running.get(id),settings=env?await env():{}
+     const spec=running.get(id),settings=await runSettings()
      for(const map of [spec.threads,spec.pending])for(const [key,val] of map)if(val.until<=Date.now())map.delete(key)
      const teams=teamIds(spec.project),remember=!network&&data.remember===true&&teams.size
      if(remember&&valid(data.session)&&!spec.threads.has(data.session)){
@@ -271,13 +288,11 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      let progress,step
      if(data.stream===true){
        res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
-       let last=0,count=0
-       progress=(n,text)=>{if(Date.now()-last<300)return;last=Date.now();res.write(JSON.stringify({progress:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
-       step=(n,text)=>{if(count++<300)res.write(JSON.stringify({step:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
+       ;({progress,overrides:step}=chatStream(res,'local:'+id))
      }
      try{
        let response
-       try{response=await runConversation(spec,data,AbortSignal.any([controller.signal,AbortSignal.timeout(900000)]),(r,s)=>generate(r,s,settings),settings,require('./functions.cjs').run,undefined,progress,step?{step}:undefined)}
+       try{response=await runConversation(spec,data,AbortSignal.any([controller.signal,AbortSignal.timeout(900000)]),(r,s)=>generate(r,s,settings),settings,require('./functions.cjs').run,undefined,progress,step)}
        catch(e){if(!step)throw e;res.end(JSON.stringify({error:e.code?'Check the Studio data folder.':e.message})+'\n');return}
        if(remember&&response.session){
          const history=[...(spec.threads.get(response.session)?.history||[])].filter(([key])=>teams.has(key))

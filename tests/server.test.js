@@ -17,7 +17,7 @@ test('on-device requests never call a hosted provider or forward keys',async t=>
   assert.ok(!JSON.stringify(messages).includes('dummy-value'))
 })
 test('unknown local model IDs cannot initiate downloads',async()=>{
-  await assert.rejects(local.command('prepare',{model:'unknown'}),/Add unknown in Models → On device/)
+  await assert.rejects(local.command('prepare',{model:'unknown'}),/Add unknown in Models → Local models/)
 })
 async function request(provider, origin='http://'+host){
   const payload={provider,model:'example-model',instructions:'Write a summary',input:'Hello',key:'dummy-value',history:[['one','two']],passages:'Text'}

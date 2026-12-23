@@ -1,5 +1,5 @@
 {
- "$comment": "On-device models Studio offers, and the llama.cpp runtime that runs them. Every file is pinned by size and SHA-256 and checked after download. To offer another model, add an entry: id is what projects store, context the default context, thinks marks models whose reasoning is turned off, rank orders them by quality (Studio recommends the best that fits the graphics card), facts (layers, trained context, KV cache bytes per token) drive the memory estimate before download. People can also add their own models in Models → On device.",
+ "$comment": "On-device models Studio offers, and the llama.cpp runtime that runs them. Every file is pinned by size and SHA-256 and checked after download. To offer another model, add an entry: id is what projects store, context the default context, thinks marks models whose reasoning is turned off, rank orders them by preference (Studio recommends the highest that fits the graphics card; Gemma 4 comes first because it handles tools and images best in our tests), facts (layers, trained context, KV cache bytes per token) drive the memory estimate before download. vision is the model's mmproj file, downloaded with it so it can see images. People can also add their own models in Models → On device.",
  "runtime": {
   "folder": "b13525",
   "name": "llama-b13525-bin-win-vulkan-x64.zip",
@@ -26,7 +26,13 @@
      "hash": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf"
     }
-   ]
+   ],
+   "vision": {
+    "name": "Qwen3.5-2B-mmproj-F16.gguf",
+    "size": 668227264,
+    "hash": "7035e9cb8d7c6a9681d07eef9a364783e86ea4cd73faab2eabb4f43a101830c7",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/mmproj-F16.gguf"
+   }
   },
   {
    "id": "Qwen/Qwen2.5-0.5B-Instruct",
@@ -106,12 +112,18 @@
      "hash": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
      "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
     }
-   ]
+   ],
+   "vision": {
+    "name": "Qwen3.5-9B-mmproj-F16.gguf",
+    "size": 918166080,
+    "hash": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-F16.gguf"
+   }
   },
   {
    "id": "google/gemma-4-12B-it",
-   "label": "Strongest that fits 12 GB · for 10 GB+ graphics cards",
-   "rank": 7,
+   "label": "Recommended · reads images · for 10 GB+ graphics cards",
+   "rank": 10,
    "context": 32768,
    "thinks": true,
    "facts": {
@@ -126,7 +138,13 @@
      "hash": "f568ac5de71c8fcac5d5794494388ad94db9e18b4368ca897e21b30d2448eeec",
      "url": "https://huggingface.co/lmstudio-community/gemma-4-12B-it-QAT-GGUF/resolve/aaec3dd9d1012557147a627142759994d1fd8d37/gemma-4-12B-it-QAT-Q4_0.gguf"
     }
-   ]
+   ],
+   "vision": {
+    "name": "mmproj-gemma-4-12B-it-QAT-BF16.gguf",
+    "size": 175115328,
+    "hash": "d027f45ce5522f0e4dd2f777049c9a0cd3abbfddf7f4efe5ade22610d9b9ab54",
+    "url": "https://huggingface.co/lmstudio-community/gemma-4-12B-it-QAT-GGUF/resolve/aaec3dd9d1012557147a627142759994d1fd8d37/mmproj-gemma-4-12B-it-QAT-BF16.gguf"
+   }
   },
   {
    "id": "Qwen/Qwen3.5-35B-A3B",
@@ -146,7 +164,13 @@
      "hash": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
      "url": "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-Q4_K_M.gguf"
     }
-   ]
+   ],
+   "vision": {
+    "name": "Qwen3.5-35B-A3B-mmproj-F16.gguf",
+    "size": 899283648,
+    "hash": "a516ab92e8240da4734d68352bdfba84c16e830ee40010b8fac80d69c77272ff",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/mmproj-F16.gguf"
+   }
   },
   {
    "id": "Qwen/Qwen3.5-27B",
@@ -166,7 +190,81 @@
      "hash": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806",
      "url": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/Qwen3.5-27B-Q4_K_M.gguf"
     }
-   ]
+   ],
+   "vision": {
+    "name": "Qwen3.5-27B-mmproj-F16.gguf",
+    "size": 927607040,
+    "hash": "458bc46d8f275866fde5d88c9c554d9d462a6e8e3a028090d9850e17ab6a1217",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/mmproj-F16.gguf"
+   }
   }
- ]
+ ],
+ "speech": {
+  "$comment": "Speech to text on this computer: the whisper.cpp server (CPU build, nightly b5907, the binaries for release v1.9.6) and Whisper models from ggerganov/whisper.cpp, pinned to a commit. Voice messages arrive as 16 kHz WAV from the chat.",
+  "runtime": {
+   "folder": "whisper-b5907",
+   "name": "whisper-b5907-bin-x64.zip",
+   "size": 9168428,
+   "hash": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+   "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
+  },
+  "models": [
+   {
+    "id": "Whisper small",
+    "label": "Recommended · about 6x faster than real time on a laptop CPU · many languages",
+    "file": {
+     "name": "ggml-small-q8_0.bin",
+     "size": 264464607,
+     "hash": "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f",
+     "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q8_0.bin"
+    }
+   },
+   {
+    "id": "Whisper base",
+    "label": "Faster and smaller · less accurate, especially outside English",
+    "file": {
+     "name": "ggml-base-q8_0.bin",
+     "size": 81768585,
+     "hash": "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9",
+     "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q8_0.bin"
+    }
+   }
+  ]
+ },
+ "images": {
+  "$comment": "Images on this computer: the stable-diffusion.cpp server (Vulkan build master-1300-43c763e) with Z-Image Turbo (Q4_K GGUF), its Qwen3-4B text encoder and the FLUX VAE from the ungated ComfyUI copy. About 6.7 GB; about 5 GB of graphics memory while drawing, weights kept in RAM between images.",
+  "runtime": {
+   "folder": "sd-43c763e",
+   "name": "sd-master-43c763e-bin-win-vulkan-x64.zip",
+   "size": 32961382,
+   "hash": "cf6b9b5a947d8f718fa1a1473ebadcc82658d300082cb5eceb071ca72f06d3a5",
+   "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-win-vulkan-x64.zip"
+  },
+  "models": [
+   {
+    "id": "Z-Image Turbo",
+    "label": "Photos, illustrations and posters · about 6.7 GB · best with a graphics card (about 5 GB)",
+    "files": {
+     "diffusion": {
+      "name": "z_image_turbo-Q4_K.gguf",
+      "size": 3864250304,
+      "hash": "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd",
+      "url": "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c61c0e422dc8b541b7548cf33a4ef8302b0f8085/z_image_turbo-Q4_K.gguf"
+     },
+     "llm": {
+      "name": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+      "size": 2497281120,
+      "hash": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+      "url": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+     },
+     "vae": {
+      "name": "z-image-ae.safetensors",
+      "size": 335304388,
+      "hash": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
+      "url": "https://huggingface.co/Comfy-Org/Z-Image-Turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors"
+     }
+    }
+   }
+  ]
+ }
 }

@@ -214,3 +214,12 @@ test('token usage is normalized and priced from list prices or overrides',()=>{
   assert.equal(usageCost('On device','Qwen/Qwen3.5-2B',null),0)
   assert.equal(usageCost('OpenAI','gpt-4.1-mini',{input:5,output:5}),null)
 })
+test('OpenRouter takes its key as a bearer token and calls tools through its OpenAI-compatible API',async t=>{
+  const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:null,tool_calls:[{type:'function',function:{name:'tool_2',arguments:'{"query":"x"}'}}]}}]}))
+  const result=await chatCompletion({...base,provider:'OpenRouter',model:'anthropic/claude-opus-5.6',tools:toolList},'or-key',AbortSignal.timeout(1000))
+  assert.deepEqual(JSON.parse(result.answer),{tool:2,query:'x'})
+  const [url,options]=mock.mock.calls[0].arguments
+  assert.equal(url,'https://openrouter.ai/api/v1/chat/completions')
+  assert.equal(options.headers.Authorization,'Bearer or-key')
+  assert.equal(JSON.parse(options.body).model,'anthropic/claude-opus-5.6')
+})

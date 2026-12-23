@@ -129,8 +129,8 @@ async function selectWriter(writer){
  else if(!teamSession&&location.protocol!=='file:'){
    try{
      const response=await fetch('/device',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'status'}),signal:AbortSignal.timeout(2500)})
-     const installed=(await response.json()).models.filter(m=>m.installed)
-     const choice=installed.find(m=>'device:'+m.id===preferred)||installed.find(m=>m.id==='Qwen/Qwen3.5-2B')||installed.at(-1)
+     const data=await response.json(),installed=data.models.filter(m=>m.installed)
+     const choice=installed.find(m=>'device:'+m.id===preferred)||installed.find(m=>m.id===data.bestInstalled)||installed.at(-1)
      if(choice)writer.model='device:'+choice.id
    }catch{}
  }

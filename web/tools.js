@@ -120,6 +120,8 @@ async function mcpConnections(){
    if(data.serverMcp?.length)status.textContent='Also set by the server environment: '+data.serverMcp.join(', ')
  }
  try{render(await call({action:'list'}))}catch(e){status.textContent=e.message;return}
+ // The list arrives after a moment; by then the person may have left this view.
+ if(!$('saveMcp'))return
  $('saveMcp').onclick=async()=>{
    try{
      render(await call({action:'mcp-save',name:$('mcpName').value.trim(),url:$('mcpUrl').value.trim(),token:$('mcpToken').value.trim()}))
@@ -248,8 +250,9 @@ async function chooseCapabilities(agent){
 function extensionFields(ext={}){
  const packages=ext.packages||''
  return '<section class="extensions" id="extensions">'+
-   '<label class="check"><input id="delegateTasks" type="checkbox" '+(+ext.specialists?'checked':'')+'><span><b>Delegate subtasks</b><small>Temporary specialists work one at a time. They share the model and call limits, with separate files.</small></span></label>'+
+   '<label class="check"><input id="delegateTasks" type="checkbox" '+(+ext.specialists?'checked':'')+'><span><b>Delegate subtasks</b><small>For tasks with separate parts, such as several companies to research: temporary specialists work on them at the same time, sharing the model and call limits, each with its own files.</small></span></label>'+
    '<label class="check"><input id="useWeb" type="checkbox" '+(ext.web===false?'':'checked')+'><span><b>Search the web and open pages</b><small>Turn off for agents that work only on the files and documents they are given.</small></span></label>'+
+   '<label class="check"><input id="useShell" type="checkbox" '+(ext.shell===true?'checked':'')+'><span><b>Run PowerShell and Bash commands</b><small>On the computer or server the agent runs on, with its access, in the task\'s folder. Whoever is chatting allows or denies each command, in tests and once deployed. Runs started by a schedule, a webhook or another app can\'t run commands.</small></span></label>'+
    '<details><summary>Specialist limits, Python packages and skills</summary>'+
    '<label class="field">Maximum specialists per task<input id="specialistLimit" type="number" min="1" max="8" value="'+esc(String(ext.specialists||3))+'"></label>'+
    '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Allow specialists to delegate one level further</label>'+
@@ -291,7 +294,7 @@ function readExtensions(){
      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error()
    }catch{return fail('Use a direct public HTTPS link without credentials, parameters or fragments.')}
  }
- return {specialists,depth:$('nestedTasks').checked?2:1,packages,sources,github:$('fetchGithub').checked,...($('useWeb').checked?{}:{web:false})}
+ return {specialists,depth:$('nestedTasks').checked?2:1,packages,sources,github:$('fetchGithub').checked,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{})}
 }
 function extensionDialog(n){
  dialog('Autonomous capabilities',extensionFields(n.extensions),'Save capabilities',()=>{

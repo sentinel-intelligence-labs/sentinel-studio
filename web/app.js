@@ -109,11 +109,17 @@ function zoom(z,x=rect().width/2,y=rect().height/2){
 }
 const height=n=>$('n'+n.id)?.offsetHeight||98
 const below=n=>['knowledge','skill','memory','tool'].includes(n.type)
+// A resource block (knowledge, memory, tools, skills) connects from the side that faces its agent: its top when it sits
+// below the agent, its bottom when above. Agents take resources at the bottom or the top.
+function facesUp(n){
+ const m=node(graph.edges.find(([a])=>a===n.id)?.[1])
+ return m?n.y+height(n)/2>m.y+height(m)/2:below(n)
+}
 function ports(n){
- if(n.type==='agent')return {in:[0,.5],out:[1,.5],base:[.5,1]}
+ if(n.type==='agent')return {in:[0,.5],out:[1,.5],base:[.5,1],top:[.5,0]}
  if(flowType(n))return {in:[0,.5],out:[1,.5]}
  if(n.type==='note')return {}
- if(config(n))return {out:[.5,below(n)?0:1]}
+ if(config(n))return {out:[.5,facesUp(n)?0:1]}
  return n.type==='input'?{out:[1,.5]}:{in:[0,.5]}
 }
 function pos(n,p){
@@ -125,13 +131,33 @@ function drawLines(pointer){
  let dx=v?0:Math.max(35,Math.abs(a.x-b.x)*.5),dy=v?(b.y-a.y)*.55:0
  return `<path d="M${a.x} ${a.y} C${a.x+dx} ${a.y+dy} ${b.x-dx} ${b.y-dy} ${b.x} ${b.y}" fill="none" stroke="#7199f8" stroke-width="2" ${index==null?'stroke-dasharray="5 4"':`class="wire" data-edge="${index}"`}><title>Click to inspect connection</title></path>`
  }
- let html=graph.edges.map(([a,b],i)=>{
- if(concealed(node(a)))return ''
- let n=folded(node(a))?.first||node(a),m=folded(node(b))?.first||node(b)
- if(n===m)return ''
- let p=config(n)?'base':'in'
- return path(pos(n,'out'),pos(m,p),config(n),i)
- }).join('')
+ // A connection that would pass behind another block, such as one that skips a step in a row, leaves from the top of
+ // its block and runs in a lane above the blocks in between to the top of the next. Overlapping lanes stack, longer
+ // connections higher, and several on one block attach side by side, so the lines stay apart.
+ const shown=graph.nodes.filter(o=>o.type!=='note'&&$('n'+o.id)?.offsetParent)
+ const between=(a,b,n,m)=>shown.filter(o=>o!==n&&o!==m&&o.x<Math.max(a.x,b.x)-4&&o.x+width(o)>Math.min(a.x,b.x)+4&&o.y<Math.max(a.y,b.y)+8&&o.y+height(o)>Math.min(a.y,b.y)-8)
+ const arcs=[]
+ const parts=graph.edges.map(([a,b],i)=>{
+   if(concealed(node(a)))return null
+   let n=folded(node(a))?.first||node(a),m=folded(node(b))?.first||node(b)
+   if(n===m)return null
+   const from=pos(n,'out'),to=pos(m,config(n)?(m.type!=='agent'||facesUp(n)?'base':'top'):'in')
+   const hidden=!config(n)&&from.x<to.x&&between(from,to,n,m)
+   if(hidden?.length){const arc={i,n,m,from,to,top:Math.min(n.y,m.y,...hidden.map(o=>o.y))};arcs.push(arc);return arc}
+   return {i,from,to,v:config(n)}
+ })
+ arcs.sort((x,y)=>(x.to.x-x.from.x)-(y.to.x-y.from.x))
+ for(const [k,arc] of arcs.entries())arc.lane=arcs.slice(0,k).filter(o=>o.from.x<arc.to.x&&arc.from.x<o.to.x&&o.top<arc.top+60).reduce((lane,o)=>Math.max(lane,o.lane+1),0)
+ // Outgoing lines attach right of the block's centre and incoming ones left of it; the higher lane attaches nearer the centre so lines on one block never cross.
+ const spots=new Map(),spot=(o,side)=>{const key=o.id+side,k=spots.get(key)||0;spots.set(key,k+1);return o.x+width(o)/2+side*(10+k*14)}
+ for(const arc of [...arcs].sort((x,y)=>y.lane-x.lane)){arc.from={x:spot(arc.n,1),y:arc.n.y};arc.to={x:spot(arc.m,-1),y:arc.m.y}}
+ const over=(a,b,y,index)=>{
+   // Up from the top of the block to the lane, across, and down onto the top of the next block, with rounded corners.
+   const r=10
+   const d='M'+a.x+' '+a.y+' V'+(y+r)+' Q'+a.x+' '+y+' '+(a.x+r)+' '+y+' H'+(b.x-r)+' Q'+b.x+' '+y+' '+b.x+' '+(y+r)+' V'+b.y
+   return '<path d="'+d+'" fill="none" stroke="#7199f8" stroke-width="2" class="wire" data-edge="'+index+'"><title>Click to inspect connection</title></path>'
+ }
+ let html=parts.map(e=>!e?'':e.lane!=null?over(e.from,e.to,e.top-28-e.lane*16,e.i):path(e.from,e.to,e.v,e.i)).join('')
  if(link&&pointer) html+=path(pos(node(link.id),link.port),pointer,config(node(link.id)))
  $('lines').innerHTML=html
  drawActivity()
@@ -249,7 +275,7 @@ function draw(){
  return `<div id="n${n.id}" data-id="${n.id}" class="node ${k} ${selected===n.id?'selected':''}" style="left:${n.x}px;top:${n.y}px;width:${width(n)}px">`+
  (k==='note'?esc(n.value):k==='agent'?agentCard(n):`<div class="nodeTop">${badge(k,21)}<strong>${esc(n.name)}</strong></div><div class="summary">${esc(desc)}</div>`)+
  (selected===n.id&&mode==='edit'&&(flowType(n)||n.type==='input')?'<button class="insertStep" title="Add next step" aria-label="Add next step">'+icon('Plus',16)+'</button>':'')+
- Object.entries(ports(n)).map(([p,[x,y]])=>`<button class="port ${link?.id===n.id&&link.port===p?'ready':''}" data-port="${p}" style="left:${100*x}%;top:${100*y}%" title="Connect ${p}"></button>`).join('')+'</div>'
+ Object.entries(ports(n)).map(([p,[x,y]])=>`<button class="port ${link?.id===n.id&&link.port===p?'ready':''}" data-port="${p}" style="left:${100*x}%;top:${100*y}%" title="${config(n)?"Connect to an agent":{in:"Connect the step before",out:"Connect the next step",base:"Connect knowledge, memory, tools or skills",top:"Connect knowledge, memory, tools or skills"}[p]}"></button>`).join('')+'</div>'
  }).join('')
  $('nodes').querySelectorAll('.node:not(.agent):not(.folded)').forEach(card=>{
    card.tabIndex=0
@@ -478,6 +504,74 @@ function workflowToolFields(n){
    field('description','When should the agent use it?',n.description||'',null,2)+(open>=0?'<button class="outline full" id="openFlow">Open '+esc(workspace.projects[open].name)+'</button>':'')+
    (options.length?'':'<p>Create another project first. A workflow tool runs another project of yours as one step.</p>')
 }
+// What a chat message may carry and what the answer may include. The Test panel and every deployment refuse the rest.
+const autonomousAgent=()=>graph.nodes.some(m=>m.type==='agent'&&m.toolMode==='Autonomous')
+function acceptFields(n){
+ const list=Array.isArray(n.accepts)?n.accepts:['images','pdf','files'],auto=autonomousAgent()
+ const box=(key,label,hint='')=>'<label class="check"><input type="checkbox" data-accept="'+key+'" '+(list.includes(key)?'checked ':'')+(key==='files'&&!auto?'disabled ':'')+'><span>'+label+hint+'</span></label>'
+ return '<fieldset class="modalities"><legend>Accepts</legend><label class="check"><input type="checkbox" checked disabled>Text</label>'+box('images','Images')+box('pdf','PDF files')+
+   box('files','Files such as CSV or Excel',auto?'':'<small>Needs an agent that works autonomously</small>')+
+   box('audio','Audio','<small>Voice messages and audio files, up to ten minutes. The agent gets what was said as text.</small>')+
+   (list.includes('audio')?'<label class="field">Transcribe with<select data-transcribe>'+[['Whisper small','On this computer · Whisper small'],['Whisper base','On this computer · Whisper base (faster)'],['OpenAI','OpenAI · gpt-transcribe']].map(([v,l])=>'<option value="'+v+'" '+((n.transcribe||'Whisper small')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><div id="speechStatus"></div>':'')+
+   '<p class="modeHint">A message with anything else is refused, in the Test panel and in every deployment.</p></fieldset>'
+}
+// Whether the chosen Whisper model is on this computer, with Install and its progress; OpenAI needs only its key.
+async function speechStatus(n){
+ const box=$('speechStatus'),id=n.transcribe||'Whisper small'
+ if(!box)return
+ if(id==='OpenAI'){box.innerHTML='<p class="modeHint">'+(hasKey('OpenAI')?'Uses your OpenAI key.':'Add an OpenAI key in Models.')+' Deployments use OPENAI_API_KEY.</p>';return}
+ if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">Whisper runs in the Windows edition. Deployments use LOCAL_TRANSCRIBE_URL.</p>';return}
+ const ask=action=>fetch('/speech',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,id})}).then(r=>r.json())
+ let s
+ try{s=await ask('status')}catch{box.innerHTML='<p class="modeHint">Start the latest Studio server to use Whisper.</p>';return}
+ if(!$('speechStatus')||(n.transcribe||'Whisper small')!==id)return
+ const m=s.models?.find(x=>x.id===id)
+ if(s.error&&!s.job)box.innerHTML='<p class="danger">'+esc(s.error)+'</p>'
+ else box.innerHTML=''
+ if(!s.supported){box.innerHTML+='<p class="modeHint">Whisper on this computer needs Windows x64. Choose OpenAI.</p>';return}
+ if(s.job){
+   box.innerHTML+='<p class="modeHint">'+esc(s.phase||'Installing')+' · '+Math.round(100*(s.done||0)/(s.total||1))+'%</p><button class="outline full" id="speechCancel">Cancel</button>'
+   $('speechCancel').onclick=()=>ask('cancel').then(()=>speechStatus(n))
+   setTimeout(()=>speechStatus(n),1000);return
+ }
+ if(m?.installed){box.innerHTML+='<p class="modeHint">'+esc(id)+' is installed on this computer. Deployments on a server use LOCAL_TRANSCRIBE_URL.</p>';return}
+ box.innerHTML+='<p class="modeHint">'+esc(m?.label||'')+'</p><button class="outline full" id="speechInstall">'+icon('Download',15)+'Install '+esc(id)+' · '+Math.round((m?.remaining||0)/1e6)+' MB</button>'
+ $('speechInstall').onclick=()=>ask('install').then(r=>{if(r.error)toast(r.error);speechStatus(n)})
+}
+function returnFields(n){
+ const list=Array.isArray(n.returns)?n.returns:['text','files'],auto=autonomousAgent()
+ const needs=auto?'':'<small>Needs an agent that works autonomously</small>'
+ const box=(key,label,hint)=>'<label class="check"><input type="checkbox" data-return="'+key+'" '+(list.includes(key)?'checked ':'')+(auto?'':'disabled ')+'><span>'+label+(hint||needs)+'</span></label>'
+ const engine=['Z-Image Turbo','OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
+ return '<fieldset class="modalities"><legend>Returns</legend><label class="check"><input type="checkbox" checked disabled>Text</label>'+
+   box('files','Files the agent makes, as download links')+
+   box('images','Images the agent creates',auto?'<small>The agent gets a tool to create pictures from a description; they show in the chat.</small>':needs)+
+   (auto&&list.includes('images')?'<label class="field">Create images with<select data-draw>'+[['Z-Image Turbo','On this computer · Z-Image Turbo'],['OpenAI','OpenAI'],['Gemini','Gemini']].map(([v,l])=>'<option value="'+v+'" '+(engine===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+     (engine==='Z-Image Turbo'?'':'<label class="field">Image model<input data-draw-model autocomplete="off" spellcheck="false" value="'+esc(n.drawModel||'')+'" placeholder="'+(engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image')+'"></label>')+'<div id="imageStatus"></div>':'')+
+   '<p class="modeHint">Without files the agent puts its results in the answer.</p></fieldset>'
+}
+// Whether Z-Image Turbo is on this computer, with Install and its progress; OpenAI and Gemini need only their key.
+async function imageStatus(n){
+ const box=$('imageStatus'),engine=['OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
+ if(!box)return
+ if(engine!=='Z-Image Turbo'){box.innerHTML='<p class="modeHint">'+(hasKey(engine)?'Uses your '+engine+' key. ':'Add a '+engine+' key in Models. ')+'Each image is billed to that account. Deployments use '+(engine==='OpenAI'?'OPENAI_API_KEY':'GEMINI_API_KEY')+'.</p>';return}
+ if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">Z-Image Turbo runs in the Windows edition. Deployments use LOCAL_IMAGE_URL.</p>';return}
+ const ask=action=>fetch('/imagegen',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})}).then(r=>r.json())
+ let s
+ try{s=await ask('status')}catch{box.innerHTML='<p class="modeHint">Start the latest Studio server to create images on this computer.</p>';return}
+ if(!$('imageStatus'))return
+ const m=s.models?.[0]
+ box.innerHTML=s.error&&!s.job?'<p class="danger">'+esc(s.error)+'</p>':''
+ if(!s.supported){box.innerHTML+='<p class="modeHint">Z-Image Turbo needs Windows x64. Choose OpenAI or Gemini.</p>';return}
+ if(s.job){
+   box.innerHTML+='<p class="modeHint">'+esc(s.phase||'Installing')+' · '+Math.round(100*(s.done||0)/(s.total||1))+'%</p><button class="outline full" id="imageCancel">Cancel</button>'
+   $('imageCancel').onclick=()=>ask('cancel').then(()=>imageStatus(n))
+   setTimeout(()=>imageStatus(n),1000);return
+ }
+ if(m?.installed){box.innerHTML+='<p class="modeHint">Z-Image Turbo is installed on this computer. Deployments on a server use LOCAL_IMAGE_URL.</p>';return}
+ box.innerHTML+='<p class="modeHint">'+esc(m?.label||'')+'</p><button class="outline full" id="imageInstall">'+icon('Download',15)+'Install Z-Image Turbo · '+(Math.round((m?.remaining||0)/1e8)/10)+' GB</button>'
+ $('imageInstall').onclick=()=>ask('install').then(r=>{if(r.error)toast(r.error);imageStatus(n)})
+}
 function show(id,details=true){
  const previousWidth=rect().width
  const previous=mode==='edit'&&selected===id&&!$('settings').hidden&&$('settings').querySelector('.scroll')
@@ -503,7 +597,7 @@ function show(id,details=true){
  else if(k==='action')html+=actionFields(n)
  else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents<input id="upload" type="file" multiple accept=".txt,.md,.pdf,.docx"></label><div id="sourceBox"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
  else if(k==='memory')html+='<p>Keeps the whole conversation in model requests for this session. When it nears the model\'s context window, the older turns are summarised automatically and the recent ones are kept word for word.</p><div id="memorySettings"></div>'
- else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)
+ else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
  p.innerHTML=dockedHeading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
  (agent||k==='note'?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')||'<p>Drag between connection points to attach a component.</p>'}</div>`)+
@@ -530,6 +624,14 @@ function show(id,details=true){
 
  }
  bindOptions(n,p)
+ p.querySelectorAll('[data-accept]').forEach(b=>b.onchange=()=>{checkpoint();n.accepts=[...p.querySelectorAll('[data-accept]:checked')].map(c=>c.dataset.accept);save();if(b.dataset.accept==='audio')show(n.id)})
+ const transcribe=p.querySelector('[data-transcribe]')
+ if(transcribe){transcribe.onchange=()=>{checkpoint();n.transcribe=transcribe.value;save();speechStatus(n)};speechStatus(n)}
+ p.querySelectorAll('[data-return]').forEach(b=>b.onchange=()=>{checkpoint();n.returns=['text',...[...p.querySelectorAll('[data-return]:checked')].map(c=>c.dataset.return)];save();if(b.dataset.return==='images')show(n.id)})
+ const drawWith=p.querySelector('[data-draw]')
+ if(drawWith){drawWith.onchange=()=>{checkpoint();n.draw=drawWith.value;delete n.drawModel;save();show(n.id)};imageStatus(n)}
+ const drawModel=p.querySelector('[data-draw-model]')
+ if(drawModel)drawModel.onchange=()=>{checkpoint();const v=drawModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID such as '+drawModel.placeholder+'.');if(v)n.drawModel=v;else delete n.drawModel;save()}
  if($('setModel'))$('setModel').onclick=()=>modelLibrary(n)
  p.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>show(b.dataset.ref,true))
  p.querySelectorAll('[data-key]').forEach(el=>{
@@ -786,14 +888,17 @@ function panelTabs(active,id){
  const tabs=document.createElement('div')
  const testAgent=target?.type==='agent'&&target.behavior!=='Supervisor'&&session().testTarget===target.id
  tabs.className='panelTabs'
- for(const name of ['Test','Deploy']){
+ // Deployments, the agents published on this computer, is a tab in desktop Studio.
+ for(const name of ['Test','Deploy',...(desktopPublishing()?['Deployments']:[])]){
    const b=document.createElement('button')
-   b.textContent=name
-   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):'Publish this workflow and set up where it runs'
+   // The Test tab is for trying the workflow by hand; graded test runs live in Tests & limits.
+   b.textContent=name==='Test'?'Manual test':name
+   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Deploy'?'Publish this workflow and set up where it runs':'Agents published on this computer: share, pause, delete and versions'
    b.setAttribute('aria-pressed',String(name===active))
    b.onclick=()=>{
      if(busy||name===active)return
      if(name==='Test')run(testAgent?target:undefined)
+     else if(name==='Deployments')deploymentsTab()
      else deploy()
    }
    tabs.append(b)

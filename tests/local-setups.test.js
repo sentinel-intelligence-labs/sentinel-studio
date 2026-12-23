@@ -99,7 +99,7 @@ test('your own GGUF file can be added and removed without deleting it',async()=>
  assert.ok(!after.models.some(x=>x.id===m.id))
  assert.ok(!after.setups.some(s=>s.model===m.id))
  assert.ok(fs.existsSync(file))
- await assert.rejects(local.command('remove-model',{model:'Qwen/Qwen3.5-2B'}),/Only models you added/)
+ await assert.rejects(local.command('remove-model',{model:'owner/unknown'}),/Unknown model/)
 })
 
 test('a Hugging Face GGUF link is pinned to its commit, size and hash when added',async t=>{
@@ -135,11 +135,11 @@ test('sliding-window models count only their global layers in the KV cache',()=>
  assert.equal(gguf.describe(meta).kvPerToken,2*2*(512+512)*2)
 })
 
-test('Studio recommends the strongest model that fits the graphics card',()=>{
+test('Studio recommends Gemma 4 wherever it fits, else the strongest model that fits the graphics card',()=>{
  const card=gb=>[{id:'Vulkan1',name:'NVIDIA GeForce RTX',total:gb*1073741824,free:gb*1073741824}]
  assert.equal(local.recommend(card(6)),'Qwen/Qwen3.5-2B')
  assert.equal(local.recommend(card(8)),'Qwen/Qwen3.5-9B')
  assert.equal(local.recommend(card(12)),'google/gemma-4-12B-it')
- assert.equal(local.recommend(card(24)),'Qwen/Qwen3.5-27B')
- assert.equal(local.recommend(card(48)),'Qwen/Qwen3.5-27B')
+ assert.equal(local.recommend(card(24)),'google/gemma-4-12B-it')
+ assert.equal(local.recommend(card(48)),'google/gemma-4-12B-it')
 })

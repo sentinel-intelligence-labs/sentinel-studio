@@ -14,11 +14,10 @@ const sameOrigin=(req,origin)=>req.method==='POST'&&req.headers.origin===origin&
 
 // Studio's pages, scripts and styles: any file in web/ with one of these types, so a new module needs no
 // change here. Names are checked before the file system sees them, so ../ and encoded paths cannot leave web/.
-// local-chat.html is the page of a local deployment and is served under /apps by backend/releases.js.
 const webTypes={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css'}
 function webFile(root,url){
  const name=url==='/'?'index.html':url.slice(1)
- if(!/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:html|m?js|css)$/.test(name)||name==='local-chat.html')return null
+ if(!/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:html|m?js|css)$/.test(name))return null
  const file=path.join(root,name)
  return fs.statSync(file,{throwIfNoEntry:false})?.isFile()?[file,webTypes[path.extname(name)]]:null
 }

@@ -27,140 +27,17 @@ function zipFiles(files){
  return new Blob([...entries,...index,end],{type:'application/zip'})
 }
 
-const chatPage=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sentinel · Agent chat</title>
-<style>
-*{box-sizing:border-box}body{background:#f6f8fc;color:#172340;font:16px system-ui;margin:0}
-main{margin:5vh auto;max-width:690px;padding:24px}small{color:#3267ef;font-weight:650}
-input,textarea,button{font:inherit;padding:12px;border:1px solid #d6deed;border-radius:10px;width:100%;margin:6px 0 14px}
-button{background:#3267ef;color:white;cursor:pointer;border:none}button:disabled{opacity:.5}.attach{display:inline-block;cursor:pointer;color:#3267ef;font-weight:600;margin:0 0 8px}.link{background:none;color:#3267ef;width:auto;padding:0 4px;margin:0;text-decoration:underline}#attached{display:block;margin-bottom:8px}
-p,div.reply{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:14px;padding:16px;line-height:1.6}
-.user{background:#e6eeff;margin-left:12%}label,aside{font-size:14px;color:#495979}aside{margin-bottom:16px}
-.steps{background:white;border-radius:14px;padding:10px 16px;margin:0 0 16px;font-size:14px;color:#495979}.steps summary{cursor:pointer}.steps ol{margin:8px 0 0;padding-left:22px;line-height:1.5}
-.rate{display:flex;gap:8px;margin:-8px 0 12px}.rate button{width:auto;margin:0;padding:4px 10px;background:white;border:1px solid #d6deed;color:#172340}
-</style><main><small>SENTINEL STUDIO</small><h1>Agent chat</h1>
-<aside>Messages may be processed by the server’s configured AI providers and online tools. <span id="access">Ask the server owner for a chat token.</span></aside>
-<p id="account" hidden></p>
-<form><label id="tokenField">Chat token<input id="token" type="password" autocomplete="off" required></label>
-<section aria-live="polite"></section><label><span id="caption">Message</span><textarea id="message" required rows="3" maxlength="8000"></textarea></label>
-<label class="attach" title="Attach images or PDF files for the agent to read">Attach<input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden></label><small id="attached"></small><button>Send</button><button type="button" id="decline" hidden>Decline and stop</button><aside id="status" role="status"></aside></form></main>
-<script>
-${[chartSpec,answerParts,chartNumber,chartSvg].join('\n')}
-const token=document.querySelector('#token'),entry=document.querySelector('#message'),button=document.querySelector('button'),info=document.querySelector('#status')
-const decline=document.querySelector('#decline'),caption=document.querySelector('#caption')
-let session,review,steps
-// Images or PDF files sent with the next message, for models that can read them: up to four, 10 MB in all.
-let attachments=[]
-function showAttached(){
- const box=document.getElementById('attached')
- box.textContent=attachments.length?'Attached: '+attachments.map(a=>a.name).join(', ')+' ':''
- if(attachments.length){const clear=document.createElement('button');clear.type='button';clear.className='link';clear.textContent='Remove';clear.onclick=()=>{attachments=[];showAttached()};box.append(clear)}
-}
-document.getElementById('files').onchange=async e=>{
- for(const f of e.target.files){
-  if(attachments.length>=4){info.textContent='Attach up to four images or PDF files.';break}
-  if(attachments.reduce((n,a)=>n+a.size,0)+f.size>10e6){info.textContent=f.name+' is too large: attachments are limited to 10 MB in all.';continue}
-  const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=no;r.readAsDataURL(f)})
-  attachments.push({name:f.name,type:f.type,size:f.size,data})
- }
- e.target.value='';showAttached()
-}
-const attachedFiles=()=>attachments.length?{attachments:attachments.map(({name,type,data})=>({name,type,data}))}:{}
-// The steps of an autonomous agent, listed as they happen.
-function addStep(text){
- if(!steps){
-  const d=document.createElement('details');d.className='steps';d.open=true
-  steps={d,summary:document.createElement('summary'),list:document.createElement('ol'),count:0}
-  d.append(steps.summary,steps.list);document.querySelector('section').append(d)
- }
- const li=document.createElement('li');li.textContent=text;steps.list.append(li)
- steps.summary.textContent='Steps ('+(++steps.count)+')'
-}
-const auth=()=>token.value.trim()?{Authorization:'Bearer '+token.value.trim()}:{}
-// With single sign-on the page uses the sign-in session instead of a token.
-fetch('/auth/me').then(async r=>{
- const me=await r.json()
- if(!me.sso)return
- const account=document.querySelector('#account')
- document.querySelector('#tokenField').hidden=true;token.required=false;account.hidden=false
- document.querySelector('#access').textContent='Sign in with your work account.'
- if(me.user){account.textContent='Signed in as '+me.user+' · ';const out=document.createElement('a');out.href='/logout';out.textContent='Sign out';account.append(out)}
- else{const a=document.createElement('a');a.href='/login';a.textContent='Sign in to chat';account.append(a);button.disabled=true}
-}).catch(()=>{})
-function resetReview(){
- review=undefined;decline.hidden=true;entry.maxLength=8000;entry.value='';button.textContent='Send';caption.textContent='Message'
-}
-token.oninput=()=>{session=undefined;resetReview();document.querySelector('section').replaceChildren()}
-decline.onclick=()=>send(false)
-function add(text,kind){
- // Charts in a reply show as SVG between its paragraphs.
- const parts=kind==='reply'?answerParts(text):[]
- if(parts.some(x=>x.chart)){
-  const box=document.createElement('div');box.className=kind
-  for(const x of parts)if(x.chart)box.insertAdjacentHTML('beforeend',chartSvg(x.chart));else if(x.text.trim()){const t=document.createElement('div');t.textContent=x.text.trim();box.append(t)}
-  return document.querySelector('section').append(box)
- }
- const p=document.createElement('p');p.className=kind
- // Files an autonomous agent shared arrive as Download lines and become links.
- text.split('\\n').forEach((line,i)=>{
-  if(i)p.append('\\n')
-  const m=kind==='reply'&&line.match(/^Download · (.+) → (\\/files\\/[a-f0-9]{32}\\/\\S+)$/)
-  if(!m)return p.append(line)
-  const a=document.createElement('a');a.href=m[2];a.download='';a.textContent='Download · '+m[1];p.append(a)
- })
- document.querySelector('section').append(p)
-}
-function rate(turn){
- const row=document.createElement('div');row.className='rate'
- for(const [rating,label] of [['up','👍 Helpful'],['down','👎 Not helpful']]){
-  const b=document.createElement('button');b.type='button';b.textContent=label
-  b.onclick=async()=>{row.querySelectorAll('button').forEach(x=>x.disabled=true);try{await fetch('/feedback',{method:'POST',headers:{...auth(),'Content-Type':'application/json'},body:JSON.stringify({turn,rating})})}catch{}}
-  row.append(b)
- }
- document.querySelector('section').append(row)
-}
-document.querySelector('form').onsubmit=e=>{e.preventDefault();send(true)}
-async function send(approved){
- const message=entry.value.trim()
- if((approved&&!message)||button.disabled)return
- decline.disabled=button.disabled=token.disabled=entry.disabled=true;info.textContent='Running…';steps=undefined
- try{
-  const res=await fetch('/chat',{method:'POST',headers:{...auth(),'Content-Type':'application/json'},body:JSON.stringify(review?{review,approved,text:message,stream:true}:{message,session,...attachedFiles(),stream:true}),redirect:'error'})
-  let data
-  if((res.headers.get('content-type')||'').includes('ndjson')){
-   // Progress lines arrive while the workflow runs; the last line is the result.
-   const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
-   let buffer=''
-   for(;;){
-    const {done,value}=await reader.read()
-    if(done)break
-    buffer+=value
-    const lines=buffer.split('\\n');buffer=lines.pop()
-    for(const line of lines.filter(l=>l.trim())){const part=JSON.parse(line);if(part.step)addStep(part.step);else if(part.progress)info.textContent=part.progress;else data=part}
-   }
-   if(buffer.trim())data=JSON.parse(buffer)
-   if(!data||data.error){info.textContent=data?.error||'The run stopped early. Try again.';if(review)resetReview();return}
-  }else data=await res.json()
-  if(!res.ok){if(review&&[409,502].includes(res.status))resetReview();info.textContent=data.error;return}
-  if(!review){add(message+(attachments.length?'\\n(attached: '+attachments.map(a=>a.name).join(', ')+')':''),'user');attachments=[];showAttached()}
-  if(steps){steps.d.open=false;document.querySelector('section').append(steps.d)}
-  if(data.review){
-    review=data.review;caption.textContent=data.name+' · '+data.prompt;entry.maxLength=250000;entry.value=data.draft
-    decline.hidden=false;button.textContent='Approve and continue';info.textContent='Edit the draft if needed. Review expires in 10 minutes.';return
-  }
-  resetReview();session=data.session;add(data.answer,'reply');if(data.turn)rate(data.turn);info.textContent=''
- }catch{info.textContent='Could not reach the agent.'}
- finally{decline.disabled=button.disabled=token.disabled=entry.disabled=false;entry.focus()}
-}
-</script></html>`
 
-function packageFiles(spec,origin,{testCases=[],prices={}}={}){
+// pdfjs: pdf.js's files from Studio, for packages that read PDF files (autonomous agents and local models).
+function packageFiles(spec,origin,{testCases=[],prices={},pdfjs}={}){
+ const pdf=pdfjs&&(spec.autonomous||spec.project.nodes.some(n=>/^device:/.test(String(n.model||''))))?Object.fromEntries(Object.entries(pdfjs).map(([name,text])=>['vendor/'+name,text])):{}
+ const pdfFiles=Object.keys(pdf).length>0
  // Prices saved in Models for the models this agent uses go into MODEL_PRICES, so spending limits work.
  const priced=[...new Set(spec.project.nodes.filter(n=>n.model&&['agent','decision'].includes(n.type)).map(n=>{const w=createWorkflow(spec.project);return w.provider(n.model)+'/'+w.modelId(n.model)}))].filter(k=>prices[k])
  const number=v=>String(Number(Number(v).toFixed(6)))
  const vars=[...spec.requirements.map(k=>k+'='),...(priced.length?['MODEL_PRICES='+priced.map(k=>k+'='+number(prices[k].input)+'/'+number(prices[k].output)).join(',')]:[])].join('\n')
  const runtime='// Sentinel agent runtime, generated by Sentinel Studio. Use it from your own code:\n// const {createAgent}=require(\'./runtime.cjs\'); const agent=createAgent(require(\'./data/workflow.json\'),process.env)\n'+
-   [studioSecurity,securityRules,createWorkflow,providerKey,chatCompletion,httpTool,sendAction,smtpSend,deploymentSpec,webResearch,paperSearch,newsSearch,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,mcpRequest,runConversation,generateForServer,conversationLog,createAgent,usageTokens,usageCost,singleSignOn,traceExporter,checkSchedules,nextRun,startSchedules,webhookMessage,mcpTool,mcpAnswer,checkAttachments,attachmentParts,sizedForCost,createAgentServer,chatWidget,
+   [studioSecurity,securityRules,createWorkflow,providerKey,chatCompletion,httpTool,sendAction,smtpSend,deploymentSpec,webResearch,paperSearch,newsSearch,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,mcpRequest,chatStream,streamedReply,streams,findBash,shellKinds,shellEnv,shellCommand,killTree,createShell,shellApprovals,askInChat,answerApproval,pdfVendorDir,pdfWorkerMain,readPdfText,runConversation,generateForServer,conversationLog,createAgent,usageTokens,usageCost,singleSignOn,traceExporter,checkSchedules,nextRun,startSchedules,webhookMessage,mcpTool,mcpAnswer,checkAttachments,acceptedInputs,attachmentKind,transcriber,transcribeAudio,withTranscripts,hasAudio,imageMaker,generateImage,attachmentParts,sizedForCost,createAgentServer,chatWidget,
     // Autonomous agents: the loop, native tool-calling turns, search, workspaces and the code sandbox.
     agentTools,agentMessages,toolInput,textToolCalls,agentReply,agentTurn,searchWeb,runAutonomous,agentTask,agentRunSpace,sandboxPins,sandboxRuntime,installSandbox,agentWorkspaces,pythonVersion,versionMatches,markerMatches,dataEnginePins,unzipEntry,dataEngine,installDataEngine,dataEngineRunner].map(f=>f.toString()).join('\n\n')+
    '\nconst listPrices='+JSON.stringify(listPrices)+
@@ -214,7 +91,11 @@ This package contains the workflow, prompts and connected knowledge in data/work
 2. Open the new .env file on the server. AGENT_TOKEN lets a user chat. DEPLOY_TOKEN lets an operator replace the workflow. Never give chat users the deployment token. Remove DEPLOY_TOKEN to disable updates. Keep .env out of source control. STUDIO_ORIGIN must match your Studio browser address exactly, including its port.
 
 Required model settings: ${spec.requirements.join(', ')||'none'}.
-For cloud agents, add the provider keys to .env and check spending limits. Each authorized chat can use these keys without a separate prompt. For on-device agents, provision a compatible inference server with the same model IDs on this remote host. Set LOCAL_MODEL_URL to its complete loopback chat completions URL and optionally LOCAL_MODEL_TOKEN. Use the Node launch method for this configuration.
+For cloud agents, add the provider keys to .env and check spending limits. Each authorized chat can use these keys without a separate prompt. For on-device agents, provision a compatible inference server with the same model IDs on this remote host. Set LOCAL_MODEL_URL to its complete loopback chat completions URL and optionally LOCAL_MODEL_TOKEN. Set LOCAL_MODEL_VISION=1 when that server can see images (llama.cpp started with --mmproj), so autonomous agents can look at images. Use the Node launch method for this configuration.
+
+Agents that accept audio transcribe it before the run. With OpenAI, set OPENAI_API_KEY. With Whisper, run whisper.cpp's server on this host and set LOCAL_TRANSCRIBE_URL to its /inference address, for example: whisper-server -m ggml-small-q8_0.bin --host 127.0.0.1 --port 8090 -l auto, then LOCAL_TRANSCRIBE_URL=http://127.0.0.1:8090/inference (and LOCAL_TRANSCRIBE_TOKEN if a proxy in front of it needs a bearer token). Builds are at https://github.com/ggml-org/whisper.cpp/releases and the models at https://huggingface.co/ggerganov/whisper.cpp. The chat page sends voice messages and audio files as 16 kHz WAV, which whisper-server reads as is; API clients should send WAV too, or start whisper-server with --convert and ffmpeg installed.
+
+Agents that create images use the engine named in the Chat output: OPENAI_API_KEY for OpenAI, GEMINI_API_KEY for Gemini, or, for Z-Image Turbo, a stable-diffusion.cpp server on this host with LOCAL_IMAGE_URL set to its base address (and LOCAL_IMAGE_TOKEN if it was started with --api-key). For example, with the files from https://huggingface.co/leejet/Z-Image-Turbo-GGUF, https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF and https://huggingface.co/Comfy-Org/Z-Image-Turbo: sd-server --listen-ip 127.0.0.1 --listen-port 8368 --diffusion-model z_image_turbo-Q4_K.gguf --llm Qwen3-4B-Instruct-2507-Q4_K_M.gguf --vae ae.safetensors --offload-to-cpu --steps 8 --cfg-scale 1.0, then LOCAL_IMAGE_URL=http://127.0.0.1:8368. Builds are at https://github.com/leejet/stable-diffusion.cpp/releases.
 
 3. Start the server:
 
@@ -321,9 +202,9 @@ The runtime does not record detailed Studio traces. Hosted providers and your in
 const {installSandbox}=require('./runtime.cjs')
 installSandbox(require('node:path').join(__dirname,'sandbox')).then(()=>console.log('Code sandbox installed and verified.')).catch(e=>{console.error(e.message);process.exit(1)})
 `
- return {...(code?{'sandbox-install.cjs':install}:{}),'agent.cjs':server,'runtime.cjs':runtime,'test.cjs':runTests,...(cases.length?{'tests.json':JSON.stringify(cases,null,2)+'\n'}:{}),'chat.html':chatPage,'setup.cjs':init,'data/workflow.json':JSON.stringify(spec.project),'SETUP.md':setup,
- '.gitignore':'.env\ndata/threads.json\ndata/transcripts.jsonl\n'+(spec.autonomous?'data/runs/\nsandbox/\n':''),'.dockerignore':'*\n!agent.cjs\n!runtime.cjs\n!chat.html\n!Dockerfile\n'+(code?'!sandbox-install.cjs\n':''),
- 'Dockerfile':(code?'FROM node:22-bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends xz-utils && rm -rf /var/lib/apt/lists/*\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html sandbox-install.cjs ./\nRUN node sandbox-install.cjs\n':'FROM node:22-alpine\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html ./\n')+'ENV BIND_ADDRESS=0.0.0.0\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch(\'http://127.0.0.1:\'+(process.env.PORT||8080)+\'/ready\').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"\nCMD ["node","agent.cjs"]\n',
+ return {...pdf,...(code?{'sandbox-install.cjs':install}:{}),'agent.cjs':server,'runtime.cjs':runtime,'test.cjs':runTests,...(cases.length?{'tests.json':JSON.stringify(cases,null,2)+'\n'}:{}),'chat.html':chatPage('server',[chartSpec,answerParts,chartNumber,chartSvg].join('\n'),spec.project.name||'Agent',chatStarters(spec.project),acceptedInputs(spec.project)),'setup.cjs':init,'data/workflow.json':JSON.stringify(spec.project),'SETUP.md':setup,
+ '.gitignore':'.env\ndata/threads.json\ndata/transcripts.jsonl\n'+(spec.autonomous?'data/runs/\nsandbox/\n':''),'.dockerignore':'*\n!agent.cjs\n!runtime.cjs\n!chat.html\n!Dockerfile\n'+(code?'!sandbox-install.cjs\n':'')+(pdfFiles?'!vendor/\n':''),
+ 'Dockerfile':(code?'FROM node:22-bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends xz-utils && rm -rf /var/lib/apt/lists/*\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html sandbox-install.cjs ./\nRUN node sandbox-install.cjs\n':'FROM node:22-alpine\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html ./\n')+(pdfFiles?'COPY vendor/ ./vendor/\n':'')+'ENV BIND_ADDRESS=0.0.0.0\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch(\'http://127.0.0.1:\'+(process.env.PORT||8080)+\'/ready\').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"\nCMD ["node","agent.cjs"]\n',
  'compose.yaml':'services:\n  agent:\n    build: .\n    restart: unless-stopped\n    env_file: .env\n    environment:\n      BIND_ADDRESS: "0.0.0.0"\n    ports:\n      - "127.0.0.1:8080:8080"\n    volumes:\n      - ./data:/app/data\n    stop_grace_period: 40s\n  https:\n    image: caddy:2\n    profiles: ["https"]\n    restart: unless-stopped\n    environment:\n      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}\n    depends_on: [agent]\n    ports:\n      - "80:80"\n      - "443:443"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - caddy-data:/data\nvolumes:\n  caddy-data:\n',
  'Caddyfile':'# Serves the agent over HTTPS with an automatic certificate. Set DOMAIN in .env.\n{$DOMAIN} {\n\treverse_proxy agent:8080\n}\n'}
 }
@@ -336,55 +217,82 @@ async function releaseRequest(data){
  if(!response.ok)throw Error(value.error||'Cannot reach the deployment service.')
  return value
 }
+// In a project, deployments are the third tab of Test & deploy; from My projects they open in a dialog.
 function deploymentManager(selectedId){
  if(busy)return
- dialog('Local deployments','<div id="releaseList">Loading…</div>')
- const list=$('releaseList')
+ if($('home').hidden)return deploymentsTab(selectedId)
+ dialog('Local deployments','<div id="releaseList" class="deployManager">Loading…</div>')
+ manageDeployments($('releaseList'),selectedId)
+}
+function deploymentsTab(selectedId){
+ if(busy)return
+ deployPanel('<div id="releaseList" class="deployManager inPanel">Loading…</div>','Deployments')
+ manageDeployments($('releaseList'),selectedId)
+}
+function manageDeployments(list,selectedId){
+ const inPanel=list.classList.contains('inPanel')
  async function refresh(){
    const {items}=await releaseRequest({action:'list'})
    const net=await fetch('/network').then(r=>r.json()).catch(()=>({addresses:[]}))
    if(!list.isConnected)return
-   list.innerHTML='<p>Agents run while Studio is running on this computer. Anyone using this computer can open their local chat links. Share an agent to give people on your network a private link. Updates and pauses clear active conversations.</p>'
-   if(!items.length)list.insertAdjacentHTML('beforeend','<p>No local agents yet. Open a project and choose Deploy → This computer.</p>')
-   for(const r of items){
-     const card=document.createElement('details')
-     card.className='releaseCard';card.open=selectedId===r.id||items.length===1
-     card.innerHTML='<summary>'+esc(r.name)+' · v'+r.live+' · '+r.status+'</summary><div class="releaseButtons">'+(r.status==='Live'?'<a class="openAgent" target="_blank" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button data-op="copy">Copy link</button>'+(r.share?'<button data-op="unshare">Stop sharing</button>':'<button data-op="share">Share on my network</button>')+(r.mcp?'<button data-op="disconnect">Stop use in other apps</button>':'<button data-op="connect">Use in other apps</button>')+(r.hook?'<button data-op="unhook">Stop webhook</button>':'<button data-op="hook">Start from a webhook</button>')+'<button data-op="pause">Pause</button>':'<button data-op="resume">Resume</button><button class="danger" data-op="delete">Delete deployment</button>')+'</div>'+(r.share&&r.status==='Live'?shareBox(r,net):'')+(r.mcp&&r.status==='Live'?mcpBox(r):'')+(r.hook&&r.status==='Live'?hookBox(r):'')+automationBox(r)+'<h3>Releases</h3>'+
-       [...r.versions].reverse().map(v=>'<div class="versionRow"><span><b>v'+v.number+'</b> · '+esc(new Date(v.date).toLocaleString())+'<br>'+esc(v.note)+'</span>'+(r.live===v.number?'<small>Current</small>':'<button class="outline" data-op="restore" data-version="'+v.number+'">Restore</button>')+'</div>').join('')+
-       '<details><summary>Activity history</summary>'+[...r.events].reverse().map(e=>'<p>'+esc(new Date(e.date).toLocaleString())+' · '+esc(e.action)+' · v'+e.version+'</p>').join('')+'</details><p role="status"></p>'
-     const status=card.querySelector('[role=status]')
-     card.querySelectorAll('[data-op]').forEach(button=>button.onclick=async()=>{
-       const action=button.dataset.op
-       try{
-         if(action==='copy'){await navigator.clipboard.writeText(location.origin+'/apps/'+r.id);status.textContent='Link copied.';return}
-         if(action==='copyShare'){await navigator.clipboard.writeText(button.dataset.link);status.textContent='Network link copied. Send it only to people who should use this agent.';return}
-         if(action==='copyHook'){await navigator.clipboard.writeText(card.querySelector('.hookBox pre').textContent);status.textContent='Address copied. Anyone who has it can start this agent.';return}
-         if(action==='copyMcp'){await navigator.clipboard.writeText(card.querySelector('.mcpBox pre').textContent);status.textContent='Settings copied. Paste them into the app\'s MCP settings.';return}
-         if(['restore','delete','pause','share','unshare','disconnect','unhook'].includes(action)&&!button.dataset.confirm){
-           button.dataset.confirm='true';button.textContent=action==='delete'?'Delete all versions permanently?':action==='restore'?'Confirm restore to v'+button.dataset.version:action==='share'?'Confirm: anyone with the link on your network can chat':action==='unshare'?'Confirm: the current link stops working':action==='disconnect'?'Confirm: other apps lose access':action==='unhook'?'Confirm: the webhook address stops working':'Confirm pause'
-           return
-         }
-         button.disabled=true
-         await releaseRequest({id:r.id,revision:r.revision,action,number:Number(button.dataset.version)})
-         selectedId=r.id
-         await refresh()
-       }catch(e){status.textContent=e.message;button.disabled=false}
-     })
-     list.append(card)
-   }
+   if(!items.length){list.innerHTML='<p class="dmEmpty">No agents are published on this computer yet. Open a project and choose Test & deploy → Deploy → This computer.</p>';return}
+   const r=items.find(x=>x.id===selectedId)||items[0]
+   selectedId=r.id
+   // Agents on the left, the chosen agent on the right; in the narrow panel a menu above. One agent needs no list.
+   list.innerHTML=(items.length>1&&inPanel?'<label class="field dmPick">Agent<select>'+items.map(x=>'<option value="'+x.id+'"'+(x.id===r.id?' selected':'')+'>'+esc(x.name)+' · '+esc(x.status)+'</option>').join('')+'</select></label>':
+     items.length>1?'<nav class="dmList" aria-label="Agents">'+items.map(x=>'<button data-pick="'+x.id+'"'+(x.id===r.id?' aria-current="true"':'')+'><span class="dmDot '+(x.status==='Live'?'live':'')+'"></span><span><b>'+esc(x.name)+'</b><small>v'+x.live+' · '+esc(x.status)+'</small></span></button>').join('')+'</nav>':'')+
+     '<section class="dmDetail">'+releaseDetail(r,net)+'</section>'
+   list.classList.toggle('single',items.length<2)
+   list.querySelectorAll('[data-pick]').forEach(button=>button.onclick=()=>{selectedId=button.dataset.pick;refresh().catch(e=>list.textContent=e.message)})
+   const pick=list.querySelector('.dmPick select')
+   if(pick)pick.onchange=()=>{selectedId=pick.value;refresh().catch(e=>list.textContent=e.message)}
+   const card=list.querySelector('.dmDetail'),status=card.querySelector('.dmStatusLine')
+   card.querySelectorAll('[data-op]').forEach(button=>button.onclick=async()=>{
+     const action=button.dataset.op
+     try{
+       if(action==='copy'){await navigator.clipboard.writeText(location.origin+'/apps/'+r.id);status.textContent='Link copied.';return}
+       if(action==='copyShare'){await navigator.clipboard.writeText(button.dataset.link);status.textContent='Network link copied. Send it only to people who should use this agent.';return}
+       if(action==='copyHook'){await navigator.clipboard.writeText(card.querySelector('.hookAddress').value);status.textContent='Address copied. Anyone who has it can start this agent.';return}
+       if(action==='copyMcp'){await navigator.clipboard.writeText(card.querySelector('.mcpSettings').textContent);status.textContent='Settings copied. Paste them into the app\'s MCP settings.';return}
+       // Changes that end chats or stop a link ask once more on the same button.
+       const confirm={delete:r.status==='Live'?'Stop and delete it?':'Delete all versions?',restore:'Restore v'+button.dataset.version+'? Open chats end',pause:'Pause? Open chats end',share:'Share? Anyone with the link can chat',unshare:'Turn off? The link stops working',disconnect:'Turn off? Apps lose access',unhook:'Turn off? The address stops working'}[action]
+       if(confirm&&!button.dataset.confirm){button.dataset.confirm='true';button.textContent=confirm;button.classList.add('confirming');return}
+       button.disabled=true
+       await releaseRequest({id:r.id,revision:r.revision,action,number:Number(button.dataset.version)})
+       if(action==='delete')selectedId=undefined
+       await refresh()
+     }catch(e){status.textContent=e.message;button.disabled=false}
+   })
  }
  refresh().catch(e=>list.textContent=e.message)
 }
-// A secret address that starts a run, for scripts, forms or tools on this computer.
-function hookBox(r){
- const url=location.origin+'/apps/'+r.id+'/hook/'+r.hook
- return '<div class="shareBox hookBox"><p><b>Start from a webhook.</b> Apps and scripts on this computer start a run by sending a POST request to this address, with JSON such as {"message": "…"}, any other JSON event, or plain text. The address works as a key: keep it private. Results appear under Recent runs.</p><pre>'+esc(url)+'</pre><button class="outline" data-op="copyHook">Copy address</button></div>'
+// One deployment: what it is, the ways to reach it, automatic runs, versions and history.
+function releaseDetail(r,net){
+ const live=r.status==='Live',current=r.versions.find(v=>v.number===r.live)
+ const when=d=>esc(new Date(d).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}))
+ const head='<header class="dmHead"><h3>'+esc(r.name)+'</h3><p><span class="dmBadge '+(live?'live':'')+'">'+esc(r.status)+'</span> Version '+r.live+(current?' · published '+when(current.date):'')+'</p></header>'+
+   '<div class="dmActions">'+(live?'<a class="openAgent" target="_blank" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" data-op="copy">Copy link</button><button class="outline" data-op="pause">Pause</button><button class="outline danger" data-op="delete">Delete</button>':
+     '<button class="primary" data-op="resume">Resume</button><button class="outline danger" data-op="delete">Delete</button>')+'</div><p class="dmStatusLine" role="status"></p>'+
+   '<p class="dmNote">'+(live?'Runs while Studio is open on this computer. Anyone using this computer can open the link.':'Paused: the link and the ways to use it below are off until you resume.')+'</p>'
+ // Each way in is a row with a switch-like button; when on, its link or settings show underneath.
+ const feature=(title,text,on,opOn,opOff,body)=>'<div class="dmFeature'+(on?' on':'')+'"><div class="dmFeatureRow"><div><b>'+title+'</b><span>'+text+'</span></div><button class="outline" data-op="'+(on?opOff:opOn)+'">'+(on?'Turn off':'Turn on')+'</button></div>'+(on?'<div class="dmFeatureBody">'+body+'</div>':'')+'</div>'
+ const links=(net.addresses||[]).map(a=>a+'/apps/'+r.id+'#'+r.share)
+ const ways=live?'<h4>Ways to use it</h4>'+
+   feature('Share on your network','People on the same Wi-Fi or office network chat through a private link. Chats use this computer\'s model keys.',!!r.share,'share','unshare',
+     links.length?links.map(l=>'<div class="dmCopy"><input readonly value="'+esc(l)+'" aria-label="Network link"><button class="outline" data-op="copyShare" data-link="'+esc(l)+'">Copy</button></div>').join('')+'<small>'+(net.listening?'':'Restart Studio if the link does not open. ')+'Windows may ask once whether to allow Node.js on private networks: choose Allow.</small>':'<small>This computer has no network address. Connect to a network to share.</small>')+
+   feature('Use in other apps','Cursor, VS Code, Claude Code and other MCP apps on this computer can call this agent as a tool.',!!r.mcp,'connect','disconnect',
+     '<pre class="mcpSettings">'+esc(mcpSettings(r))+'</pre><button class="outline" data-op="copyMcp">Copy settings</button><small>Paste them into the app\'s MCP settings. The key in them gives access to this agent: keep it private. Turn off and on again for a new key.</small>')+
+   feature('Start from a webhook','Scripts and tools on this computer start a run by sending a POST request to a private address.',!!r.hook,'hook','unhook',
+     '<div class="dmCopy"><input readonly class="hookAddress" value="'+esc(location.origin+'/apps/'+r.id+'/hook/'+r.hook)+'" aria-label="Webhook address"><button class="outline" data-op="copyHook">Copy</button></div><small>Send JSON such as {"message": "…"}, any other JSON or plain text. Anyone with the address can start the agent. Results appear under Automatic runs.</small>'):''
+ const runs=r.schedules?.length||r.runs?.length?'<h4>Automatic runs</h4>'+(r.schedules||[]).map(s=>'<div class="dmRow"><span>'+esc(s.name)+'</span><small>'+(s.next?'Next '+when(s.next):'Paused')+'</small></div>').join('')+
+   (r.runs?.length?'<details class="dmMore"><summary>Recent runs · '+r.runs.length+'</summary>'+r.runs.map(x=>'<div class="runRow"><small>'+when(x.date)+' · '+esc(x.source)+'</small><div class="msg">'+(x.error?esc('Stopped: '+x.error):chatText(x.answer))+'</div></div>').join('')+'</details>':''):''
+ const versions='<h4>Versions</h4>'+[...r.versions].reverse().map(v=>'<div class="dmRow"><span><b>v'+v.number+'</b> '+when(v.date)+(v.note?'<small class="dmVersionNote">'+esc(v.note)+'</small>':'')+'</span>'+(r.live===v.number?'<small>Current</small>':'<button class="outline" data-op="restore" data-version="'+v.number+'">Restore</button>')+'</div>').join('')
+ const history='<details class="dmMore"><summary>Activity history · '+r.events.length+'</summary>'+[...r.events].reverse().map(e=>'<div class="dmRow"><span>'+esc(e.action)+' · v'+e.version+'</span><small>'+when(e.date)+'</small></div>').join('')+'</details>'
+ return head+ways+runs+versions+history
 }
-// Schedules of the live version, and the latest runs that schedules and webhooks started.
-function automationBox(r){
- if(!r.schedules?.length&&!r.runs?.length)return ''
- return '<div class="shareBox"><p><b>Automatic runs</b>'+(r.schedules||[]).map(s=>'<br>'+esc(s.name)+(s.next?' · next '+esc(new Date(s.next).toLocaleString()):' · paused')).join('')+'</p>'+
-   (r.runs?.length?'<details><summary>Recent runs · '+r.runs.length+'</summary>'+r.runs.map(x=>'<div class="runRow"><small>'+esc(new Date(x.date).toLocaleString())+' · '+esc(x.source)+'</small><div class="msg">'+(x.error?esc('Stopped: '+x.error):chatText(x.answer))+'</div></div>').join('')+'</details>':'')+'</div>'
+function mcpSettings(r){
+ const name=String(r.name||'agent').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'agent'
+ return JSON.stringify({mcpServers:{[name]:{type:'http',url:location.origin+'/apps/'+r.id+'/mcp',headers:{Authorization:'Bearer '+r.mcp}}}},null,2)
 }
 // Schedules run the deployed agent with a fixed message, such as a morning briefing. They are saved with the project
 // and start when it is published, here or on a server.
@@ -424,12 +332,6 @@ function scheduleBox(changed){
  draw()
  return box
 }
-// Settings for apps on this computer that use the agent as an MCP tool, such as Cursor, VS Code or Claude Code.
-function mcpBox(r){
- const name=String(r.name||'agent').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'agent'
- const settings=JSON.stringify({mcpServers:{[name]:{type:'http',url:location.origin+'/apps/'+r.id+'/mcp',headers:{Authorization:'Bearer '+r.mcp}}}},null,2)
- return '<div class="shareBox mcpBox"><p><b>Use in other apps.</b> Apps on this computer that support MCP, such as Cursor, VS Code or Claude Code, can ask this agent as a tool while Studio is running. Add these settings to the app. The key in them gives access to this agent: keep it private. To replace the key, stop and start Use in other apps again.</p><pre>'+esc(settings)+'</pre><button data-op="copyMcp">Copy settings</button></div>'
-}
 async function publishPanel({project,requirements,online,body,status,action,active}){
  body.innerHTML='<h3>Publish a chat from this computer</h3><p>The agent runs here while Studio is open. Open it on this computer, or share a private link with people on your network. To reach people anywhere, choose a server instead.</p>'
  action.disabled=true;action.textContent='Publish agent'
@@ -438,14 +340,13 @@ async function publishPanel({project,requirements,online,body,status,action,acti
    return
  }
  try{
-   const cloud=requirements.filter(k=>!['LOCAL_MODEL_URL','STUDIO_HTTP_HOSTS'].includes(k)&&!k.startsWith('STUDIO_HTTP_KEY_'))
+   const cloud=requirements.filter(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','STUDIO_HTTP_HOSTS'].includes(k)&&!k.startsWith('STUDIO_HTTP_KEY_'))
    if(online.length||cloud.length)body.insertAdjacentHTML('beforeend','<p class="scopeNotice">'+(cloud.length?'Chats use the keys remembered on this computer and are billed to those accounts. ':'')+(online.length?'Online tools send search terms or tool input to their services. ':'')+'Internet access is required.</p>')
    if(!await checkLocalRequirements(project,body,active))return
    const {items}=await releaseRequest({action:'list'})
    if(!active())return
-   body.insertAdjacentHTML('beforeend','<label class="field">Destination<select id="releaseTarget"><option value="">Create a new agent</option>'+items.map(r=>'<option value="'+r.id+'">Update '+esc(r.name)+' · v'+r.live+' · '+r.status+'</option>').join('')+'</select></label><label class="field">Agent name<input id="releaseTitle" maxlength="100" value="'+esc(project.name)+'"></label><label class="field">Release note (optional)<input id="releaseNote" maxlength="180" placeholder="What changed?"></label><p>Studio saves the last 10 versions, including connected documents and instructions. Draft edits stay private to the editor until you publish again.</p><button class="outline" id="manageReleases">Manage deployments</button>')
+   body.insertAdjacentHTML('beforeend','<label class="field">Destination<select id="releaseTarget"><option value="">Create a new agent</option>'+items.map(r=>'<option value="'+r.id+'">Update '+esc(r.name)+' · v'+r.live+' · '+r.status+'</option>').join('')+'</select></label><label class="field">Agent name<input id="releaseTitle" maxlength="100" value="'+esc(project.name)+'"></label><label class="field">Release note (optional)<input id="releaseNote" maxlength="180" placeholder="What changed?"></label><p>Studio saves the last 10 versions, including connected documents and instructions. Draft edits stay private to the editor until you publish again. Your published agents are under the Deployments tab.</p>')
    const target=$('releaseTarget'),title=$('releaseTitle'),note=$('releaseNote')
-   $('manageReleases').onclick=()=>deploymentManager()
    action.disabled=false
    target.onchange=()=>{
      const chosen=items.find(r=>r.id===target.value)
@@ -460,22 +361,23 @@ async function publishPanel({project,requirements,online,body,status,action,acti
      try{
        const r=await releaseRequest({action:'publish',id:existing?.id,revision:existing?.revision,project:{...project,name},note:note.value.trim()})
        if(!active())return
-       body.innerHTML='<h3>'+esc(r.name)+' is live · v'+r.live+'</h3><p>The link stays the same when you publish an update.</p><label class="field">Local chat link<input readonly value="'+esc(location.origin+'/apps/'+r.id)+'"></label><div class="releaseButtons"><a target="_blank" class="openAgent" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" id="manageReleases">Manage deployments</button></div>'
-       $('manageReleases').onclick=()=>deploymentManager(r.id)
-       setup.querySelector('.readiness')?.remove();action.hidden=true;status.textContent=''
+       body.innerHTML='<h3>'+esc(r.name)+' is live · v'+r.live+'</h3><p>The link stays the same when you publish an update.</p><label class="field">Local chat link<input readonly value="'+esc(location.origin+'/apps/'+r.id)+'"></label><div class="releaseButtons"><a target="_blank" class="openAgent" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" id="manageReleases">Share, versions and more</button></div>'
+       $('manageReleases').onclick=()=>deploymentsTab(r.id)
+       // Once live, the publishing checklist has done its job.
+       $('deploySetup')?.querySelector('.readiness')?.remove();action.hidden=true;status.textContent=''
      }catch(e){if(active()){status.textContent=e.message;action.disabled=false}}
    }
  }catch(e){if(active())status.textContent=e.message}
 }
 // Deploy is the run panel's third tab, next to Test and Inspect.
-function deployPanel(content){
+function deployPanel(content,tab='Deploy'){
  if(!$('codePane').hidden)toggleCode(false)
  const p=$('panel')
  p.hidden=false;p.className='chat deployPanel'
- p.innerHTML=heading('Deploy',icon('Upload',16))+'<div class="scroll section"></div>'
+ p.innerHTML=heading(tab,icon(tab==='Deploy'?'Upload':'CloudCheck',16))+'<div class="scroll section"></div>'
  p.querySelector('.scroll').innerHTML=content
  p.querySelector('.close').onclick=closeRun
- panelTabs('Deploy',session().testTarget)
+ panelTabs(tab,session().testTarget)
  fit()
  return p
 }
@@ -493,7 +395,7 @@ function deploy(standalone){
  const agents=project.nodes.filter(n=>n.type==='agent')
  const notes=project.nodes.filter(n=>n.type==='knowledge')
  const origin=location.protocol==='file:'?'http://127.0.0.1:4180':location.origin
- const settings=requirements.map(k=>({STUDIO_MCP_TOOLS:'Approved read-only MCP tool names',STUDIO_MCP_URL:'MCP server URL',TAVILY_API_KEY:'Tavily web research key',HF_TOKEN:'Hugging Face token',OPENAI_API_KEY:'OpenAI API key',ANTHROPIC_API_KEY:'Claude API key',GEMINI_API_KEY:'Gemini API key',DEEPSEEK_API_KEY:'DeepSeek API key',LOCAL_MODEL_URL:'A local inference server on the remote host'}[k]))
+ const settings=requirements.map(k=>({STUDIO_MCP_TOOLS:'Approved read-only MCP tool names',STUDIO_MCP_URL:'MCP server URL',TAVILY_API_KEY:'Tavily web research key',HF_TOKEN:'Hugging Face token',OPENAI_API_KEY:'OpenAI API key',ANTHROPIC_API_KEY:'Claude API key',GEMINI_API_KEY:'Gemini API key',OPENROUTER_API_KEY:'OpenRouter API key',DEEPSEEK_API_KEY:'DeepSeek API key',LOCAL_MODEL_URL:'A local inference server on the remote host',LOCAL_TRANSCRIBE_URL:'A whisper.cpp server for audio (/inference)',LOCAL_IMAGE_URL:'A stable-diffusion.cpp server for images'}[k]))
  deployPanel(`<div id="deploySetup">
   <div class="deploymentName">${icon('Workflow',20)}<strong>${esc(project.name)}</strong><small>${agents.length} agent${agents.length===1?'':'s'}</small></div>
   <div class="deployTabs">${desktopPublishing()?'<button id="thisComputer">This computer</button>':''}<button id="fresh">New server</button><button id="existing">Existing server</button></div>
@@ -513,7 +415,7 @@ function deploy(standalone){
  $('includes').after(scheduleBox(clean=>{if(clean)project.schedules=clean;else delete project.schedules}))
  const status=$('deployStatus'),action=$('deployAction'),body=$('destination'),setup=$('deploySetup')
  const needs=settings.length?'<p><b>Set on the server</b> · '+settings.map(esc).join(', ')+'.</p>':'<p>Runs without provider keys.</p>'
- const cloud=requirements.some(k=>k!=='LOCAL_MODEL_URL')
+ const cloud=requirements.some(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k))
  const online=project.nodes.filter(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(n.value))
  const warning=(online.length?'<p>Online tools receive their incoming text when run on the server · '+[...new Set(online.map(t=>esc(t.value)))].join(', ')+'.</p>':'')+(cloud?'<p>Each authorized chat may send data to the configured cloud providers and incur charges.</p>':'')
  let generation=0
@@ -536,9 +438,13 @@ function deploy(standalone){
       ${project.testCases?.length?'<label class="check"><input type="checkbox" id="packTests" checked> Include '+project.testCases.length+' test cases as tests.json, so <code>node test.cjs</code> can check the agent in CI</label>':''}
       <p class="hint">Developers can also call the agent from their own Node code through runtime.cjs. SETUP.md explains both.</p>`
      action.innerHTML=icon('Download',16)+'Download server ZIP'
-     action.onclick=()=>{
+     action.onclick=async()=>{
+       // Packages that read PDF files carry pdf.js, the same reader Studio uses.
+       const needsPdf=spec.autonomous||spec.project.nodes.some(n=>/^device:/.test(String(n.model||'')))
+       let pdfjs
+       if(needsPdf)try{pdfjs=Object.fromEntries(await Promise.all(['pdf.min.mjs','pdf.worker.min.mjs','pdfjs-LICENSE'].map(async f=>[f,await (await fetch('vendor/'+f)).text()])))}catch{pdfjs=undefined}
        const a=document.createElement('a')
-       a.href=URL.createObjectURL(zipFiles(packageFiles(spec,origin,{testCases:$('packTests')?.checked?project.testCases:[],prices:workspace.prices||{}})))
+       a.href=URL.createObjectURL(zipFiles(packageFiles(spec,origin,{testCases:$('packTests')?.checked?project.testCases:[],prices:workspace.prices||{},pdfjs})))
        a.download=(project.name.replace(/[^a-z0-9_-]+/gi,'-').slice(0,60)||'agent')+'-server.zip'
        a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
        status.textContent='Start the server, then check its address and configuration.'
@@ -619,7 +525,7 @@ function deploy(standalone){
  if($('thisComputer'))$('thisComputer').onclick=()=>select('desktop')
  $('fresh').onclick=()=>select(false)
  $('existing').onclick=()=>select(true)
- select(desktopPublishing()&&online.every(t=>['Paper search','News search','Web research'].includes(t.value))&&requirements.every(k=>k==='LOCAL_MODEL_URL')?'desktop':false)
+ select(desktopPublishing()&&online.every(t=>['Paper search','News search','Web research'].includes(t.value))&&requirements.every(k=>['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k))?'desktop':false)
 }
 
 async function teamReleases(project){
@@ -851,7 +757,7 @@ function readiness(project){
  const manual=project.nodes.some(n=>n.type==='approval')
  const tools=[...new Set(project.nodes.filter(n=>n.type==='tool').map(n=>n.value))]
  box.innerHTML='<strong>Before you publish</strong><p>Workflow validated · '+project.nodes.length+' blocks · '+project.edges.length+' connections</p>'+
- (agents.length?'<p>'+ai.length+' AI agent'+(ai.length===1?'':'s')+' · '+(agents.length-ai.length)+' using search, tools or rules</p>':'')+
+ (agents.length?'<p>'+[ai.length?ai.length+' AI agent'+(ai.length===1?'':'s'):'',agents.filter(n=>n.toolMode==='Autonomous').length?agents.filter(n=>n.toolMode==='Autonomous').length+' working autonomously':'',agents.length-ai.length?agents.length-ai.length+' without AI (rules and tools only)':''].filter(Boolean).join(' · ')+'</p>':'')+
  (knowledge.length?'<p>'+knowledge.length+' knowledge '+(knowledge.length===1?'source':'sources')+' included</p>':'')+
  (knowledge.some(n=>n.sources?.length)?'<p>Connected folders and websites are included as last synced'+(()=>{const times=knowledge.flatMap(n=>n.sources||[]).map(s=>Date.parse(s.synced)||0);const oldest=Math.min(...times);return oldest?' (oldest '+new Date(oldest).toLocaleString()+')':''})()+'. Sync them first for the latest content, and publish again after later syncs.</p>':'')+
  (tools.length?'<p>Tools · '+tools.map(esc).join(', ')+'</p>':'')+
@@ -896,24 +802,19 @@ async function checkLocalRequirements(project,body,active){
  return true
 }
 // The share code travels in the link's #fragment, so it is not sent in requests for the page or logged by proxies.
-function shareBox(r,net){
- const links=(net.addresses||[]).map(a=>a+'/apps/'+r.id+'#'+r.share)
- if(!links.length)return '<div class="scopeNotice"><p>This computer has no network address. Connect to a network to share.</p></div>'
- return '<div class="scopeNotice shareBox"><p><b>Shared on your network.</b> People on the same Wi-Fi or office network can chat with this link while Studio runs here. '+(net.listening?'':'Restart Studio if the link does not open. ')+'Windows may ask once whether to allow Node.js on private networks: choose Allow. Chats use this computer\'s model keys and count toward your bill.</p>'+
-   links.map(l=>'<div class="shareLink"><input readonly value="'+esc(l)+'" aria-label="Network link"><button data-op="copyShare" data-link="'+esc(l)+'">Copy</button></div>').join('')+'</div>'
-}
 // Plain checks a first-time publisher can act on. Each line says what is fine or what to do next.
 function launchChecklist(project,test,current){
  const items=[]
- const add=(ok,text)=>items.push('<li class="'+(ok?'ok':'todo')+'">'+icon(ok?'CircleCheck':'CircleDot',15)+'<span>'+text+'</span></li>')
+ // An optional step shows as a plain circle: publishing never waits for it.
+ const add=(ok,text,optional)=>items.push('<li class="'+(ok?'ok':optional?'optional':'todo')+'">'+icon(ok?'CircleCheck':optional?'Circle':'CircleDot',15)+'<span>'+text+'</span></li>')
  const ai=project.nodes.filter(n=>['agent','decision'].includes(n.type)&&modelFor(n)!==models[0])
  const cloudProviders=[...new Set(ai.map(n=>provider(modelFor(n))).filter(p=>!['On device','Local'].includes(p)))]
  if(!teamSession)for(const p of cloudProviders)add(hasKey(p),hasKey(p)?esc(p)+' key ready on this computer':'Add your '+esc(p)+' key in Models, or set it on the server you deploy to')
  const cases=(graph.testCases||[]).filter(c=>c.input?.trim()).length
- add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones in Test & deploy → Test → Tests & limits for better coverage':'Add test questions in Test & deploy → Test → Tests & limits')
- add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass')
+ add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones in Test & deploy → Manual test → Tests & limits for better coverage':'Add test questions in Test & deploy → Manual test → Tests & limits (optional)',true)
+ add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version (optional)':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass',!current)
  if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat in Tests & limits to control cost')
- if(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))add(true,'Autonomous agents run on the server you deploy to: it searches and downloads from there'+(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)?' and needs the code sandbox (SETUP.md explains it)':''))
+ if(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))add(true,'Autonomous agents search and download from the computer or server they run on'+(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)?'; a server package installs their code sandbox as SETUP.md explains':''))
  const automatic=project.nodes.filter(n=>n.type==='action'&&n.confirm===false)
  if(automatic.length)add(false,'Sends without review: '+automatic.map(n=>esc(n.name)).join(', ')+'. Make sure every message is safe to send unread')
  return '<ul class="launchList">'+items.join('')+'</ul>'

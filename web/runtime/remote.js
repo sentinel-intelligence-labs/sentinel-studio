@@ -392,7 +392,7 @@ function deploymentSpec(source,depth=0){
    const item={id:n.id,type:n.type,name:String(n.name||n.type)}
    if(n.type==='agent'||n.type==='decision'){
      for(const key of ['role','instructions','systemPrompt','model'])item[key]=String(n[key]||'')
-     if(/^(hf_|sk-|AIza)/.test(item.model.replace(/^(hf|device|claude|gemini|deepseek):/,'')))throw Error('Check model IDs. Never use a key as a model name.')
+     if(/^(hf_|sk-|AIza)/.test(item.model.replace(/^(hf|device|claude|gemini|deepseek|openrouter):/,'')))throw Error('Check model IDs. Never use a key as a model name.')
      if(n.type==='agent'&&n.field)item.field=String(n.field)
      if(n.type==='decision'){
        item.value=String(n.value||'')
@@ -404,6 +404,12 @@ function deploymentSpec(source,depth=0){
    if(n.type==='tool'&&n.value==='Workflow'){item.flow=String(n.flow||'');item.description=String(n.description||'')}
    if(n.type==='tool'&&n.value==='Web research')for(const key of ['results','depth','excerpt','searchProvider'])if(n[key]!=null&&n[key]!=='')item[key]=String(n[key])
    if(n.type==='decision'&&n.routeField)item.routeField=String(n.routeField)
+   // What the chat takes and returns besides text (see acceptedInputs).
+   if(n.type==='input'&&Array.isArray(n.accepts))item.accepts=['images','pdf','files','audio'].filter(k=>n.accepts.includes(k))
+   if(n.type==='input'&&['Whisper small','Whisper base','OpenAI'].includes(n.transcribe))item.transcribe=n.transcribe
+   if(n.type==='output'&&Array.isArray(n.returns))item.returns=['text',...['files','images'].filter(k=>n.returns.includes(k))]
+   if(n.type==='output'&&['Z-Image Turbo','OpenAI','Gemini'].includes(n.draw))item.draw=n.draw
+   if(n.type==='output'&&typeof n.drawModel==='string'&&/^[\w.:-]{1,80}$/.test(n.drawModel.trim()))item.drawModel=n.drawModel.trim()
    if(n.type==='action'){for(const key of ['credential','to','subject'])if(n[key])item[key]=String(n[key]);if(n.confirm===false)item.confirm=false}
    if(n.type==='function'||n.type==='tool'&&n.value==='Custom tool')item.steps=n.steps?.map(s=>({op:s.op,a:s.a,b:s.b}))
    if(n.type==='tool'&&n.value==='Case check'&&n.combineLimits)item.combineLimits=true
@@ -422,12 +428,15 @@ function deploymentSpec(source,depth=0){
      for(const flag of ['noCloud','noOnline','noMemory','think','requireEvidence','expandEvidence','repairCitations','hideEvidence','allowDirect','allFirst','teamMemory'])if(n[flag])item[flag]=true
      for(const param of ['temperature','limit'])if(n[param]!=null&&n[param]!=='')item[param]=String(n[param])
      if(n.code===false)item.code=false
-     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,sources:n.extensions.sources,github:n.extensions.github===true}
+     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,sources:n.extensions.sources,github:n.extensions.github===true,...(n.extensions.web===false?{web:false}:{}),...(n.extensions.shell===true?{shell:true}:{})}
    }
    nodes.push(item)
  }
  const project={name:String(source.name||'Agent'),nodes,edges}
  if(typeof source.id==='string')project.id=source.id
+ // The examples the builder wrote, offered as first messages on the chat page.
+ if(typeof source.sample==='string'&&source.sample.trim())project.sample=source.sample.trim().slice(0,200)
+ if(Array.isArray(source.examples))project.examples=source.examples.filter(t=>typeof t==='string'&&t.trim()).slice(0,3).map(t=>t.trim().slice(0,200))
  if(source.budget)project.budget={models:source.budget.models,tools:source.budget.tools,context:source.budget.context,retries:source.budget.retries}
  if(depth===0&&source.schedules?.length){
    // Nobody is there to approve a scheduled run.
@@ -468,15 +477,52 @@ function deploymentSpec(source,depth=0){
    if(providerKey(provider))requirements.add(providerKey(provider))
    if(provider==='On device')requirements.add('LOCAL_MODEL_URL')
  }
+ // Voice messages and audio files: OpenAI's transcription, or a whisper.cpp server the package is pointed at.
+ if(acceptedInputs(project).includes('audio'))requirements.add(transcriber(project)==='OpenAI'?'OPENAI_API_KEY':'LOCAL_TRANSCRIBE_URL')
+ // Images the agents create: OpenAI, Gemini, or a stable-diffusion.cpp server the package is pointed at.
+ const draw=imageMaker(project)
+ if(draw)requirements.add({OpenAI:'OPENAI_API_KEY',Gemini:'GEMINI_API_KEY'}[draw.engine]||'LOCAL_IMAGE_URL')
  if(JSON.stringify(project).length>4000000)throw Error('Workflow too large. Reduce the connected notes to under 4 MB.')
  // Autonomous agents need a workspace, and a code sandbox unless code is turned off for every one of them.
  const autonomous=[...nodes,...Object.values(project.library||{}).flatMap(p=>p.nodes)].filter(n=>n.type==='agent'&&n.toolMode==='Autonomous')
  return {project,workflow,levels,requirements:[...requirements],...(autonomous.length?{autonomous:{code:autonomous.some(n=>n.code!==false),...(autonomous.some(n=>n.code!==false&&n.extensions?.packages)?{packages:true}:{}),...(autonomous.some(n=>n.extensions?.sources||n.extensions?.github)?{skills:true}:{}),...(autonomous.some(n=>n.extensions?.github)?{github:true}:{})}}:{})}
 }
 
+// Streams a run to a chat page as JSON lines: progress for the status line; act lines for the step list (a block
+// starting, each thing it does, and how it ended); step lines for autonomous agents; then the result, written by the caller.
+// owner is who may answer the Allow or Deny questions for commands the agent wants to run.
+// A message may be audio alone: it becomes the message once transcribed.
+function hasAudio(data){return Array.isArray(data?.attachments)&&data.attachments.some(a=>attachmentKind(String(a?.type||''))==='audio')}
+function chatStream(res,owner='local'){
+ let last=0,lines=0,steps=0
+ const write=o=>res.write(JSON.stringify(o)+'\n')
+ const shown=n=>n&&!['input','output','note'].includes(n.type)
+ const label=(n,text)=>(n?.name?n.name+' · ':'')+String(text).slice(0,200)
+ const progress=(n,text)=>{
+   if(shown(n)&&lines++<400)write({act:'line',id:n.id,text:String(text).slice(0,200)})
+   if(Date.now()-last<300)return
+   last=Date.now();write({progress:label(n,text)})
+ }
+ return {progress,overrides:{
+   step:(n,text)=>{if(steps++<300)write({step:label(n,text)})},
+   heard:list=>write({heard:list}),
+   begin:(n,event,active)=>{if(active&&shown(n))write({act:'start',id:n.id,name:String(n.name||n.type).slice(0,80),kind:n.type})},
+   // The model writing (tokens so far), and code it runs: what went in, then what came out.
+   thinking:(n,tokens)=>{if(shown(n))write({act:'think',id:n.id,tokens:Number(tokens)||0})},
+   code:(n,c)=>{
+     if(!shown(n)||lines++>=400)return
+     write(c.out!==undefined?{act:'out',id:n.id,text:String(c.out).slice(0,4000),error:!!c.error}:{act:'code',id:n.id,lang:String(c.lang),text:String(c.text).slice(0,4000)})
+     // The block shows the code, so only the status line says what is happening.
+     if(c.text!==undefined){last=Date.now();write({progress:label(n,'Running '+c.lang)})}
+   },
+   finish:(n,status)=>{if(shown(n)&&status!=='Skipped')write({act:'end',id:n.id,status})},
+   approve:(n,request)=>(typeof askInChat==='function'?askInChat:require('./shell').askInChat)(write,fn=>res.on('close',fn),owner,request,n?.id)
+ }}
+}
+
 async function runConversation(spec,data,signal,generate,env,script,lookupStarted,activity,overrides){
    const {workflow,threads,pending}=spec
-   let state,decision
+   let state,decision,heard
    if(data.review){
      state=pending.get(data.review)
      pending.delete(data.review)
@@ -489,30 +535,59 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
      // spending caps, fallbacks and usage apply to every step; progress lines name each step.
      // run is the engine's budgeted hooks: its generate counts each step against the workflow's model call limit.
      const autonomous=(n,job,event,run=state.hooks)=>{
-       const names={spawn_agent:'Delegating',find_skills:'Finding skills',fetch_skill:'Fetching skill',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',run_python:'Running code',read_file:'Reading',write_file:'Writing',list_files:'Checking files',share_file:'Sharing',find_tools:'Finding tools',call_tool:'Using a tool',load_skill:'Reading a skill',propose_skill:'Noting a skill'}
+       const names={spawn_agent:'Delegating',find_skills:'Finding skills',fetch_skill:'Fetching skill',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',run_python:'Running code',read_pdf:'Reading a PDF',view_image:'Looking at an image',read_file:'Reading',write_file:'Writing',list_files:'Checking files',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using a tool',load_skill:'Reading a skill',propose_skill:'Noting a skill'}
        // Each step becomes a progress line, and a step line for clients that show the full list.
        const emit=e=>{
-         const i=e.input||{},where=e.branch?e.branch+' / ':'',detail=i.role||i.package||i.source||i.query||i.url||i.path||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')
+         // The chat page shows the model's output as it streams, and Python code with what it printed.
+         if(e.type==='thinking')return state.hooks.thinking?.(n,e.tokens)
+         // Code shows as a block instead of a progress line; the step list still gets its line.
+         const asCode=(e.name==='run_python'&&!e.input?.from||e.name==='run_shell')&&state.live?.code
+         if(asCode){
+           if(e.type==='tool')state.hooks.code(n,e.name==='run_shell'?{lang:e.input?.shell==='bash'?'Bash':'PowerShell',text:String(e.input?.command||'')}:{lang:'Python',text:String(e.input?.code||'')||'Run '+String(e.input?.path||'')})
+           if(e.type==='result')return state.hooks.code(n,{out:String(e.text||'').replace(/^(Finished|Failed) in [\d.]+ s \(exit code -?\d+\)\.\s*(Output:\s*)?/,''),error:!!e.error})
+         }
+         const i=e.input||{},where=e.branch?e.branch+' / ':'',detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')
          const text=e.type==='tool'?where+(names[e.name]||e.name)+(detail?' · '+String(detail).slice(0,80):''):
            e.type==='specialist'?e.name+' '+String(e.status).toLowerCase()+(e.detail?' · '+String(e.detail).slice(0,100):''):
            e.type==='result'&&e.error?where+'Problem · '+(String(e.text||'').split('\n').find(l=>l.trim())||'').replace(/^Error:\s*/,'').slice(0,120):
-           e.type==='file'?'Shared · '+e.file.name:''
+           e.type==='file'?'Shared · '+e.file.name:
+           e.type==='background'?'Background job '+e.job+(e.status==='running'?' · running':' · finished, exit code '+e.exit):''
          if(!text)return
-         state.hooks.activity?.(n,text)
+         if(!asCode)state.hooks.activity?.(n,text)
          state.hooks.step?.(n,text)
        }
-       return (typeof agentTask==='function'?agentTask:require('./autonomy').agentTask)(job,{turn:r=>run.generate({...r,provider:job.provider,model:job.model,temperature:job.temperature,...(job.limit?{limit:job.limit}:{})}),
-         workspaces:spec.workspaces,beforeTool:run.lookupStarted,tavily:env.TAVILY_API_KEY,github:env.GITHUB_TOKEN,hooks:state.hooks,signal:state.hooks.signal,fileUrl:spec.fileUrl,emit,limits:spec.autonomyLimits})
+       return (typeof agentTask==='function'?agentTask:require('./autonomy').agentTask)(job,{turn:r=>{state.hooks.thinking?.(n,0);return run.generate({...r,provider:job.provider,model:job.model,temperature:job.temperature,...(job.limit?{limit:job.limit}:{})})},
+         // A local model sees images when its model server has a vision file: Studio checks; a package is told in LOCAL_MODEL_VISION.
+         vision:job.provider==='On device'?(typeof env.localVision==='function'?env.localVision:env.LOCAL_MODEL_VISION==='1'):undefined,
+         workspaces:spec.workspaces,beforeTool:run.lookupStarted,tavily:env.TAVILY_API_KEY,github:env.GITHUB_TOKEN,hooks:state.hooks,signal:state.hooks.signal,fileUrl:spec.fileUrl,generateImage:(request,how,signal)=>generateImage(request,how,env,signal),emit,limits:spec.autonomyLimits,
+         // Whoever is chatting allows or denies each command; a run with nobody to ask (schedule, webhook, app) is refused.
+         shell:({cwd,emit,signal})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:request=>state.live?.approve?state.live.approve(n,request):'unattended'})})
      }
-     const hooks={autonomous,script,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides}
-     const images=checkAttachments(data.attachments)
-     if(images)hooks.images=images
-     state={hooks,session:previous?data.session:crypto.randomUUID(),iterator:workflow.execute(data.message,history,hooks)}
+     // The engine copies its hooks when a run starts, so the per-request ones (this request's stream) are looked up live:
+     // a run resumed after a review reports to the new request.
+     const live=name=>(...args)=>state.live[name]?.(...args)
+     const hooks={autonomous,script,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides,activity:live('activity'),step:live('step'),begin:live('begin'),finish:live('finish'),thinking:live('thinking'),code:live('code')}
+     // Images and PDF files go to the models; other files go to autonomous agents' workspaces.
+     const attached=checkAttachments(data.attachments,spec.project)
+     const images=attached?.filter(a=>['images','pdf'].includes(attachmentKind(a.type))),files=attached?.filter(a=>attachmentKind(a.type)==='files')
+     const audio=attached?.filter(a=>attachmentKind(a.type)==='audio')
+     if(files?.length)hooks.files=files
+     // Local models take a PDF as its text, read here once, as Studio does; cloud models still get the file itself.
+     if(images?.some(a=>a.type==='application/pdf')&&spec.project.nodes.some(n=>/^device:/.test(String(n.model||''))))
+       for(const a of images)if(a.type==='application/pdf'&&typeof a.text!=='string')a.text=await (typeof readPdfText==='function'?readPdfText:require('./pdf').readPdfText)(a.data,{name:a.name,limit:100000}).then(r=>r.text,()=>undefined)
+     if(images?.length)hooks.images=images
+     let message=data.message
+     if(audio?.length){
+       activity?.(undefined,'Transcribing audio')
+       heard=await transcribeAudio(audio,spec.project,env,signal)
+       overrides?.heard?.(heard)
+       message=withTranscripts(message,heard)
+     }
+     state={hooks,session:previous?data.session:crypto.randomUUID(),iterator:workflow.execute(message,history,hooks)}
    }
    state.hooks.generate=r=>generate(r,signal)
    state.hooks.lookupStarted=lookupStarted
-   state.hooks.activity=activity
-   state.hooks.step=overrides?.step
+   state.live={activity,step:overrides?.step,begin:overrides?.begin,finish:overrides?.finish,thinking:overrides?.thinking,code:overrides?.code,approve:overrides?.approve}
    state.hooks.signal=signal
    const {done,value}=await state.iterator.next(decision)
    if(!done){
@@ -522,7 +597,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
      pending.set(review,state)
      return {review,draft:value.draft,prompt:value.prompt,name:value.name}
    }
-   const reply={answer:value.answer}
+   const reply={answer:value.answer,...(heard?{heard}:{})}
    if(value.memory.size){
      reply.session=state.session
      if(threads.size>=100)threads.delete(threads.keys().next().value)
@@ -563,8 +638,8 @@ function createAgent(project,env=process.env){
  // A model reference such as claude:claude-sonnet-5-5, gemini:gemini-3-pro or hf:org/model, as Studio writes them.
  const model=ref=>{
    const [, prefix, id]=String(ref).match(/^(claude|gemini|deepseek|hf|device|openai):(.+)$/)||[]
-   if(!prefix)throw Error('Write the judge model as claude:<model>, gemini:<model>, deepseek:<model>, hf:<model>, openai:<model> or device:<model>.')
-   return {provider:{claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',hf:'Hugging Face',device:'On device',openai:'OpenAI'}[prefix],model:id}
+   if(!prefix)throw Error('Write the judge model as claude:<model>, gemini:<model>, deepseek:<model>, openrouter:<model>, hf:<model>, openai:<model> or device:<model>.')
+   return {provider:{claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',openrouter:'OpenRouter',hf:'Hugging Face',device:'On device',openai:'OpenAI'}[prefix],model:id}
  }
  async function judge(c,answer,ref,signal){
    const reply=await generate({...model(ref),history:[],passages:'',temperature:0,limit:300,
@@ -602,7 +677,7 @@ function createAgent(project,env=process.env){
 }
 // Environment variable that holds each hosted provider's key. Also marks which providers are cloud services.
 function providerKey(provider){
- return {OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY'}[provider]
+ return {OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY'}[provider]
 }
 // One adapter for every hosted chat provider. The caller supplies the key; projects never carry one.
 // Errors with a status keep the provider payload on the error for the caller to map to safe text.
@@ -620,21 +695,133 @@ function claudeSchema(s){
  return out
 }
 // Images and PDF files attached to a chat message, for models that can read them: up to four, 10 MB in all.
-function checkAttachments(list){
+// What a workflow's Chat input takes besides text: images, PDF files, and other files such as CSV or Excel for agents
+// that work autonomously (they find them in data/). Projects from before the setting take images and PDF files, and
+// files when an agent works autonomously. The same rule holds in Studio's test panel and in every deployment.
+// Audio (voice messages and audio files) is only accepted when ticked; it becomes text before the run (transcribeAudio).
+function acceptedInputs(project){
+ const nodes=project?.nodes||[],input=nodes.find(n=>n.type==='input')
+ const autonomous=nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')
+ const list=Array.isArray(input?.accepts)?input.accepts:['images','pdf','files']
+ return ['images','pdf','files','audio'].filter(k=>list.includes(k)&&(k!=='files'||autonomous))
+}
+// How a workflow's agents create images, when its Chat output returns them and an agent works autonomously:
+// {engine:'Z-Image Turbo'|'OpenAI'|'Gemini', model} or null. The cloud model can be changed, as names move quickly.
+function imageMaker(project){
+ const nodes=project?.nodes||[],out=nodes.find(n=>n.type==='output')
+ if(!Array.isArray(out?.returns)||!out.returns.includes('images')||!nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))return null
+ const engine=['Z-Image Turbo','OpenAI','Gemini'].includes(out.draw)?out.draw:'Z-Image Turbo'
+ const model=engine==='Z-Image Turbo'?engine:typeof out.drawModel==='string'&&/^[\w.:-]{1,80}$/.test(out.drawModel.trim())?out.drawModel.trim():engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image'
+ return {engine,model}
+}
+// One image from a text prompt: {data (base64), type}. shape is square, landscape or portrait. OpenAI and a
+// stable-diffusion.cpp server share the OpenAI image format; Gemini returns the image as a part of its reply.
+// env.imageUrl is desktop Studio's own Z-Image server; a package uses LOCAL_IMAGE_URL, that server's base address.
+async function generateImage({prompt,shape='square'},draw,env,signal){
+ prompt=String(prompt||'').trim().slice(0,4000)
+ if(!prompt)throw Error('Describe the image to create.')
+ const sizes={square:['1024x1024','1:1'],landscape:['1536x1024','3:2'],portrait:['1024x1536','2:3']},[size,ratio]=sizes[shape]||sizes.square
+ let res,data
+ if(draw.engine==='Gemini'){
+   if(!env.GEMINI_API_KEY)throw Error('Add a Gemini key to create images, or choose another engine in the Chat output settings.')
+   res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(draw.model)+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
+     body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio:ratio}}})})
+   data=await res.json().catch(()=>({}))
+   const part=data?.candidates?.[0]?.content?.parts?.find(p=>p.inlineData?.data)
+   if(res.ok&&part)return {data:part.inlineData.data,type:part.inlineData.mimeType||'image/png'}
+ }else{
+   let url,headers={'Content-Type':'application/json'},body={prompt,n:1,size}
+   if(draw.engine==='OpenAI'){
+     if(!env.OPENAI_API_KEY)throw Error('Add an OpenAI key to create images, or choose another engine in the Chat output settings.')
+     url='https://api.openai.com/v1/images/generations';headers.Authorization='Bearer '+env.OPENAI_API_KEY;body.model=draw.model
+   }else{
+     const base=typeof env.imageUrl==='function'?await env.imageUrl(signal):env.LOCAL_IMAGE_URL
+     if(!base)throw Error('Set LOCAL_IMAGE_URL to a stable-diffusion.cpp server to create images.')
+     url=String(base).replace(/\/+$/,'')+'/v1/images/generations'
+     if(env.LOCAL_IMAGE_TOKEN)headers.Authorization='Bearer '+env.LOCAL_IMAGE_TOKEN
+     // Z-Image Turbo makes a good image in 8 steps without guidance; smaller sizes keep it quick on a laptop.
+     body.size={square:'1024x1024',landscape:'1216x832',portrait:'832x1216'}[shape]||'1024x1024'
+     body.prompt=prompt+' <sd_cpp_extra_args>{"sample_params":{"sample_steps":8,"guidance":{"txt_cfg":1}}}</sd_cpp_extra_args>'
+     body.output_format='png'
+   }
+   res=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})
+   data=await res.json().catch(()=>({}))
+   if(res.ok&&data?.data?.[0]?.b64_json)return {data:data.data[0].b64_json,type:'image/'+(data.output_format||'png')}
+ }
+ const reason=data?.error?.message||data?.error
+ throw Error('Image creation failed'+(typeof reason==='string'?': '+reason.slice(0,300):' (HTTP '+res.status+')')+'.')
+}
+function attachmentKind(type){return /^image\/(png|jpeg|webp|gif)$/.test(type)?'images':type==='application/pdf'?'pdf':/^audio\/[\w.+-]+(;.*)?$/.test(type)?'audio':'files'}
+// How audio becomes text: Whisper on this computer (or the package's whisper.cpp server), or OpenAI.
+function transcriber(project){const input=(project?.nodes||[]).find(n=>n.type==='input');return ['Whisper small','Whisper base','OpenAI'].includes(input?.transcribe)?input.transcribe:'Whisper small'}
+// Each audio attachment as text, before the run, so every model, on this computer or in the cloud, works with it.
+// env.speechUrl is desktop Studio's own Whisper; a package uses LOCAL_TRANSCRIBE_URL, a whisper.cpp server's /inference.
+async function transcribeAudio(list,project,env,signal){
+ const how=transcriber(project),heard=[]
+ for(const a of list){
+   const form=new FormData()
+   form.append('file',new Blob([Buffer.from(a.data,'base64')],{type:a.type.split(';')[0]}),a.name)
+   let res
+   if(how==='OpenAI'){
+     if(!env.OPENAI_API_KEY)throw Error('Add an OpenAI key to transcribe audio, or choose Whisper in the Chat input settings.')
+     form.append('model','gpt-transcribe')
+     res=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY},body:form,signal})
+   }else{
+     const url=typeof env.speechUrl==='function'?await env.speechUrl(how,signal):env.LOCAL_TRANSCRIBE_URL
+     if(!url)throw Error('Set LOCAL_TRANSCRIBE_URL to a whisper.cpp server to transcribe audio.')
+     form.append('response_format','json')
+     res=await fetch(url,{method:'POST',body:form,signal,headers:env.LOCAL_TRANSCRIBE_TOKEN?{Authorization:'Bearer '+env.LOCAL_TRANSCRIBE_TOKEN}:{}})
+   }
+   const data=await res.json().catch(()=>({}))
+   if(!res.ok)throw Error('Transcription failed'+(typeof data?.error?.message==='string'?': '+data.error.message.slice(0,200):' (HTTP '+res.status+')')+'.')
+   const text=String(data?.text||'').replace(/\s+/g,' ').trim()
+   if(!text)throw Error('No speech was heard in '+a.name+'. Record again, or type the message.')
+   heard.push({name:a.name,text:text.slice(0,20000)})
+ }
+ return heard
+}
+// The message the workflow gets: a lone voice message is the message; otherwise transcripts follow the text.
+function withTranscripts(message,heard){
+ const text=String(message||'').trim()
+ if(!heard?.length)return text
+ if(!text&&heard.length===1)return heard[0].text
+ return [text,...heard.map(h=>'Transcript of '+h.name+':\n'+h.text)].filter(Boolean).join('\n\n')
+}
+// Attachments with a message: up to four images or PDF files (10 MB), and with files up to ten in all (25 MB).
+// project limits them to what its Chat input accepts.
+function checkAttachments(list,project){
  if(list==null)return undefined
- const types=['image/png','image/jpeg','image/webp','image/gif','application/pdf']
- if(!Array.isArray(list)||list.length>4||!list.every(a=>a&&typeof a.name==='string'&&a.name.length<=120&&types.includes(a.type)&&typeof a.data==='string'&&/^[A-Za-z0-9+/=]+$/.test(a.data)&&a.data.length<=14e6)||list.reduce((n,a)=>n+a.data.length,0)>14e6)
-   throw Object.assign(Error('Attach up to four images or PDF files, 10 MB in all.'),{attachments:true})
+ const accepts=project?acceptedInputs(project):['images','pdf']
+ const names={images:'images',pdf:'PDF files',files:'files such as CSV or Excel',audio:'audio'}
+ if(!Array.isArray(list)||!list.every(a=>a&&typeof a.name==='string'&&a.name.length<=120&&typeof a.type==='string'&&a.type.length<=200&&typeof a.data==='string'&&/^[A-Za-z0-9+/=]*$/.test(a.data)))
+   throw Object.assign(Error('Check the attached files.'),{attachments:true})
+ const refused=list.find(a=>!accepts.includes(attachmentKind(a.type)))
+ if(refused)throw Object.assign(Error(accepts.length?'This agent doesn\'t accept '+names[attachmentKind(refused.type)]+'. It accepts text, '+accepts.map(k=>names[k]).join(' and ')+'.':'This agent accepts text only.'),{attachments:true})
+ const visual=list.filter(a=>['images','pdf'].includes(attachmentKind(a.type))),size=l=>l.reduce((n,a)=>n+a.data.length,0)
+ const audio=list.filter(a=>attachmentKind(a.type)==='audio')
+ if(audio.length>3||size(audio)>27e6)throw Object.assign(Error('Attach up to three audio files or voice messages, 20 MB in all.'),{attachments:true})
+ if(visual.length>4||size(visual)>14e6||list.length>10||size(list)>34e6)
+   throw Object.assign(Error(accepts.includes('files')?'Attach up to ten files, 25 MB in all, of which up to four images or PDF files (10 MB).':'Attach up to four images or PDF files, 10 MB in all.'),{attachments:true})
  return list.length?list.map(({name,type,data})=>({name,type,data})):undefined
 }
 // The attachments as message parts in the provider's own format.
 function attachmentParts(provider,list){
- if(provider==='On device')throw Error('On-device models can\'t see images or PDF files yet. Choose a Claude, Gemini or OpenAI model for this agent.')
+ // Local models see images through their vision file, and read PDF files as text read from them beforehand, on this
+ // computer or in the server package (the PDF's text property).
+ if(provider==='On device')return list.map(a=>{
+   if(a.type==='text/plain')return {type:'text',text:'Attached file '+a.name+' (text from the PDF):\n'+a.text}
+   if(a.type==='application/pdf'){
+     // Text read from the PDF before the run (runConversation and Studio do this for local models).
+     if(typeof a.text==='string')return {type:'text',text:'Attached file '+a.name+' (text from the PDF):\n'+a.text}
+     throw Error('This PDF could not be read for the local model. Attach images of its pages, or choose a Claude or OpenAI model.')
+   }
+   return {type:'image_url',image_url:{url:'data:'+a.type+';base64,'+a.data}}
+ })
  if(provider==='DeepSeek')throw Error('DeepSeek models can\'t read images or PDF files. Choose a Claude, Gemini or OpenAI model for this agent.')
  if(provider==='Anthropic')return list.map(a=>({type:a.type==='application/pdf'?'document':'image',source:{type:'base64',media_type:a.type,data:a.data}}))
  return list.map(a=>{
    if(a.type!=='application/pdf')return {type:'image_url',image_url:{url:'data:'+a.type+';base64,'+a.data}}
-   if(provider!=='OpenAI')throw Error((provider==='Gemini'?'Gemini':'This model')+' can\'t read PDF files here. Choose a Claude or OpenAI model, or paste the text.')
+   if(!['OpenAI','OpenRouter'].includes(provider))throw Error((provider==='Gemini'?'Gemini':'This model')+' can\'t read PDF files here. Choose a Claude or OpenAI model, or paste the text.')
    return {type:'file',file:{filename:a.name,file_data:'data:application/pdf;base64,'+a.data}}
  })
 }
@@ -665,7 +852,7 @@ async function chatCompletion(r,key,signal,url,onDelta,reserve){
  const files=r.images?.length?attachmentParts(r.provider,r.images):null
  // Tool choice uses the provider's own tool calling where it is reliable. The reply is converted back into the
  // {"tool":n,"query":"..."} decision the workflow engine expects; no tool call means {"tool":0}.
- const tools=['Anthropic','OpenAI','Gemini','DeepSeek'].includes(r.provider)&&Array.isArray(r.tools)&&r.tools.length?r.tools:null
+ const tools=['Anthropic','OpenAI','Gemini','DeepSeek','OpenRouter'].includes(r.provider)&&Array.isArray(r.tools)&&r.tools.length?r.tools:null
  if(tools)onDelta=undefined
  const query={type:'object',properties:{query:{type:'string',description:'Short standalone query for this tool'}},required:['query'],additionalProperties:false}
  // Tool plugins bring their own typed input schema. Tools with named parameters get one string property per parameter.
@@ -719,7 +906,8 @@ async function chatCompletion(r,key,signal,url,onDelta,reserve){
    return {answer,usage:data.usage}
  }
  const target=url||{OpenAI:'https://api.openai.com/v1/chat/completions','Hugging Face':'https://router.huggingface.co/v1/chat/completions',
-   Gemini:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',DeepSeek:'https://api.deepseek.com/chat/completions'}[r.provider]
+   Gemini:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',DeepSeek:'https://api.deepseek.com/chat/completions',
+   OpenRouter:'https://openrouter.ai/api/v1/chat/completions'}[r.provider]
  if(!target)throw Error('Choose a supported model provider.')
  const headers={'Content-Type':'application/json'}
  if(key)headers.Authorization='Bearer '+key
@@ -775,7 +963,12 @@ function agentMessages(r){
  for(const m of r.conversation){
    if(m.role==='user')messages.push({role:'user',content:files&&m.attach?[{type:'text',text:String(m.content)},...files]:String(m.content)})
    else if(m.role==='assistant')messages.push(m.raw&&!Array.isArray(m.raw)?m.raw:{role:'assistant',content:m.text||null,...(m.calls?.length?{tool_calls:m.calls.map(c=>({id:c.id,type:'function',function:{name:c.name,arguments:JSON.stringify(c.input||{})}}))}:{})})
-   else if(m.role==='tool')for(const x of m.results)messages.push({role:'tool',tool_call_id:x.id,content:String(x.content)})
+   else if(m.role==='tool'){
+     for(const x of m.results)messages.push({role:'tool',tool_call_id:x.id,content:String(x.content)})
+     // Tool messages carry text only, so images the agent opened with view_image follow as a user message.
+     const seen=m.results.flatMap(x=>x.images||[])
+     if(seen.length)messages.push({role:'user',content:[{type:'text',text:'The image'+(seen.length>1?'s':'')+' you opened with view_image: '+seen.map(i=>i.name).join(', ')},...attachmentParts(r.provider,seen)]})
+   }
  }
  return messages
 }
@@ -849,6 +1042,67 @@ function contextTokens(provider,model){
  return provider==='Anthropic'?200000:provider==='Gemini'?1000000:provider==='DeepSeek'?128000:provider==='Hugging Face'?32000:/gpt-4\.1|gpt-5/.test(String(model))?400000:128000
 }
 function agentTools(r){return (r.tools||[]).map(t=>({name:t.name,description:t.description,schema:t.schema}))}
+// A streamed reply (server-sent events) put back together as the message a plain reply has, while onTokens hears
+// about how many tokens have arrived (about four characters each) for "Thinking (N tokens)".
+async function streamedReply(response,onTokens,format){
+ let buffer='',chars=0
+ const count=text=>{if(text){chars+=String(text).length;onTokens?.(Math.ceil(chars/4))}}
+ const blocks=[],message={role:'assistant',content:'',tool_calls:[]}
+ let reasoning='',usage,finish,stop,anthropicUsage={}
+ const handle=data=>{
+   if(format==='anthropic'){
+     if(data.type==='error')throw Object.assign(Error('Provider rejected request'),{status:529,data})
+     if(data.type==='message_start')anthropicUsage={...data.message?.usage}
+     else if(data.type==='content_block_start')blocks[data.index]={...data.content_block,...(data.content_block?.type==='tool_use'?{input:''}:{})}
+     else if(data.type==='content_block_delta'){
+       const b=blocks[data.index],d=data.delta
+       if(!b)return
+       if(d.type==='text_delta'){b.text=(b.text||'')+d.text;count(d.text)}
+       else if(d.type==='input_json_delta'){b.input+=d.partial_json;count(d.partial_json)}
+       else if(d.type==='thinking_delta'){b.thinking=(b.thinking||'')+d.thinking;count(d.thinking)}
+       else if(d.type==='signature_delta')b.signature=(b.signature||'')+d.signature
+     }else if(data.type==='content_block_stop'){
+       const b=blocks[data.index]
+       if(b?.type==='tool_use')try{b.input=b.input?JSON.parse(b.input):{}}catch{b.input={}}
+     }else if(data.type==='message_delta'){stop=data.delta?.stop_reason;Object.assign(anthropicUsage,data.usage)}
+     return
+   }
+   if(data.error)throw Object.assign(Error('Provider rejected request'),{status:502,data})
+   if(data.usage)usage=data.usage
+   const choice=data.choices?.[0]
+   if(!choice)return
+   if(choice.finish_reason)finish=choice.finish_reason
+   const d=choice.delta||{}
+   if(d.content){message.content+=d.content;count(d.content)}
+   const thought=d.reasoning_content??d.reasoning
+   if(typeof thought==='string'){reasoning+=thought;count(thought)}
+   for(const tc of d.tool_calls||[]){
+     // Calls are matched by index; a provider that leaves it out sends each call whole, with its own id.
+     let i=tc.index
+     if(i==null)i=tc.id?(message.tool_calls.findIndex(s=>s.id===tc.id)+1||message.tool_calls.length+1)-1:Math.max(0,message.tool_calls.length-1)
+     const slot=message.tool_calls[i]??={id:'',type:'function',function:{name:'',arguments:''}}
+     if(tc.id)slot.id=tc.id
+     if(tc.function?.name)slot.function.name+=tc.function.name
+     if(tc.function?.arguments){slot.function.arguments+=tc.function.arguments;count(tc.function.arguments)}
+   }
+ }
+ for await(const chunk of response.body.pipeThrough(new TextDecoderStream())){
+   buffer+=chunk
+   const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()
+   for(const frame of frames){
+     const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trim()).join('\n')
+     if(data&&data!=='[DONE]')handle(JSON.parse(data))
+   }
+ }
+ if(format==='anthropic')return {content:blocks.filter(Boolean),stop_reason:stop,usage:anthropicUsage}
+ message.tool_calls=message.tool_calls.filter(t=>t.function.name)
+ if(!message.tool_calls.length)delete message.tool_calls
+ if(!message.content&&message.tool_calls)message.content=null
+ if(reasoning)message.reasoning_content=reasoning
+ return {message,usage,finish}
+}
+// Providers whose streamed replies report token usage, so spending limits still work when the reply streams.
+function streams(provider){return ['Anthropic','OpenAI','DeepSeek','OpenRouter','On device'].includes(provider)}
 async function agentTurn(r,key,signal,url,reserve){
  const fail=(status,data)=>Object.assign(Error('Provider rejected request'),{status,data})
  const tools=agentTools(r)
@@ -857,7 +1111,7 @@ async function agentTurn(r,key,signal,url,reserve){
    const files=r.images?.length?attachmentParts('Anthropic',r.images):null
    const messages=r.conversation.map(m=>m.role==='user'?{role:'user',content:[...(files&&m.attach?files:[]),{type:'text',text:String(m.content)}]}:
      m.role==='assistant'?{role:'assistant',content:Array.isArray(m.raw)?m.raw.map(b=>({...b})):[...(m.text?[{type:'text',text:m.text}]:[]),...(m.calls||[]).map(c=>({type:'tool_use',id:c.id,name:c.name,input:c.input||{}}))]}:
-     {role:'user',content:m.results.map(x=>({type:'tool_result',tool_use_id:x.id,content:String(x.content),...(x.error?{is_error:true}:{})}))})
+     {role:'user',content:m.results.map(x=>({type:'tool_result',tool_use_id:x.id,content:x.images?.length?[{type:'text',text:String(x.content)},...attachmentParts('Anthropic',x.images)]:String(x.content),...(x.error?{is_error:true}:{})}))})
    // Prompt caching: the tools and instructions, and the conversation so far, are reused by the next turn.
    const last=messages.at(-1)?.content?.at(-1)
    if(last)last.cache_control={type:'ephemeral'}
@@ -866,28 +1120,40 @@ async function agentTurn(r,key,signal,url,reserve){
    if(fallback)body.fallbacks='default'
    const headers={'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2026-10-21'}
    if(fallback)headers['anthropic-beta']='server-side-fallback-2026-07-01'
+   const stream=!!r.onTokens
+   if(stream)body.stream=true
    const text=JSON.stringify(body)
    reserve?.(files?sizedForCost(text):text,body.max_tokens)
    const response=await fetch(url||'https://api.anthropic.com/v1/messages',{method:'POST',headers,signal,redirect:'error',body:text})
-   const data=await response.json().catch(()=>null)
+   const streamed=stream&&response.ok&&/event-stream/.test(response.headers.get('content-type')||'')
+   const data=streamed?await streamedReply(response,r.onTokens,'anthropic'):await response.json().catch(()=>null)
    if(!response.ok||!data)throw fail(response.status,data)
    if(data.stop_reason==='refusal')throw Error('Claude declined this request. Rephrase it or choose another model.')
    const content=data.content||[]
    return {text:content.filter(b=>b.type==='text').map(b=>b.text).join(''),calls:content.filter(b=>b.type==='tool_use').map(b=>({id:b.id,name:b.name,input:b.input||{}})),raw:content,usage:data.usage,stop:data.stop_reason}
  }
  const target=url||{OpenAI:'https://api.openai.com/v1/chat/completions','Hugging Face':'https://router.huggingface.co/v1/chat/completions',
-   Gemini:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',DeepSeek:'https://api.deepseek.com/chat/completions'}[r.provider]
+   Gemini:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',DeepSeek:'https://api.deepseek.com/chat/completions',
+   OpenRouter:'https://openrouter.ai/api/v1/chat/completions'}[r.provider]
  if(!target)throw Error('Choose a supported model provider.')
  const headers={'Content-Type':'application/json'}
  if(key)headers.Authorization='Bearer '+key
  const limit=r.limit||16000
+ const stream=!!r.onTokens&&streams(r.provider)
  const text=JSON.stringify({model:r.model,temperature:r.temperature,messages:agentMessages(r),
    ...(r.provider==='OpenAI'?{max_completion_tokens:limit}:{max_tokens:limit}),
+   ...(stream?{stream:true,stream_options:{include_usage:true}}:{}),
    ...(tools.length?{tools:tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),tool_choice:'auto'}:{})})
  reserve?.(r.images?sizedForCost(text):text,limit)
  const response=await fetch(target,{method:'POST',headers,signal,redirect:'error',body:text})
- const data=await response.json().catch(()=>null)
+ let data
+ if(stream&&response.ok&&/event-stream/.test(response.headers.get('content-type')||'')){
+   const s=await streamedReply(response,r.onTokens)
+   data={choices:[{message:s.message,finish_reason:s.finish}],usage:s.usage}
+ }else data=await response.json().catch(()=>null)
  if(!response.ok||!data)throw fail(response.status,data)
+ // Without streaming, the count comes once, with the reply.
+ if(!stream&&r.onTokens&&data.usage)r.onTokens(Number(data.usage.completion_tokens??data.usage.output_tokens??0))
  const choice=data.choices?.[0],reply=agentReply(choice?.message,data.usage)
  // DeepSeek thinking models need their reasoning back with the tool calls of the same task.
  if(r.provider==='DeepSeek'&&typeof choice?.message?.reasoning_content==='string')reply.raw.reasoning_content=choice.message.reasoning_content
@@ -1140,8 +1406,8 @@ function createAgentServer(env,folder){
  // FALLBACK_MODEL, written like claude:claude-haiku-5-5, answers when the main model's provider fails or is overloaded.
  const fallback=env.FALLBACK_MODEL?(()=>{
    const m=String(env.FALLBACK_MODEL).match(/^(claude|gemini|deepseek|hf|openai):(.+)$/)
-   if(!m)throw Error('Write FALLBACK_MODEL as claude:<model>, gemini:<model>, deepseek:<model>, hf:<model> or openai:<model>.')
-   const provider={claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',hf:'Hugging Face',openai:'OpenAI'}[m[1]]
+   if(!m)throw Error('Write FALLBACK_MODEL as claude:<model>, gemini:<model>, deepseek:<model>, openrouter:<model>, hf:<model> or openai:<model>.')
+   const provider={claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',openrouter:'OpenRouter',hf:'Hugging Face',openai:'OpenAI'}[m[1]]
    if(!env[providerKey(provider)])throw Error('FALLBACK_MODEL needs '+providerKey(provider)+'.')
    return {provider,model:m[2]}
  })():null
@@ -1244,8 +1510,8 @@ function createAgentServer(env,folder){
  async function converse(data,who,origin,res,stream,traceparent,setUsage){
    if(data?.review){
      if(typeof data.approved!=='boolean'||(data.text!==undefined&&(typeof data.text!=='string'||data.text.length>250000)))return [400,{error:'Choose a review action.'}]
-   }else if(typeof data?.message!=='string'||!data.message.trim()||data.message.length>20000)return [400,{error:'Enter a message.'}]
-   try{checkAttachments(data.attachments)}catch(e){return [400,{error:e.message}]}
+   }else if(typeof data?.message!=='string'||!data.message.trim()&&!hasAudio(data)||data.message.length>20000)return [400,{error:'Enter a message.'}]
+   try{checkAttachments(data.attachments,active.project)}catch(e){return [400,{error:e.message}]}
    if(closing)return [503,{error:'Server restarting. Try again shortly.'}]
    if(inFlight>=capacity)return [429,{error:'Server busy. Try again shortly.'}]
    {
@@ -1264,14 +1530,10 @@ function createAgentServer(env,folder){
    let progress,step
    if(stream){
      res.writeHead(200,{'Content-Type':'application/x-ndjson'})
-     let last=0
-     progress=(n,text)=>{if(Date.now()-last<300)return;last=Date.now();res.write(JSON.stringify({progress:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
-     // Every step of an autonomous agent, unthrottled, so the chat page can list them.
-     let count=0
-     step=(n,text)=>{if(count++<300)res.write(JSON.stringify({step:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
+     ;({progress,overrides:step}=chatStream(res,who))
    }
    try{
-     const response=await runConversation(active,data,AbortSignal.any([controller.signal,AbortSignal.timeout(chatTimeout(active))]),meteredGenerate(meter,who,()=>controller.abort()),env,undefined,undefined,progress,step?{step}:undefined)
+     const response=await runConversation(active,data,AbortSignal.any([controller.signal,AbortSignal.timeout(chatTimeout(active))]),meteredGenerate(meter,who,()=>controller.abort()),env,undefined,undefined,progress,step)
      if(typeof response.answer==='string'){
        log.saveThreads(active.version,active.threads)
        try{
@@ -1412,7 +1674,7 @@ function createAgentServer(env,folder){
    if(visitor)who='public'
    const status=()=>({service:'sentinel-agent-v1',workflowVersion:7,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
      spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
-     configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','LOCAL_MODEL_URL'].filter(k=>!!env[k])})
+     configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].filter(k=>!!env[k])})
    if(req.url==='/admin/transcripts'){
      if(req.method!=='GET')return json(405,{error:'Use GET.'})
      res.writeHead(200,{'Content-Type':'application/x-ndjson','Content-Disposition':'attachment; filename="transcripts.jsonl"'})
@@ -1423,7 +1685,7 @@ function createAgentServer(env,folder){
    let body='',data
    try{
      req.setEncoding('utf8')
-     for await(const chunk of req){body+=chunk;if(body.length>(manage?4000000:15e6))return json(413,{error:'Request too large.'})}
+     for await(const chunk of req){body+=chunk;if(body.length>(manage?4000000:36e6))return json(413,{error:'Request too large.'})}
      data=JSON.parse(body)
    }catch{return json(400,{error:'Invalid request.'})}
    if(manage){
@@ -1443,6 +1705,8 @@ function createAgentServer(env,folder){
      try{log.feedback(data?.turn,data?.rating,data?.note);return json(200,{ok:true})}
      catch(e){return json(400,{error:e.message})}
    }
+   // Allow or Deny for a command the agent wants to run, from the chat that was asked.
+   if(data?.action==='approve'){const [code,reply]=(typeof answerApproval==='function'?answerApproval:require('./shell').answerApproval)(data,who);return json(code,reply)}
    const [code,reply]=await converse(data,who,visitor?req.headers.origin:undefined,res,data.stream===true,req.headers.traceparent,m=>usage=m)
    return json(code,reply)
  })
@@ -1952,5 +2216,5 @@ async function builtinTool(name,input,signal){
  if(name==='Read web page')return readWebPage(input?.url,signal,input?.question)
  throw Error('Unknown built-in tool: '+name)
 }
-if(typeof module!=='undefined')module.exports={checkSchedules,nextRun,startSchedules,webhookMessage,checkAttachments,attachmentParts,sizedForCost,mcpTool,mcpAnswer,agentRunSpace,agentTools,contextTokens,toolInput,textToolCalls,searchWeb,agentTurn,agentMessages,agentReply,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,conversationLog,chatWidget,httpTool,providerKey,chatCompletion,generateForServer,runConversation,mcpRequest,deploymentSpec,createAgentServer,webResearch,paperSearch,newsSearch,listPrices,usageTokens,usageCost,sendAction,smtpSend,createAgent,singleSignOn,traceExporter}
+if(typeof module!=='undefined')module.exports={streamedReply,streams,chatStream,checkSchedules,nextRun,startSchedules,webhookMessage,checkAttachments,acceptedInputs,attachmentKind,transcriber,transcribeAudio,withTranscripts,hasAudio,imageMaker,generateImage,attachmentParts,sizedForCost,mcpTool,mcpAnswer,agentRunSpace,agentTools,contextTokens,toolInput,textToolCalls,searchWeb,agentTurn,agentMessages,agentReply,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,conversationLog,chatWidget,httpTool,providerKey,chatCompletion,generateForServer,runConversation,mcpRequest,deploymentSpec,createAgentServer,webResearch,paperSearch,newsSearch,listPrices,usageTokens,usageCost,sendAction,smtpSend,createAgent,singleSignOn,traceExporter}
 

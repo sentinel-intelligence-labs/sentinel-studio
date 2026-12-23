@@ -1,7 +1,7 @@
 // Desktop-only key store. Keys are encrypted with Windows DPAPI for the signed-in user and never leave the server.
 const fs=require('node:fs'),path=require('node:path')
 const {execFile}=require('node:child_process')
-const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','Tavily','GitHub']
+const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Tavily','GitHub']
 // Connection secrets for API tools and actions use conn:NAME, for example conn:SLACK_SUPPORT.
 const allowed=name=>names.includes(name)||typeof name==='string'&&/^(conn|mcp):[A-Z0-9_]{1,40}$/.test(name)
 // DPAPI through PowerShell. Values travel over stdin, never on the command line.

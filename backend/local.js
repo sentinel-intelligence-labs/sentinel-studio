@@ -12,7 +12,7 @@ const {config}=require('./config')
 const root=config.localFolder
 const saved=process.env.STUDIO_SETUPS_FILE||path.join(root,'setups.json')
 // The built-in model list and the pinned llama.cpp runtime are data: edit local-models.json to change them.
-// Other models come only from the person at this computer, through Models → On device: a public Hugging Face GGUF
+// Other models come only from the person at this computer, through Models → Local models: a public Hugging Face GGUF
 // link (pinned to its commit and hash when added) or a .gguf file. Projects name a model ID and never supply paths or URLs.
 const {runtime:engine,models:catalog}=require('./local-models.json')
 const runtime=path.join(root,engine.folder)
@@ -40,7 +40,19 @@ function persist(){
 }
 const models=()=>[...catalog,...load_store().models]
 const modelPath=m=>m.path||filePath(m.files[0])
-const modelFiles=m=>m.files||[]
+// A model's vision file (llama.cpp's mmproj) lets it see images. Built-in and Hugging Face models download it with the
+// model; a model file on this computer uses an mmproj file in the same folder. Text works without it.
+const visionDownload=m=>m.vision?.url?[m.vision]:[]
+const modelFiles=m=>[...(m.files||[]),...visionDownload(m)]
+function visionPath(m){
+ if(m.vision?.url)return present(m.vision)?filePath(m.vision):null
+ if(!m.path)return null
+ const dir=path.dirname(m.path)
+ try{const found=fs.readdirSync(dir).filter(n=>/mmproj.*\.gguf$/i.test(n)).sort((a,b)=>visionRank(a)-visionRank(b))[0];return found?path.join(dir,found):null}catch{return null}
+}
+// Of several vision files, F16 first: BF16 is slower on some graphics cards and F32 twice the size.
+const visionRank=n=>/f16/i.test(n)&&!/bf16/i.test(n)?0:/bf16/i.test(n)?1:/q8/i.test(n)?2:/f32/i.test(n)?4:3
+const vision=m=>visionPath(m)?'ready':visionDownload(m).length?'missing':'none'
 function splitParts(file){
  const match=path.basename(file).match(/^(.*)-00001-of-(\d{5})\.gguf$/i)
  if(!match)return [file]
@@ -119,6 +131,10 @@ async function addHuggingFace(link,signal){
    return {name:prefix+path.posix.basename(p),size:entry.size,hash:entry.lfs.oid,
      url:'https://huggingface.co/'+owner+'/'+repo+'/resolve/'+info.sha+'/'+p.split('/').map(encodeURIComponent).join('/')}
  })
+ // The repository's vision file, when it has one, comes with the model so it can see images.
+ const projector=(Array.isArray(listing)?listing:[]).filter(x=>/mmproj[^/]*\.gguf$/i.test(x.path)&&x.lfs?.oid&&x.size).sort((a,b)=>visionRank(a.path)-visionRank(b.path))[0]
+ const visionFile=projector&&{name:prefix+path.posix.basename(projector.path),size:projector.size,hash:projector.lfs.oid,
+   url:'https://huggingface.co/'+owner+'/'+repo+'/resolve/'+info.sha+'/'+projector.path.split('/').map(encodeURIComponent).join('/')}
  const stem=path.posix.basename(file).replace(/(-00001-of-\d{5})?\.gguf$/i,'')
  if(load_store().models.some(m=>m.files?.[0]?.url===files[0].url))throw Error('This model is already in your list.')
  // The first megabytes hold the metadata: reading them now confirms the file is a GGUF model and gives the memory estimate.
@@ -133,7 +149,7 @@ async function addHuggingFace(link,signal){
      modelFactsNow={layers:d.layers,trained:d.trained,kvPerToken:d.kvPerToken}
    }catch(e){if(/^Choose a \.gguf/.test(e.message))throw Error('That link is not a GGUF model file.')}finally{fs.rmSync(tmp,{force:true})}
  }
- return {id:uniqueId(safeId(owner)+'/'+safeId(stem)),label:owner+'/'+repo,source:'hf',files,facts:modelFactsNow,context:Math.min(modelFactsNow?.trained||4096,8192)}
+ return {id:uniqueId(safeId(owner)+'/'+safeId(stem)),label:owner+'/'+repo,source:'hf',files,...(visionFile?{vision:visionFile}:{}),facts:modelFactsNow,context:Math.min(modelFactsNow?.trained||4096,8192)}
 }
 function addFile(file){
  if(!path.isAbsolute(file)||!/\.gguf$/i.test(file))throw Error('Enter the full path to a .gguf file, such as D:\\Models\\my-model-Q4_K_M.gguf.')
@@ -158,8 +174,11 @@ async function addModel(source,signal){
 }
 function removeModel(id){
  const s=load_store(),m=s.models.find(x=>x.id===id)
- if(!m)throw Error('Only models you added can be removed.')
+ const built=catalog.find(x=>x.id===id)
+ if(!m&&!built)throw Error('Unknown model '+id+'.')
  if(worker?.id===id)unload()
+ // A built-in model loses its download but stays in the list to download again, with its setups kept for then.
+ if(built){for(const f of modelFiles(built))fs.rmSync(filePath(f),{force:true});return}
  // Downloads made by Studio are deleted; a file you pointed to stays where it is.
  for(const f of modelFiles(m))fs.rmSync(filePath(f),{force:true})
  s.models=s.models.filter(x=>x!==m)
@@ -198,7 +217,8 @@ function resolveDevice(choice,list){
 }
 function serverArgs(m,setup,device){
  const layers=!device?'0':setup.layers==='auto'||setup.layers==='all'?setup.layers:String(setup.layers)
- return ['-m',modelPath(m),'--alias',m.id,'--offline','--no-webui','--device',device?.id||'none','-lv','4','-ngl',layers,
+ const projector=visionPath(m)
+ return ['-m',modelPath(m),...(projector?['--mmproj',projector]:[]),'--alias',m.id,'--offline','--no-webui','--device',device?.id||'none','-lv','4','-ngl',layers,
    '-c',String(setup.context*setup.parallel),'-np',String(setup.parallel),'--no-kv-unified',
    // Reasoning is off for speed unless the setup asks the model to think before it answers.
    ...((m.thinks||!catalog.includes(m))&&setup.thinking!==true?['--reasoning','off']:[])]
@@ -220,7 +240,7 @@ async function status(){
    device:worker?.device,layers:worker?.ready?worker.layers:'',job:!!job,...state,devices:list.map(({name,total,free})=>({name,total,free})),auto:pickDevice(list)?.name,
    setups:s.setups,use:s.use,recommended:recommend(list),bestInstalled:runtimeReady?recommend(list,true):null,
    models:models().map(m=>({id:m.id,label:m.label||'',custom:!catalog.includes(m),reasons:!!m.thinks||!catalog.includes(m),source:m.source||'catalog',path:m.path,
-     installed:hasFiles(m)&&runtimeReady,bytes:modelBytes(m),context:m.context||4096,facts:modelFacts(m),
+     installed:hasFiles(m)&&runtimeReady,vision:vision(m),visionBytes:visionDownload(m)[0]?.size||0,bytes:modelBytes(m),context:m.context||4096,facts:modelFacts(m),
      remaining:[engine,...modelFiles(m)].reduce((sum,f)=>sum+(present(f)?0:f.size),0)}))}
 }
 async function download(f,signal){
@@ -260,10 +280,11 @@ async function download(f,signal){
 }
 // Windows ships bsdtar, which reads zip files; a GNU tar earlier on PATH does not.
 const tarExe=()=>{const own=path.join(process.env.SystemRoot||'C:\\Windows','System32','tar.exe');return fs.existsSync(own)?own:'tar.exe'}
-async function install(m,signal){
+// A new model comes with its vision file; one already installed gets it only when the person adds image reading.
+async function install(m,signal,withVision){
  if(!supported)throw Error('The bundled runtime needs Windows x64.')
  fs.mkdirSync(root,{recursive:true})
- const files=[engine,...modelFiles(m)]
+ const files=[engine,...m.files||[],...(withVision?visionDownload(m):[])]
  const remaining=files.reduce((s,f)=>s+(present(f)?0:f.size),0)
  if(fs.statfsSync(__dirname).bavail*fs.statfsSync(__dirname).bsize<remaining+250000000)throw Error('Free up disk space before installing.')
  if(m.path&&!hasFiles(m))throw Error('The model file was moved or deleted. Remove it and add it again.')
@@ -296,7 +317,7 @@ function releaseLater(){
 }
 function getModel(id){
  const model=models().find(m=>m.id===id)
- if(!model)throw Error('Add '+(typeof id==='string'?id:'this model')+' in Models → On device, or choose another model.')
+ if(!model)throw Error('Add '+(typeof id==='string'?id:'this model')+' in Models → Local models, or choose another model.')
  return model
 }
 function freePort(){
@@ -309,12 +330,12 @@ function freePort(){
    })
  })
 }
-const setupKey=(m,setup)=>JSON.stringify([m.id,modelPath(m),setup.device,setup.context,setup.layers,setup.parallel,setup.thinking===true])
+const setupKey=(m,setup)=>JSON.stringify([m.id,modelPath(m),visionPath(m),setup.device,setup.context,setup.layers,setup.parallel,setup.thinking===true])
 async function load(m,setup,signal){
  signal.throwIfAborted()
  const key=setupKey(m,setup)
  if(worker?.ready&&worker.key===key)return worker
- if(!supported||!hasFiles(m)||!fs.existsSync(binary))throw Error('Open Models → On device and '+(m.path?'check the model file':'download this model')+' first.')
+ if(!supported||!hasFiles(m)||!fs.existsSync(binary))throw Error('Open Models → Local models and '+(m.path?'check the model file':'download this model')+' first.')
  unload()
  const {device,note}=resolveDevice(setup.device,await devices(true))
  signal.throwIfAborted()
@@ -372,12 +393,12 @@ async function acquire(m,setup,signal){
    await new Promise(resolve=>{waiters.push(resolve);signal.addEventListener('abort',resolve,{once:true})})
  }
 }
-function prepare(id){
+function prepare(id,addVision){
  if(job||requests)throw Error('Please wait for the current local task to finish.')
  const model=getModel(id)
  const controller=job=new AbortController()
  const signal=controller.signal
- install(model,signal).then(async()=>{
+ install(model,signal,addVision||!hasFiles(model)).then(async()=>{
    state.phase='Loading model'
    await load(model,setupFor(model),signal)
    state={id,phase:'Ready'}
@@ -388,6 +409,12 @@ function prepare(id){
 async function generate(id,messages,signal,options={}){
  if(job)throw Error('Wait for the local model setup to finish.')
  const model=getModel(id),setup=setupFor(model)
+ // Images need the model's vision file; PDF files arrive here as text.
+ if(messages.some(m=>Array.isArray(m.content)&&m.content.some(p=>p.type==='image_url'))&&!visionPath(model)){
+   const name=model.id.split('/').pop()
+   throw Error(vision(model)==='missing'?name+' needs its image reader to see images. Open Models → Local models, choose '+name+' and select Add image reading.':
+     name+' can\'t see images. Choose a local model that can, such as Gemma 4 or Qwen3.5, or a Claude, Gemini or OpenAI model.')
+ }
  requests++
  let held=false
  try{
@@ -400,14 +427,20 @@ async function generate(id,messages,signal,options={}){
        // A JSON schema becomes a grammar, so even small models return the requested fields.
        ...(options.json?.schema?{response_format:{type:'json_schema',json_schema:{name:'output',schema:options.json.schema}}}:{}),
        // Autonomous agents use native tool calls; the reply is the whole message.
-       ...(options.tools?.length?{tools:options.tools,tool_choice:'auto',parallel_tool_calls:true}:{})})
+       ...(options.tools?.length?{tools:options.tools,tool_choice:'auto',parallel_tool_calls:true}:{}),
+       // With onTokens the reply streams, so the chat can show how much the model has written.
+       ...(options.onTokens?{stream:true,stream_options:{include_usage:true}}:{})})
    })
    if(!response.ok){
      // The engine's own reason, such as a tool call it could not parse, helps the agent loop and the person decide what to do.
      const reason=String((await response.json().catch(()=>null))?.error?.message||'').slice(0,300)
-     throw Object.assign(Error(response.status===400&&/context|too long|exceed/i.test(reason||'context')?'Shorten the input or notes to fit the local context, or choose a setup with a longer context in Models → On device.':'Local generation failed'+(reason?': '+reason:'. Try loading this model again.')),{status:response.status,reason})
+     throw Object.assign(Error(response.status===400&&/context|too long|exceed/i.test(reason||'context')?'Shorten the input or notes to fit the local context, or choose a setup with a longer context in Models → Local models.':'Local generation failed'+(reason?': '+reason:'. Try loading this model again.')),{status:response.status,reason})
    }
-   const data=await response.json()
+   let data
+   if(options.onTokens){
+     const s=await require('../web/runtime/remote').streamedReply(response,options.onTokens)
+     data={choices:[{message:s.message}],usage:s.usage}
+   }else data=await response.json()
    if(options.tools)return {message:data.choices?.[0]?.message,usage:data.usage,device:w.device}
    const answer=data.choices?.[0]?.message?.content
    if(typeof answer!=='string'||!answer.trim())throw Error('The local model returned no text.')
@@ -421,7 +454,7 @@ process.once('exit',unload)
 async function command(action,input={}){
  const id=input.model,busy=job||requests
  if(action==='status')return status()
- if(action==='prepare')prepare(id)
+ if(action==='prepare')prepare(id,input.vision===true)
  else if(action==='cancel')job?.abort()
  else if(action==='unload'&&!busy){unload();state={phase:'Idle'}}
  else if(action==='save-setup'){
@@ -451,4 +484,6 @@ async function command(action,input={}){
 }
 // The context window an on-device model runs with: its saved setup, or the default.
 const contextFor=id=>{const m=models().find(x=>x.id===id);return m?setupFor(m).context:4096}
-module.exports={command,generate,contextFor,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}
+// How many characters of PDF text fit beside a message: about half the context, at three characters a token.
+const attachmentRoom=id=>Math.max(4000,Math.floor(contextFor(id)*1.5))
+module.exports={command,generate,contextFor,attachmentRoom,visionPath,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}

@@ -195,6 +195,18 @@ test('a web research agent that names no tool, even after a reminder, searches t
  assert.match(out.answer,/Brief written/)
 })
 
+test('a web research agent that returns findings still searches the message when the model names no tool',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>Response.json({}))
+ const g={id:id(),name:'Research',nodes:[{id:'i',type:'input'},{id:'a',type:'agent',name:'Search',model:'gpt-4.1',instructions:'Research it.',toolMode:'Automatic',calls:'3',parallel:'6',afterTools:'Return findings'},{id:'w',type:'tool',name:'Web',value:'Web research'},{id:'o',type:'output'}],edges:[['i','a'],['w','a'],['a','o']]}
+ const asked=[],queries=[]
+ const out=await finish(createWorkflow(g).execute('Rust and Go origins',new Map(),{signal:signal(),
+   generate:async r=>r.tools?'{"calls":[]}':'unused',
+   lookup:async(tool,q)=>{queries.push(q);return {answer:'Found sources'}},
+   activity:(n,text)=>asked.push(text)}))
+ assert.deepEqual(asked.filter(a=>/first tool call|Searching/.test(a)),['Asking for a first tool call','Searching the message'])
+ assert.doesNotMatch(out.answer||'',/No web sources/)
+})
+
 test('a planner that first replies in prose is asked once more for JSON',async()=>{
  const g={id:id(),name:'Sum',nodes:[{id:'i',type:'input'},{id:'a',type:'agent',name:'Analyst',model:'gpt-4.1',instructions:'Answer.',toolMode:'Automatic',calls:'2'},{id:'c',type:'tool',name:'Calc',value:'Calculator'},{id:'d',type:'tool',name:'Dates',value:'Date and time'},{id:'o',type:'output'}],edges:[['i','a'],['c','a'],['d','a'],['a','o']]}
  const prompts=[]

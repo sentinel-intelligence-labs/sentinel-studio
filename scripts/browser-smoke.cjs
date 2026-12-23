@@ -14,14 +14,14 @@ async function checkStudio(){
  const f=async(selector,text)=>{await toLibrary(selector);return p.fill(selector,text)}
  const txt=selector=>p.innerText(selector)
  const errors=[]
- p.on('pageerror',e=>errors.push(e.message))
+ p.on('pageerror',e=>errors.push(e.message+' @ '+String(e.stack||'').split('\n').slice(1,3).join(' ').trim()))
  await p.goto('http://127.0.0.1:'+(process.env.PORT||4180))
  const modal=async(id)=>{await c(id);await p.waitForSelector('#modal[open]');await c('#modal .close')}
 const menu=async(name,item)=>{await c('#menus button:has-text("'+name+'")');await c('#popup button:has-text("'+item+'")')}
 if(await p.isVisible('[data-setup="API"]')){
  await c('[data-setup="API"]')
  assert.ok(await p.isVisible('#apiProvider'))
- assert.ok(await p.getByLabel('Claude API key').isVisible())
+ assert.ok(await p.getByLabel('API key',{exact:true}).isVisible())
  await c('#modal .close')
 }
 await p.setViewportSize({width:940,height:500})
@@ -73,6 +73,11 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  assert.equal(await txt('#scale'),'100%')
  assert.equal(await p.inputValue('#settings [data-key=name]'),'Chat output')
  await c('#run');await f('#query','Full workflow draft')
+ // An image pasted into the message, as copied from the Snipping Tool, is attached; the text stays as it was.
+ await p.evaluate(()=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array([137,80,78,71])],'image.png',{type:'image/png'}));document.getElementById('query').dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))})
+ await p.waitForSelector('#dataFiles .dataChip:has-text("Pasted image")')
+ assert.equal(await p.inputValue('#query'),'Full workflow draft')
+ await c('#dataFiles [data-drop]');assert.equal(await p.locator('#dataFiles .dataChip').count(),0)
  // Settings stay open on the left while the run panel opens on the right.
  assert.equal(await p.inputValue('#settings [data-key=name]'),'Chat output')
  const original=await width('#panel')
@@ -224,13 +229,16 @@ console.log('starter templates OK',count)
 await menu('Tabs','New blank tab');await c('#startAgent')
 await c('#run');await c('#back')
 await f('#detailRole','Customer success');await c('#setModel');await c('[data-mode="API"]')
-assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','This computer','API'])
-assert.deepEqual(await p.locator('#apiProvider option').evaluateAll(options=>options.map(o=>o.value)),['Anthropic','Gemini','OpenAI','DeepSeek','Hugging Face'])
+assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','Local models','API'])
+assert.deepEqual(await p.locator('#apiProvider option').evaluateAll(options=>options.map(o=>o.value)),['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter'])
 await p.selectOption('#apiProvider','Gemini')
-assert.ok(await p.getByLabel('Gemini API key').isVisible())
+assert.ok(await p.getByLabel('API key',{exact:true}).isVisible())
 await p.selectOption('#apiProvider','OpenAI')
-assert.equal(await p.inputValue('#modelName'),'gpt-4.1-mini')
-await f('#modelName','gpt-4.1-mini');await c('#confirm')
+// A provider the agent was not on starts from its newest listed model (the live list, or the preset offline).
+await p.waitForFunction(()=>!/Loading/.test(document.querySelector('#availability')?.textContent||''),null,{timeout:30000})
+const newest=await p.locator('#modelPick option').first().getAttribute('value')
+assert.ok(newest);assert.equal(await p.inputValue('#modelName'),newest)
+assert.equal(await p.inputValue('#modelPick'),newest);await c('#confirm')
 await c('#setModel')
 assert.equal(await p.inputValue('#apiProvider'),'OpenAI')
 await c('[data-mode="Local"]')
@@ -274,6 +282,35 @@ await c('#confirm');assert.match(await txt('#releaseCheck'),/1 passed/)
 await c('#existing');await f('#deployUrl','http://invalid.example');await c('#deployAction');assert.match(await txt('#deployStatus'),/HTTPS/)
 await c('#fresh')
 const packageEvent=p.waitForEvent('download');await c('#deployAction');assert.match((await packageEvent).suggestedFilename(),/-server.zip$/)
+// Publishing on this computer finishes cleanly: the link shows, the checklist goes and no error is left behind.
+await c('#thisComputer');await p.waitForSelector('#releaseTarget');await c('#deployAction')
+await p.waitForSelector('#destination h3:has-text("is live")');assert.equal((await txt('#deployStatus')).trim(),'');assert.equal(await p.locator('#panel .readiness').count(),0)
+// The published agent's chat page answers, with the run's steps folded above the answer.
+{
+ const chat=await browser.newPage();chat.on('pageerror',e=>errors.push('chat page: '+e.message))
+ await chat.goto(new URL(await p.locator('#panel a[href*="/apps/"]').first().getAttribute('href'),p.url()).href)
+ await chat.waitForFunction(()=>document.querySelector('#version:not([hidden])'))
+ await chat.fill('#entry','Refunds');await chat.keyboard.press('Enter')
+ await chat.waitForSelector('.turn.bot .md',{timeout:30000})
+ assert.match(await chat.innerText('.turn.bot .md'),/30 days/)
+ // One agent that only answered shows just the answer; the step list is for runs that did something along the way.
+ assert.equal(await chat.locator('.acts').count(),0)
+ assert.equal(await chat.isVisible('#decline'),false)
+ // The chat is kept in this browser: after a reload it is listed in the sidebar and opens again.
+ await chat.reload();await chat.click('#recents .open:has-text("Refunds")')
+ await chat.waitForSelector('.turn.bot .md');assert.match(await chat.innerText('.turn.user'),/Refunds/)
+ await chat.close()
+}
+// Local deployments: the published agent's details, with sharing turned on and off again.
+// They open as the Deployments tab of Test & deploy, where a live agent can also be deleted in one step.
+await c('#manageReleases');await p.waitForSelector('#panel .dmDetail')
+assert.equal(await p.getAttribute('#panel .panelTabs button:has-text("Deployments")','aria-pressed'),'true')
+assert.match(await txt('#panel .dmHead'),/Live/)
+assert.ok(await p.isVisible('#panel [data-op="delete"]'))
+await c('#panel [data-op="share"]');await c('#panel [data-op="share"]');await p.waitForSelector('#panel [data-op="unshare"]')
+assert.equal(await p.locator('#panel .dmFeature.on').count(),1)
+await c('#panel [data-op="unshare"]');await c('#panel [data-op="unshare"]');await p.waitForSelector('#panel [data-op="share"]')
+assert.ok(await p.locator('#panel .scroll').evaluate(m=>m.scrollWidth<=m.clientWidth))
 await c('#panel .close')
 await c('main .brand:visible')
 const backup=p.waitForEvent('download');await c('#exportAll');assert.equal((await backup).suggestedFilename(),'Studio-backup.zip')
@@ -330,6 +367,8 @@ assert.match(await txt('#apiPreview'),/products\/\{\{code\}\}/)
 await p.uncheck('#placeApi');await c('#confirm')
 await c('#templates');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
 await c('#extensions summary')
+// Running commands on the computer is a setting of its own, off until chosen.
+assert.equal(await p.isChecked('#useShell'),false)
 await p.selectOption('#wheelMode','list')
 await f('#allowedWheels','humanize==4.12.3')
 await f('#skillUrls','Guide | https://example.org/SKILL.md')
@@ -372,8 +411,10 @@ const before=await p.evaluate(()=>view.z);await p.mouse.move(700,400);await p.mo
 assert.ok(await p.evaluate(z=>view.z>z,before),'zooming works during a run')
 await p.waitForSelector('#chat a.download')
 // The code it ran appears on the canvas, outside the saved workflow.
-assert.match(await txt('#activityNodes .liveNode'),/Python code.*1 run/s)
-await p.evaluate(()=>fit());await c('#activityNodes .liveNode');assert.match(await txt('#activityDetail'),/Done.*import csv/s)
+assert.match(await txt('#activityNodes .liveNode:has-text("Python code")'),/Python code.*1 run/s)
+// What it may use but did not use this run stays on the canvas, faded.
+assert.match(await txt('#activityNodes .liveNode.idle'),/Web search.*not used yet/s)
+await p.evaluate(()=>fit());await c('#activityNodes .liveNode:has-text("Python code")');assert.match(await txt('#activityDetail'),/Done.*import csv/s)
 await c('#activityDetail .close')
 // A Studio tool the assistant used can be kept as a connected block.
 await c('#activityNodes .liveNode:has-text("Calculator")');await c('#keepTool')
@@ -435,6 +476,7 @@ await p.evaluate(()=>show(graph.nodes.find(n=>n.behavior==='Supervisor').id))
 await c('#rememberTeam')
 assert.equal(await p.evaluate(()=>localStorage.getItem(teamKey(graph,graph.nodes.find(n=>n.behavior==='Supervisor')))),null)
 console.log('Team history saved, restored and forgotten')
+if(errors.length)console.log("PAGE ERRORS",JSON.stringify(errors))
 assert.deepEqual(errors,[])
  console.log('All Studio browser checks passed.')
  }finally{await browser.close()}

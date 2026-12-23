@@ -143,6 +143,8 @@ async function adviseDevice(){
    const r=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'})})
    const data=r.ok?await r.json():null
    if(data?.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended}
+   // The home page asked to connect a model before it knew one is installed here.
+   if(deviceAdvice?.installed)$('setupCard')?.remove()
  }catch{}
 }
 addEventListener('load',()=>adviseDevice())
@@ -250,7 +252,7 @@ function templates(){
  ['Workflow','Museum team','Two agents search in parallel. A third combines their answers.'],
  ['Zap','Text tools','Count words or choose another text tool.'],
  
- ['Cpu','On-device assistant','Generate text with your selected on-device model. Set up the model in Models → On device.']]
+ ['Cpu','On-device assistant','Generate text with your selected on-device model. Set up the model in Models → Local models.']]
  if(teamSession)data.pop()
  data.push(['ListFilter','Smart museum','Route questions by topic, then review the answer.'],['Wrench','City weather','Get current weather from Open-Meteo using a city name.'])
  data.push(['ListFilter','CSV quality check','Profile missing values, duplicates and numeric ranges locally.'])
@@ -306,7 +308,7 @@ function guide(){
  dialog('Your first agent',`<button class="choice" id="describeTask">${icon('Sparkles',20)}<span>Describe a task<small>Preview a flow, choose steps and try a message.</small></span></button>
  <button class="choice" id="demo">${badge('agent')}<span>1. Try a question<small>Open a research assistant and press Send to search its sample notes.</small></span></button>
  <button class="choice" id="learn">${badge('knowledge')}<span>2. Teach it something<small>Click Knowledge base to replace notes or import a text file. Separate topics with a blank line.</small></span></button>
- <button class="choice" id="learnModel">${badge('model')}<span>3. Add an AI model<small>Choose On device, Claude, Gemini, OpenAI, DeepSeek or Hugging Face for written answers. Local search works without a key.</small></span></button>
+ <button class="choice" id="learnModel">${badge('model')}<span>3. Add an AI model<small>Choose On device, Claude, Gemini, OpenAI, DeepSeek or OpenRouter for written answers. Local search works without a key.</small></span></button>
  <button class="choice" id="demoTeam">${badge('role')}<span>4. Try a team<small>Watch two agents share their results. Open Flow trace to inspect each handoff.</small></span></button>`)
  for(const [id,fn] of Object.entries({
    describeTask:()=>describeBuild(),demo:()=>{newProject(starter());run();$('query').value=sample()},
@@ -345,15 +347,17 @@ const savedKeys=new Set(diskSession?.keys||[])
 // Names of providers whose key is set in the Studio server's environment. Never values.
 const envKeys=new Set(diskSession?.envKeys||[])
 const hasKey=p=>keys.has(p)||savedKeys.has(p)||envKeys.has(p)
+// The API providers: the company, then the models it is known for. Model lists load live from each provider, so
+// they stay current; the preset is only the starting choice before a key is added.
 const providerInfo={
- OpenAI:{label:'OpenAI API key',env:'OPENAI_API_KEY',link:'https://platform.openai.com/api-keys',get:'Get a key',preset:'gpt-4.1-mini'},
- 'Hugging Face':{label:'Hugging Face token',env:'HF_TOKEN',link:'https://huggingface.co/settings/tokens',get:'Get a token with Inference Providers access',preset:'Qwen/Qwen3.5-9B'},
- Anthropic:{label:'Claude API key',env:'ANTHROPIC_API_KEY',link:'https://console.anthropic.com/settings/keys',get:'Get a key in the Claude Console',preset:'claude-opus-5-5',list:['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5'],
-   picks:{'claude-opus-5-5':'Opus 5.5 · best for research and multi-step agents','claude-sonnet-5-5':'Sonnet 5.5 · everyday assistants at half the price','claude-haiku-5-5':'Haiku 5.5 · simple, high-volume replies'}},
- Gemini:{label:'Gemini API key',env:'GEMINI_API_KEY',link:'https://aistudio.google.com/apikey',get:'Get a key in Google AI Studio',preset:'',list:[],
-   advice:'After you paste the key, Studio loads the Gemini models your key can use.'},
- DeepSeek:{label:'DeepSeek API key',env:'DEEPSEEK_API_KEY',link:'https://platform.deepseek.com/api_keys',get:'Get a key on the DeepSeek platform',preset:'deepseek-v4-pro',list:['deepseek-v4-pro','deepseek-flash'],
-   picks:{'deepseek-v4-pro':'V4 Pro · research and multi-step agents','deepseek-flash':'V4 Flash · fast, low-cost replies'}}
+ Anthropic:{title:'Anthropic (Claude)',env:'ANTHROPIC_API_KEY',link:'https://console.anthropic.com/settings/keys',preset:'claude-opus-5-5'},
+ Gemini:{title:'Google (Gemini)',env:'GEMINI_API_KEY',link:'https://aistudio.google.com/apikey',preset:''},
+ OpenAI:{title:'OpenAI (GPT)',env:'OPENAI_API_KEY',link:'https://platform.openai.com/api-keys',preset:'gpt-4.1-mini'},
+ DeepSeek:{title:'DeepSeek (DeepSeek V4)',env:'DEEPSEEK_API_KEY',link:'https://platform.deepseek.com/api_keys',preset:'deepseek-v4-pro'},
+ // One key for models from many companies. Its model list and prices are public, so they load without a key.
+ OpenRouter:{title:'OpenRouter (models from every major lab)',env:'OPENROUTER_API_KEY',link:'https://openrouter.ai/settings/keys',preset:''},
+ // Hugging Face serves thousands of models, so it takes a model ID instead of a list.
+ 'Hugging Face':{title:'Hugging Face (open models such as Qwen)',env:'HF_TOKEN',link:'https://huggingface.co/settings/tokens',preset:'Qwen/Qwen3.5-9B',typed:true}
 }
 // Services that work without a key at a lower limit. Studio asks for a key the first time a workflow needs one;
 // choosing to go without is remembered per workspace. Keys & connections changes either later.
@@ -445,68 +449,46 @@ async function changeSavedKey(action,name,key){
    toast(action==='save'?name+' key saved on this computer':name+' key removed from this computer')
  }catch(e){toast(e.message||'Could not change the saved key.')}
 }
-async function loadProviderModels(name){
- const status=$('availability'),list=$('suggestions')
- status.textContent='Checking models available to your key…'
- try{
-   const response=await fetch('/provider-models',{method:'POST',headers:studioHeaders(),body:JSON.stringify({provider:name,key:$('key').value.trim()||keys.get(name)})})
-   const data=await response.json()
-   if(!response.ok)throw Error(data.error)
-   if(!list.isConnected||!$('modal').open)return
-   list.innerHTML=data.models.map(m=>'<option value="'+esc(m)+'">').join('')
-   // Gemini lists models in no useful order: start from the newest stable Flash model.
-   const stable=data.models.filter(m=>!/preview|exp|lite|thinking|latest/.test(m))
-   const version=m=>Number(m.match(/(\d+(?:\.\d+)?)/)?.[1]||0)
-   const best=stable.filter(m=>/flash/.test(m)).sort((a,b)=>version(b)-version(a))[0]||stable[0]||data.models[0]
-   if(!$('modelName').value.trim()&&best){$('modelName').value=best;$('modelName').dispatchEvent(new Event('input'))}
-   status.textContent=data.models.length+' models available to your key. Type to filter.'
- }catch(e){if($('availability'))status.textContent=e.message||'Could not load models.'}
+// Each provider's models, newest first, loaded once per page: what the key can use, or before a key is added the
+// latest from the public catalog.
+const liveModels=new Map()
+async function fetchModels(name){
+ if(liveModels.has(name))return liveModels.get(name)
+ const response=await fetch('/provider-models',{method:'POST',headers:studioHeaders(),body:JSON.stringify({provider:name,key:$('key')?.value.trim()||keys.get(name)})})
+ const data=await response.json().catch(()=>({}))
+ if(!response.ok)throw Error(data.error||'Could not load the '+name+' model list.')
+ const result={models:data.models,names:data.names||{}}
+ // Prices the provider publishes (OpenRouter) count as list prices for costs in runs and deployments.
+ for(const [id,price] of Object.entries(data.prices||{}))listPrices[name+'/'+id]??=price
+ liveModels.set(name,result)
+ return result
+}
+// The latest models: dated snapshots, previews and aliases are left out of the short list (Other model ID has them all).
+const latestModels=ids=>{
+ const current=ids.filter(id=>!/preview|exp|latest|thinking|-\d{4}-\d{2}-\d{2}$|-\d{8}$|-\d{4}$/i.test(id))
+ return (current.length?current:ids).slice(0,8)
+}
+// A readable name from a model ID: claude-opus-5-5 → Claude Opus 5.5, gpt-4.1-mini → GPT-4.1 Mini.
+function modelTitle(id,names={}){
+ if(names[id])return names[id]
+ const words=id.split('/').pop().split('-'),out=[]
+ for(const w of words){
+   if(/^\d+$/.test(w)&&/^\d+(\.\d+)*$/.test(out.at(-1)||''))out[out.length-1]+='.'+w
+   else out.push(/^gpt$/i.test(w)?'GPT':w==='deepseek'?'DeepSeek':/^v\d/i.test(w)?w.toUpperCase():/^[a-z]/.test(w)&&!/^o\d/.test(w)?w[0].toUpperCase()+w.slice(1):w)
+ }
+ return out.join(' ').replace(/^GPT (?=\d)/,'GPT-')
 }
 function provider(v){
- return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':'OpenAI'
+ return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':v.startsWith('openrouter:')?'OpenRouter':'OpenAI'
 }
 const providerName=p=>p==='Anthropic'?'Claude':p
-const cloudModel=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek'].includes(provider(v))
-const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek):/,'')
-const modelLabel=v=>provider(v)==='On device'?'Local · '+modelId(v).split('/').pop():provider(v)==='Hugging Face'?'HF · '+modelId(v):['Anthropic','Gemini','DeepSeek'].includes(provider(v))?modelId(v):v
+const cloudModel=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter'].includes(provider(v))
+const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek|openrouter):/,'')
+const modelLabel=v=>provider(v)==='On device'?'Local · '+modelId(v).split('/').pop():provider(v)==='Hugging Face'?'HF · '+modelId(v):['Anthropic','Gemini','DeepSeek','OpenRouter'].includes(provider(v))?modelId(v):v
 const modelFor=n=>n?.model||models[0]
 function modelControl(n){
  const v=n||models[0]
  return `<button id="setModel" class="choice">${badge('model')}<span>${esc(v==='Local search'?'Search and tools only':modelLabel(v))}<small>${v===models[0]?'Local mode · Change model':provider(v)==='On device'?'On this computer · Manage model':provider(v)+' · Change model or key'}</small></span>${icon('ChevronRight',14)}</button>`
-}
-async function loadHuggingFaceModels(){
- const input=$('modelName'),status=$('availability'),picker=$('livePicker')
- if(location.protocol==='file:'){
-   status.textContent='Start the Studio server to check model availability.'
-   return
- }
- try{
-   const response=await fetch('/hf-models')
-   if(!response.ok)throw Error()
-   const {models}=await response.json()
-   if(!input.isConnected||!$('modal').open)return
-   const preferred=['Qwen/Qwen3.5-9B','Qwen/Qwen3-14B','Qwen/Qwen3-32B'].filter(id=>models.includes(id))
-   const ordered=[...new Set([...preferred,...models])]
-   picker.add(new Option('Choose from '+ordered.length+' live models…',''))
-   for(const id of ordered)picker.add(new Option(id,id))
-   picker.hidden=false
-   function update(){
-     const id=input.value.trim().split(':')[0]
-     const available=models.includes(id)
-     picker.value=available?id:''
-     status.classList.toggle('danger',!available)
-     status.textContent=available?'Listed by Hugging Face. Account access and pricing may vary.':
-       'No live provider listed for this ID. Choose a model above before running.'
-     $('suggestModel').hidden=available||!preferred.length
-     $('suggestModel').textContent='Use '+preferred[0]
-   }
-   picker.onchange=()=>{if(picker.value)input.value=picker.value;update()}
-   $('suggestModel').onclick=()=>{input.value=preferred[0];update()}
-   input.oninput=update
-   update()
- }catch{
-   status.textContent='Could not check availability. You can still enter a chat model ID manually.'
- }
 }
 const sizeLabel=bytes=>bytes>=1e9?(bytes/1e9).toFixed(bytes>=1e11?0:bytes>=1e10?1:2)+' GB':Math.ceil(bytes/1e6)+' MB'
 const contextChoices=[4096,8192,16384,32768,65536,131072,262144]
@@ -529,7 +511,7 @@ async function deviceSetup(initial){
  const info=$('deviceInfo')
  const visible=()=>info.isConnected&&$('modal').open
  $('confirm').disabled=true
- let selectedId=provider(initial)==='On device'?modelId(initial):'',draft=null,notice='',data,adding=false,sourceText='',reveal=true
+ let selectedId=provider(initial)==='On device'?modelId(initial):'',draft=null,notice='',data,adding=false,sourceText='',reveal=true,deleting=''
  async function call(action,extra={}){
    const response=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,model:selectedId,...extra})})
    const result=await response.json()
@@ -544,6 +526,7 @@ async function deviceSetup(initial){
      if(!visible())return
      notice=''
      if(data.added){selectedId=data.added;draft=null;adding=false;sourceText='';reveal=true}
+     if(action==='remove-model')deleting=''
      render()
      if(data.job&&action!=='cancel')setTimeout(()=>update(),750)
    }catch(error){
@@ -575,14 +558,27 @@ async function deviceSetup(initial){
          `Needs about ${sizeLabel(need.gpu)} of graphics memory${need.known?'':' (more for long contexts)'}${target?' · '+sizeLabel(target.free)+' free on '+esc(target.name):''}.`}
          ${tight?(setup.layers==='auto'?' Automatic offload will keep some layers on the processor, which is slower.':' Lower the context or GPU layers, or choose Automatic.'):''}</p>`
    const scroll=info.querySelector('.deviceModels')?.scrollTop
+   // Only installed models are listed, plus the one being set up and the one chosen: the model an agent or template
+   // names, or with nothing installed the best fit for this computer, so it can be downloaded in one click.
+   // Other models come in through Add your own model.
+   const shown=data.models.filter(m=>m.installed||loading&&m.id===data.id||m===chosen)
+   const name=m=>m.custom?m.id:m.id.split('/')[1]
+   // Deleting a built-in model frees its download. Your own model leaves the list, and its download too unless it is a
+   // file you pointed to.
+   const removable=m=>m.installed||m.custom
+   const option=m=>deleting===m.id?`<div class="deviceRow confirmDelete"><span>${m.custom&&m.source==='file'?'Remove '+esc(name(m))+' from the list? The file stays on this computer.':'Delete '+esc(name(m))+'? This frees '+sizeLabel(m.bytes)+'.'}</span>
+       <button class="danger" data-delete="${esc(m.id)}">${m.custom&&m.source==='file'?'Remove':'Delete'}</button><button class="ghost" data-keep>Cancel</button></div>`:
+     `<div class="deviceRow"><button class="deviceOption ${m===chosen?'picked':''}" data-model="${esc(m.id)}" ${loading?'disabled':''}>
+       ${icon(m===chosen?'CircleCheck':'CircleDot',18)}
+       <span>${esc(name(m))}</span>
+       <small>${m.installed?'Installed':m.source==='file'?'On this computer':'Download'}</small></button>
+       ${removable(m)?`<button class="ghost iconOnly" data-ask-delete="${esc(m.id)}" title="${m.custom&&m.source==='file'?'Remove from the list':'Delete'} ${esc(name(m))}" aria-label="${m.custom&&m.source==='file'?'Remove from the list':'Delete'} ${esc(name(m))}" ${loading?'disabled':''}>${icon('Trash2',15)}</button>`:''}</div>`
+
    $('confirm').disabled=loading||!chosen.installed||failed
    info.innerHTML=`
      <p class="hardware">${icon('Cpu',17)} ${esc(best?best.name+' · '+sizeLabel(best.free)+' free'+(gpus.length>1?' (+'+(gpus.length-1)+' more)':''):data.gpu||'Automatic device selection')} · ${sizeLabel(data.free)} free on disk</p>
-     <p>Run an open model on this computer. No API key needed. Local prompts stay on this device.</p>
-     <div class="deviceModels">${data.models.map(m=>`<button class="deviceOption ${m===chosen?'picked':''}" data-model="${esc(m.id)}" ${loading?'disabled':''}>
-       ${icon(m===chosen?'CircleCheck':'CircleDot',18)}
-       <span>${esc(m.custom?m.id:m.id.split('/')[1])}<small>${m.id===data.recommended?'Best fit for this computer · ':''}${esc(m.label||'Your model')} · ${sizeLabel(m.bytes)}</small></span>
-       <small>${m.installed?'Installed':m.source==='file'?'On this computer':'Download'}</small></button>`).join('')}</div>
+     <p>Run an open model on this computer.</p>
+     <div class="deviceModels">${shown.map(option).join('')}</div>
      <details class="addModel" ${adding?'open':''}><summary>${icon('Plus',15)} Add your own model</summary>
        <p>Paste a Hugging Face link to a .gguf file, or the full path of a .gguf file on this computer.</p>
        <div class="row"><input id="modelSource" placeholder="https://huggingface.co/…/model-Q4_K_M.gguf or D:\\Models\\model.gguf" value="${esc(sourceText)}">
@@ -615,15 +611,16 @@ async function deviceSetup(initial){
            ${draft.id?`<button id="deleteSetup" class="ghost danger">${icon('Trash2',15)}Delete</button>`:''}</div>
        </div>`:current?`<p class="setupLine">${esc(setupSummary(setup,data))}</p>`:''}
        ${draft?'':memory}
-       <p class="hint">Saved setups apply on this computer to every agent that uses this model. Projects only store the model name.</p>
+       ${chosen.installed?`<p class="visionLine">${icon(chosen.vision==='ready'?'Image':'FileText',15)}<span>${chosen.vision==='ready'?'Sees images and reads the text of PDF files.':
+         chosen.vision==='missing'?'Reads the text of PDF files. To see images it needs its image reader ('+sizeLabel(chosen.visionBytes)+').':'Reads the text of PDF files. This model can\'t see images.'}</span>
+         ${chosen.vision==='missing'?`<button id="addVision" class="ghost" ${loading?'disabled':''}>Add image reading</button>`:''}</p>`:''}
      </section>
      ${notice?`<p class="danger" role="alert">${esc(notice)}</p>`:''}
      ${loading?`<p aria-live="polite">${esc(data.phase)} · ${Math.floor(100*data.done/data.total)}%</p>
        <progress value="${data.done}" max="${data.total}"></progress><button id="cancelDevice" class="outline">Cancel setup</button>`:
-       `<p class="${failed||!enough?'danger':''}">${failed?esc(data.error):active?'Ready · '+esc(data.device)+(data.layers&&data.device!=='CPU'?' · '+esc(data.layers):''):chosen.installed?'Installed. Apply to load automatically on the first message.':!enough?'Free up disk space to continue.':chosen.source==='file'?'Studio needs its runtime ('+sizeLabel(chosen.remaining)+' from GitHub) before it can load this file.':'Downloads '+sizeLabel(chosen.remaining)+' from Hugging Face and any required runtime from GitHub.'}</p>
+       `<p class="${failed||!enough?'danger':''}">${failed?esc(data.error):active?'Ready · '+esc(data.device)+(data.layers&&data.device!=='CPU'?' · '+esc(data.layers):''):chosen.installed?'':!enough?'Free up disk space to continue.':chosen.source==='file'?'Studio needs its runtime ('+sizeLabel(chosen.remaining)+' from GitHub) before it can load this file.':'Downloads '+sizeLabel(chosen.remaining)+' from Hugging Face and any required runtime from GitHub.'}</p>
        ${!active?`<button id="prepareDevice" class="outline full" ${(!enough&&!chosen.installed)||draft?'disabled':''}>${icon(chosen.installed?'Play':'Download',16)}${chosen.installed?'Load and check device':'Download and set up'}</button>`:'<button id="releaseDevice" class="outline">Unload from memory</button>'}`}
-     <details><summary>Storage and runtime</summary><p>llama.cpp with Vulkan. The model unloads after 10 idle minutes.${chosen.path?' Model file: '+esc(chosen.path)+'.':''} Files stay in <br>${esc(data.folder)}</p>
-       ${chosen.custom&&!loading?`<button id="removeModel" class="ghost danger">${icon('Trash2',15)}Remove ${esc(chosen.id)}${chosen.source==='file'?' from the list':' and its download'}</button>`:''}</details>
+     <details><summary>Storage and runtime</summary><p>llama.cpp with Vulkan. The model unloads after 10 idle minutes.${chosen.path?' Model file: '+esc(chosen.path)+'.':''} Files stay in <br>${esc(data.folder)}</p></details>
      <input type="hidden" id="modelName" value="${esc(chosen.id)}">`
    const list=info.querySelector('.deviceModels')
    if(scroll!==undefined)list.scrollTop=scroll
@@ -662,10 +659,18 @@ async function deviceSetup(initial){
      $('addModel').disabled=true;$('addModel').textContent='Checking…'
      update('add-model',{source})
    }
-   if($('removeModel'))$('removeModel').onclick=()=>update('remove-model')
-   for(const [id,op] of Object.entries({prepareDevice:'prepare',cancelDevice:'cancel',releaseDevice:'unload'})){
+   info.querySelectorAll('[data-ask-delete]').forEach(b=>b.onclick=()=>{deleting=b.dataset.askDelete;render()})
+   info.querySelectorAll('[data-keep]').forEach(b=>b.onclick=()=>{deleting='';render()})
+   info.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
+     b.disabled=true
+     // The command names the model it acts on through selectedId.
+     const keep=selectedId;selectedId=b.dataset.delete
+     update('remove-model').then(()=>{if(data.models.some(m=>m.id===keep))selectedId=keep;render()})
+   })
+   // Add image reading downloads the model's vision file, then loads the model again with it.
+   for(const [id,op] of Object.entries({prepareDevice:'prepare',addVision:'prepare',cancelDevice:'cancel',releaseDevice:'unload'})){
      const button=$(id)
-     if(button)button.onclick=()=>{button.disabled=true;$('confirm').disabled=true;update(op)}
+     if(button)button.onclick=()=>{button.disabled=true;$('confirm').disabled=true;update(op,id==='addVision'?{vision:true}:undefined)}
    }
  }
  await update()
@@ -675,14 +680,16 @@ function setupModel(target=node(selected)){
  const agents=graph.nodes.filter(n=>['agent','decision'].includes(n.type))
  const agent=target===null?null:agents.includes(target)?target:agents[0]
  const choices=teamSession?['Local','API']:['Local','On device','API']
- const providers=['Anthropic','Gemini','OpenAI','DeepSeek','Hugging Face']
- const current=()=>$('applyTo')?.value===''?(workspace.defaultModel||models[0]):modelFor(node($('applyTo')?.value||agent?.id))
+ // Hugging Face is no longer offered for new choices. An agent that already uses it keeps it in the list, and its
+ // projects and deployments still run.
+ const providers=Object.keys(providerInfo).filter(c=>c!=='Hugging Face'||agents.some(n=>provider(modelFor(n))==='Hugging Face')||provider(workspace.defaultModel||models[0])==='Hugging Face')
+ // Apply to: one agent, every agent in the project and new ones (*), or new agents only ('').
+ const current=()=>$('applyTo')?.value===''?(workspace.defaultModel||models[0]):$('applyTo')?.value==='*'?modelFor(agents[0]):modelFor(node($('applyTo')?.value||agent?.id))
  dialog(agents.length?'Choose a model':'Connect a model',`
- <label class="field" ${agents.length?'':'hidden'}>Apply to<select id="applyTo">${agents.map(m=>`<option value="${m.id}" ${agent===m?'selected':''}>${esc(m.name)}</option>`).join('')}<option value="" ${agent?"":"selected"}>New agents only</option></select></label>
- <div class="segments" role="group" aria-label="Model source">${choices.map(c=>'<button data-mode="'+c+'">'+(c==='Local'?'No AI':c==='On device'?'This computer':c)+'</button>').join('')}</div>
- <label class="field" id="providerChoice" hidden>API provider<select id="apiProvider">${providers.map(c=>'<option value="'+c+'">'+(c==='Anthropic'?'Anthropic (Claude)':c==='Gemini'?'Google (Gemini)':c)+'</option>').join('')}</select></label>
+ <label class="field" ${agents.length?'':'hidden'}>Apply to<select id="applyTo">${agents.map(m=>`<option value="${m.id}" ${agent===m?'selected':''}>${esc(m.name)}</option>`).join('')}${agents.length>1?'<option value="*">All agents</option>':''}<option value="" ${agent?"":"selected"}>New agents only</option></select></label>
+ <div class="segments" role="group" aria-label="Model source">${choices.map(c=>'<button data-mode="'+c+'">'+(c==='Local'?'No AI':c==='On device'?'Local models':c)+'</button>').join('')}</div>
+ <label class="field" id="providerChoice" hidden>API provider<select id="apiProvider">${providers.map(c=>'<option value="'+c+'">'+esc(providerInfo[c].title)+'</option>').join('')}</select></label>
  <div id="providerFields"></div>
- <label class="check"><input id="asDefault" type="checkbox"> Use for new agents</label>
  <div class="danger" id="problem" role="alert"></div>`,agents.length?'Use this model':'Save',()=>{
    const name=$('modelName')?.value.trim(),key=$('key')?.value.trim()
    if(active!=='Local'&&(!/^[\w./:-]{1,150}$/.test(name)||/^(device|hf):/.test(name)||/^(hf_|sk-)/.test(name))){
@@ -698,19 +705,22 @@ function setupModel(target=node(selected)){
    const remember=$('rememberKey')
    if(remember?.checked&&key)changeSavedKey('save',active,key)
    else if(remember&&!remember.checked&&savedKeys.has(active))changeSavedKey('forget',active)
-   const value=active==='Local'?models[0]:({'On device':'device:',OpenAI:'','Hugging Face':'hf:',Anthropic:'claude:',Gemini:'gemini:',DeepSeek:'deepseek:'})[active]+name
-   const a=node($('applyTo')?.value)
+   const value=active==='Local'?models[0]:({'On device':'device:',OpenAI:'','Hugging Face':'hf:',Anthropic:'claude:',Gemini:'gemini:',DeepSeek:'deepseek:',OpenRouter:'openrouter:'})[active]+name
+   const all=$('applyTo')?.value==='*',a=all?null:node($('applyTo')?.value),targets=all?agents:a?[a]:[]
    let chooses=false
-   if($('asDefault').checked||!a){workspace.defaultModel=value;delete workspace.defaultOptions}
-   if(a){
+   if(!a){workspace.defaultModel=value;delete workspace.defaultOptions}
+   if(targets.length){
      checkpoint()
-     if(a.model!==value){delete a.limit;delete a.temperature}
-     a.model=value
-     chooses=preferAutomatic(a)
+     for(const t of targets){
+       if(t.model!==value){delete t.limit;delete t.temperature}
+       t.model=value
+       chooses=preferAutomatic(t)||chooses
+     }
      if($('panel').classList.contains('researchDesk')){const q=$('query')?.value;save();run();if($('query'))$('query').value=q||''}
-     else show(a.id)
+     else if(a)show(a.id)
+     else{save();draw()}
    }else save()
-   toast('Model settings updated'+(chooses?'. With several tools, the model now chooses which to use.':''))
+   toast((all?'All '+agents.length+' agents and new agents now use '+modelLabel(value):'Model settings updated')+(chooses?'. With several tools, the model now chooses which to use.':''))
  })
  let active
  function select(c){
@@ -721,57 +731,70 @@ function setupModel(target=node(selected)){
    else c=mode
    $('providerChoice').hidden=!api
    active=c;$('problem').textContent=''
-   $('asDefault').closest('label').hidden=!$('applyTo').value
-   if(!$('applyTo').value)$('asDefault').checked=false
    $('modal').querySelectorAll('.segments button').forEach(b=>{
      const selected=b.dataset.mode===mode
      b.classList.toggle('on',selected)
      b.setAttribute('aria-pressed',String(selected))
    })
-   const hf=c==='Hugging Face'
    const initial=$('applyTo')?.value===''?workspace.defaultModel||models[0]:current()
    $('confirm').disabled=false
    if(c==='On device'){deviceSetup(initial);return}
    if(c==='Local'){$('providerFields').innerHTML='<p>No AI model: the agent searches your notes or runs text tools in your browser and returns matching passages, without writing an answer. Choose a model to get written answers.</p>';return}
-   const p=providerInfo[c],remembered=savedKeys.has(c),fromEnv=envKeys.has(c)&&!remembered&&!keys.has(c),listed=!!p.list
-   const preset=provider(initial)===c?modelId(initial):p.preset
-   const picks=p.picks||{},picked=picks[preset]?preset:''
+   const p=providerInfo[c],remembered=savedKeys.has(c),fromEnv=envKeys.has(c)&&!remembered&&!keys.has(c)
+   // An agent already on this provider keeps its model; otherwise the newest model is chosen once the list loads.
+   const kept=provider(initial)===c,preset=kept?modelId(initial):p.preset
+   // One layout for every provider: the key with its link, a note on charges, the optional price, then the model.
    $('providerFields').innerHTML=`
-   <p><a href="${p.link}" target="_blank" rel="noopener noreferrer">${p.get}</a>, then paste it here.${p.advice?' '+p.advice:''}</p>
-   <label class="field">${p.label}<input id="key" type="password" autocomplete="off" placeholder="${remembered?'Saved on this computer · leave blank to keep':keys.has(c)?'Key set · leave blank to keep':fromEnv?'Using '+p.env+' from the Studio server':'Paste your key'}"></label>
+   <label class="field" for="key">API key · <a href="${p.link}" target="_blank" rel="noopener noreferrer">Get a key</a></label>
+   <div class="row keyRow"><input id="key" type="password" autocomplete="off" aria-label="API key" placeholder="${remembered?'Saved on this computer · leave blank to keep':keys.has(c)?'Key set · leave blank to keep':fromEnv?'Using '+p.env+' from the Studio server':'Paste your key'}">
+   <button id="setPrice" class="outline" title="Optional: your price per million tokens, for costs in runs and deployments">Set your price (optional)</button></div>
+   <p class="hint keyNote">Charges go to your ${providerName(c)} account. Keys never go into saved projects${teamSession?'; requests go through the Studio host':''}.</p>
+   <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label></div>
    ${diskSession?`<label class="check"><input id="rememberKey" type="checkbox" ${remembered||!keys.has(c)?'checked':''}> Remember on this computer (encrypted for your Windows account)</label>`:''}
    ${keys.has(c)?'<button id="forget" class="danger">Forget session key</button>':''}
-   ${Object.keys(picks).length?`<label class="field">Model<select id="modelPick">${Object.entries(picks).map(([id,label])=>'<option value="'+esc(id)+'" '+(id===picked?'selected':'')+'>'+esc(label)+'</option>').join('')}<option value="" ${picked?'':'selected'}>Other model ID…</option></select></label>`:''}
-   <label class="field" id="modelIdField">Model ID
-   ${hf?'<select id="livePicker" aria-label="Live Hugging Face models" hidden></select>':''}
-   <input type="text" id="modelName" list="suggestions" value="${esc(preset)}" placeholder="${listed?'Paste your key to load models, or type a model ID':''}" autocomplete="off"></label>
-   ${hf?'<p id="availability" aria-live="polite">Checking the public Hugging Face catalog…</p><button id="suggestModel" class="outline" hidden></button>':'<datalist id="suggestions">'+(listed?p.list:models.slice(1)).map(m=>'<option value="'+esc(m)+'">').join('')+'</datalist>'}
-   ${listed?'<p id="availability" class="hint" aria-live="polite"></p>':''}
-   <p id="modelPrice" class="hint"></p>
-   ${location.protocol!=='file:'?'<button id="testKey" class="outline">Test connection</button><p id="keyStatus" role="status"></p>':''}
-   <details class="modelMore"><summary>More options</summary>
-   ${listed?'<button id="loadModels" class="outline">Load all models available to my key</button>':''}
-   <div class="priceFields"><label class="field">Your input price<input id="priceIn" type="number" min="0" step="any" placeholder="$ per million tokens"></label><label class="field">Your output price<input id="priceOut" type="number" min="0" step="any" placeholder="$ per million tokens"></label></div>
-   <p class="hint">For costs in runs and tests, and MODEL_PRICES in deployments. Blank uses the list price where Studio knows one.</p>
-   <p>Charges go to your ${providerName(c)} account.${c==='Anthropic'?' Claude models ignore the temperature setting.':''} ${diskSession?'Keys you don’t remember last until you reload.':'One key per provider, shared across Studio tabs until you reload.'} Keys never go into saved projects. ${teamSession?'Requests go through the Studio host.':'Leave the key blank to use '+p.env+' from the Studio server’s environment.'}</p></details>
-   ${location.protocol==='file:'?'<p class="danger">Run node server.js and open the local URL to use cloud models.</p>':''}`
-   if(hf)loadHuggingFaceModels()
-   if($('modelPick')){
-     $('modelIdField').hidden=!!picked
-     $('modelPick').onchange=()=>{
-       $('modelIdField').hidden=!!$('modelPick').value
-       if($('modelPick').value)$('modelName').value=$('modelPick').value
-       else{$('modelName').value='';$('modelName').focus()}
-       $('modelName').dispatchEvent(new Event('input'))
-     }
+   <label class="field" ${p.typed?'hidden':''}>Model<select id="modelPick"></select></label>
+   <label class="field" id="modelIdField" hidden>Model ID<input type="text" id="modelName" list="suggestions" value="${esc(preset)}" autocomplete="off" ${p.typed?'placeholder="owner/model, for example Qwen/Qwen3.5-9B"':''}></label>
+   <datalist id="suggestions"></datalist>
+   <p id="availability" class="hint" aria-live="polite"></p>
+   ${location.protocol!=='file:'?'<button id="testKey" class="outline">Test connection</button><p id="keyStatus" role="status"></p>':'<p class="danger">Run node server.js and open the local URL to use cloud models.</p>'}`
+   // The Model list shows the latest models by name; Other model ID takes any ID the provider offers.
+   const fill=(ids,names={})=>{
+     const live=ids.length>1||!preset,value=!kept&&live&&!touched?'':$('modelName').value.trim(),short=latestModels(ids)
+     if(value&&!short.includes(value)&&ids.includes(value))short.unshift(value)
+     $('modelPick').innerHTML=short.map(id=>'<option value="'+esc(id)+'">'+esc(modelTitle(id,names))+'</option>').join('')+'<option value="">Other model ID…</option>'
+     $('suggestions').innerHTML=ids.map(id=>'<option value="'+esc(id)+'">').join('')
+     const pick=short.includes(value)?value:value?'':short[0]||''
+     $('modelPick').value=pick
+     $('modelIdField').hidden=!!pick
+     if(pick&&pick!==value){$('modelName').value=pick;$('modelName').dispatchEvent(new Event('input'))}
    }
-   // Gemini model names change often: load them as soon as a key is pasted.
-   if(listed&&!p.list.length)$('key').addEventListener('change',()=>{if($('key').value.trim())loadProviderModels(c)})
+   let touched=false
+   fill(preset?[preset]:[])
+   if(p.typed)$('modelIdField').hidden=false
+   $('modelPick').onchange=()=>{
+     touched=true
+     $('modelIdField').hidden=!!$('modelPick').value
+     if($('modelPick').value)$('modelName').value=$('modelPick').value
+     else{$('modelName').value='';$('modelName').focus()}
+     $('modelName').dispatchEvent(new Event('input'))
+   }
+   const load=()=>{
+     if(location.protocol==='file:'||p.typed)return
+     $('availability').textContent='Loading the latest models…'
+     fetchModels(c).then(({models:ids,names})=>{if($('modelPick')?.isConnected&&active===c){fill(ids,names);$('availability').textContent=''}})
+       .catch(e=>{if($('availability')?.isConnected)$('availability').textContent=e.message})
+   }
+   $('key').addEventListener('change',()=>{if($('key').value.trim()){liveModels.delete(c);load()}})
+   load()
+   // Your own price is for models without a list price, such as DeepSeek, or a negotiated rate. It sets costs in runs
+   // and tests, and MODEL_PRICES in deployments. The fields open when the model already has one.
    const showPrice=()=>{
-     const own=workspace.prices?.[c+'/'+$('modelName').value.trim()],price=own||listPrices[c+'/'+$('modelName').value.trim()]
-     if($('priceIn')&&document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??''}
-     $('modelPrice').textContent=price?(own?'Your price':'List price')+': $'+price.input+' input and $'+price.output+' output per million tokens. A short chat usually costs '+(price.input*0.003+price.output*0.0008<0.01?'under a cent':'about $'+(price.input*0.003+price.output*0.0008).toFixed(2))+'.':''
+     const own=workspace.prices?.[c+'/'+$('modelName').value.trim()]
+     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??''}
+     if(own)$('modal').querySelector('.priceFields').hidden=false
+     $('setPrice').hidden=!$('modal').querySelector('.priceFields').hidden
    }
+   $('setPrice').onclick=()=>{$('modal').querySelector('.priceFields').hidden=false;$('setPrice').hidden=true;$('priceIn').focus()}
    $('modelName').addEventListener('input',showPrice);showPrice()
    if($('testKey'))$('testKey').onclick=async()=>{
      const button=$('testKey'),status=$('keyStatus'),model=$('modelName').value.trim()
@@ -784,10 +807,6 @@ function setupModel(target=node(selected)){
        status.textContent='Connected · '+model+' replied. Select '+$('confirm').textContent+' to finish.'
      }catch(e){status.textContent=e.name==='TimeoutError'?'No reply within a minute. Check your connection and try again.':'Not connected · '+e.message}
      finally{button.disabled=false}
-   }
-   if(listed){
-     $('loadModels').onclick=()=>loadProviderModels(c)
-     if(hasKey(c)&&!teamSession||keys.has(c))loadProviderModels(c)
    }
    if($('forget'))$('forget').onclick=()=>{keys.delete(c);select(c)}
  }
