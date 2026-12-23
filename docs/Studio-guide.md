@@ -142,6 +142,15 @@ The supervisor requests a numbered plan from its model and checks the worker IDs
 - [AWS smart paint shop](https://aws.amazon.com/blogs/industries/smart-paint-shop-how-agentic-ai-turns-quality-anomalies-into-scheduling-decisions/) informed the parallel quality and planning checks.
 - [SkyworkAI DeepResearchAgent](https://github.com/SkyworkAI/DeepResearchAgent) informed the iterative planning pattern. Studio's implementation uses its own engine and fixed, user-selected tools.
 
+## Move from Flowise or OpenAI Agent Builder
+
+Use **File → Import from Flowise or Agent Builder…** and choose the file, or paste it.
+
+- **Flowise:** the JSON from **Export** in an agentflow or chatflow, or from **Settings → Export** for all your flows (each flow becomes a project). Agents and LLM steps keep their prompts, models (OpenAI, Claude, Gemini and DeepSeek), memory and the tools Studio has built in, such as web search and the calculator. Condition Agent steps become Decisions with the same topics, Human Input becomes a Human approval step, and sticky notes stay. Loops, retrievers, HTTP and custom function steps are left out and their neighbours are connected directly.
+- **OpenAI Agent Builder:** the code from **Code → Agents SDK**, in Python or TypeScript. Each agent keeps its name, instructions and model, the agents run in the order the workflow ran them, and hosted web search becomes Web research.
+
+What Studio does differently, such as document stores to add as knowledge, custom tools to recreate or If/else branches to turn into a Decision, is listed in an **Import notes** sticky note on the canvas. Exports contain no keys: add them in Keys & connections. Agents without a supported model get your default model.
+
 ## Describe an agent
 
 Choose **Market news** or ask for the latest financial market news. Edit the test message to search for a public topic or company. News search sends it to Google News and shows up to five recent English-language headlines from the US feed with publishers, UTC times and article links. No key is required. Choose **Add AI answer** to summarize the headlines. The tool does not read the full articles or supply real-time prices. Each run fetches a fresh feed.

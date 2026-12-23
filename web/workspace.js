@@ -38,6 +38,32 @@ function activate(index,remember=true){
  show(mobile()?undefined:graph.nodes.find(n=>n.type==='agent')?.id,false);fit()
  $('tabs').children[index].scrollIntoView({block:'nearest',inline:'nearest'})
 }
+// Agents from Flowise exports or OpenAI Agent Builder code (web/runtime/importers.js), one project per flow.
+function importForeign(){
+ if(busy)return
+ let fileName
+ dialog('Import from another builder','<p>Bring agents over from <b>Flowise</b>: the JSON from Export in a flow, or from Settings → Export for all flows. Or from <b>OpenAI Agent Builder</b>: the Agents SDK code from Code → Agents SDK, in Python or TypeScript.</p><p>Prompts, models, tools, memory, decisions and review steps come across. What Studio does differently is listed in a note on the canvas. Keys are never in these files: add them in Keys &amp; connections.</p>'+
+   '<label class="field">File<input type="file" id="foreignFile" accept=".json,.py,.ts,.js,.txt"></label><label class="field">Or paste it here<textarea id="foreignText" rows="8" spellcheck="false"></textarea></label><p id="foreignError" role="alert"></p>','Import',()=>{
+   try{
+     const results=importWorkflow($('foreignText').value,fileName)
+     const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
+     const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
+     for(const {project} of results){
+       project.nodes=project.nodes.map(n=>({...make(n.type,0,0),...n,...(n.type==='agent'&&!n.model?{model}:{})}))
+       newProject(project);arrange(false);fit()
+     }
+     const notes=results.reduce((k,r)=>k+r.notes.length,0)
+     toast('Imported '+(results.length>1?results.length+' projects':results[0].project.name)+(notes?' · '+notes+' item'+(notes>1?'s':'')+' to check in Import notes':''))
+   }catch(err){$('foreignError').textContent=err.message;return false}
+ })
+ $('foreignFile').onchange=async()=>{
+   const file=$('foreignFile').files[0]
+   if(!file)return
+   if(file.size>20e6){$('foreignError').textContent='Choose a file under 20 MB.';return}
+   fileName=file.name.replace(/\.[^.]+$/,'')
+   $('foreignText').value=await file.text();$('foreignError').textContent=''
+ }
+}
 function newProject(g){
  if(busy)return
  if(!workspace.projects.includes(g)&&g.name)g.name=uniqueProjectName(g.name)
@@ -867,7 +893,7 @@ function importSkill(){
  }
 }
 const menus={
- File:[['Sparkles','Create an agent…',()=>describeBuild()],['FolderOpen','My projects',openHome],...(!teamSession&&location.protocol==='http:'?[['Upload','Local deployments',()=>deploymentManager()]]:[]),['Plus','Blank canvas',blankProject],['LayoutTemplate','New from template',templates],['FolderOpen','Open JSON…',()=>$('importFile').click()],['BookOpen','Import SKILL.md…',importSkill],['Pencil','Rename',rename],['Download','Export project…',saveAs],['Files','Compare with file…',compareWithFile]],
+ File:[['Sparkles','Create an agent…',()=>describeBuild()],['FolderOpen','My projects',openHome],...(!teamSession&&location.protocol==='http:'?[['Upload','Local deployments',()=>deploymentManager()]]:[]),['Plus','Blank canvas',blankProject],['LayoutTemplate','New from template',templates],['FolderOpen','Open JSON…',()=>$('importFile').click()],['BookOpen','Import SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],['Pencil','Rename',rename],['Download','Export project…',saveAs],['Files','Compare with file…',compareWithFile]],
  Edit:[['CircleCheck','Check workflow',()=>checkWorkflow()],['WandSparkles','Improve with AI…',()=>$('improveDesign').disabled?toast('Choose an AI model for an agent first. Improve with AI uses it to suggest changes.'):improveDesign()],['Layers','Group agents…',groupAgents],['Undo2','Undo',()=>restore(undo,redo)],['Redo2','Redo',()=>restore(redo,undo)],['Workflow','Auto arrange',arrange],['Maximize','Fit to view',fit]],
  Tabs:[['Plus','New blank tab',blankProject],['Copy','Duplicate project',duplicateProject],['ChevronRight','Next tab',()=>activate((workspace.index+1)%sessions.length)],['X','Close tab',()=>closeTab(workspace.index)]],
  Settings:[['KeyRound','Keys & connections',()=>connections()],['CircleCheck','Tests & limits',openHarness],['Search','Web research',()=>searchSettings()],['BrainCircuit','Model library',()=>modelLibrary()],['ShieldCheck','Permissions',security],['Folder','Storage & exports',storageInfo]],
