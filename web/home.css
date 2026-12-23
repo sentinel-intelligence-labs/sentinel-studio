@@ -1,6 +1,6 @@
 #home{position:fixed;inset:0;z-index:12;background:#f7f9fd;overflow:auto}
 body:has(#home:not([hidden]))> :is(header,main,#workspace,#popup){visibility:hidden}
-#projects{color:#425a80;border-left:1px solid var(--line);border-radius:0;padding-left:16px}
+
 header{gap:12px}
 #saveWarning{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;z-index:30;background:#522a23;color:white;border-radius:12px;padding:10px 15px;display:flex;align-items:center;gap:10px}
 #saveWarning button{background:#ffffff20}
@@ -41,7 +41,7 @@ header{gap:12px}
 #modal:has(#wizardNotes)>p:first-of-type{margin-bottom:16px}
 @media(max-width:1170px){header{gap:6px}#models span,#security span{display:none}}
 @media(max-width:1060px){.miniFlow{display:none}}
-@media(max-width:780px){#projects{padding:4px;border:0}#menus button{padding:5px}.homeNav .brand{font-size:17px}.homeNav .brand span{margin-left:4px}}
+@media(max-width:780px){#menus button{padding:5px}.homeNav .brand{font-size:17px}.homeNav .brand span{margin-left:4px}}
 @media(max-width:560px){.welcome{padding:25px}.projectRow small{display:none}.homeNav .brand{font-size:0}.homeNav .brand span{margin:0}#saveWarning{flex-wrap:wrap}}
 @media(max-width:390px){header{gap:2px}.actions #run{padding:8px}}
 

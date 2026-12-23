@@ -974,7 +974,7 @@ function renderSaved(q){
  for(const [i,b] of (workspace.blocks||[]).entries()){
    if(!['function','tool','skill','knowledge'].includes(b.type)||!String(b.name).toLowerCase().includes(q))continue
    let group=$('myBlocks')
-   if(!group){group=document.createElement('div');group.id='myBlocks';group.innerHTML='<b>My blocks</b>';list.prepend(group)}
+   if(!group){const category=document.createElement('div');category.className='category';category.innerHTML='<button class="group">My blocks'+icon('ChevronDown',15)+'</button><div id="myBlocks"></div>';list.prepend(category);group=$('myBlocks')}
    const row=document.createElement('div')
    row.className='savedBlock'
    row.innerHTML='<button draggable="true" title="'+esc(b.name)+'">'+badge(b.type)+'<span>'+esc(b.name)+(b.version>1?' · v'+b.version:'')+'</span></button><button title="Manage block" aria-label="Manage '+esc(b.name)+'">'+icon('SlidersHorizontal',15)+'</button>'
@@ -1176,7 +1176,6 @@ function resourceBrowser(target){
  $('resourceSearch').oninput=render
  render()
 }
-$('resources').onclick=()=>{if(!busy)resourceBrowser(node(selected))}
 $('compactView').onclick=()=>{
  if(busy)return
  const b=$('compactView')

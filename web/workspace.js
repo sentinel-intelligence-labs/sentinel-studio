@@ -895,13 +895,10 @@ const menus={
  File:[['Sparkles','Create an agent…',()=>describeBuild()],['FolderOpen','My projects',openHome],...(!teamSession&&location.protocol==='http:'?[['Upload','Local deployments',()=>deploymentManager()]]:[]),['Plus','Blank canvas',blankProject],['LayoutTemplate','New from template',templates],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','Import SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],['Pencil','Rename',rename],['Download','Export project…',saveAs],['Files','Compare with file…',compareWithFile]],
  Edit:[['CircleCheck','Check workflow',()=>checkWorkflow()],['WandSparkles','Improve with AI…',()=>$('improveDesign').disabled?toast('Choose an AI model for an agent first. Improve with AI uses it to suggest changes.'):improveDesign()],['Layers','Group agents…',groupAgents],['Undo2','Undo',()=>restore(undo,redo)],['Redo2','Redo',()=>restore(redo,undo)],['Workflow','Auto arrange',arrange],['Maximize','Fit to view',fit]],
  Tabs:[['Plus','New blank tab',blankProject],['Copy','Duplicate project',duplicateProject],['ChevronRight','Next tab',()=>activate((workspace.index+1)%sessions.length)],['X','Close tab',()=>closeTab(workspace.index)]],
- Settings:[['KeyRound','Keys & connections',()=>connections()],['CircleCheck','Tests & limits',openHarness],['Search','Web research',()=>searchSettings()],['BrainCircuit','Model library',()=>modelLibrary()],['ShieldCheck','Permissions',security],['Folder','Storage & exports',storageInfo]],
+ Settings:[['KeyRound','Keys & connections',()=>connections()],['CircleCheck','Tests & limits',openHarness],['BookOpen','Resource library',()=>{if(!busy)resourceBrowser(node(selected))}],['Search','Web research',()=>searchSettings()],['BrainCircuit','Model library',()=>modelLibrary()],['ShieldCheck','Permissions',security],['Folder','Storage & exports',storageInfo]],
  Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips]]
 }
 function initWorkspace(){
- $('openHarness').onclick=openHarness
- $('projects').innerHTML=icon('FolderOpen',18)
- $('projects').onclick=openHome
  // The logo returns to the project library.
  for(const b of document.querySelectorAll('main .brand')){b.title='My projects';b.setAttribute('role','link');b.tabIndex=0;b.onclick=openHome;b.onkeydown=e=>{if(e.key==='Enter')openHome()}}
  for(const [name,opts] of Object.entries(menus)){

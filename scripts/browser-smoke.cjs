@@ -41,7 +41,8 @@ await modal('#startTemplate');await modal('#startTask');await c('#startAgent')
 if(await p.locator('#library').isVisible()||!await p.locator('#settings').isVisible())throw Error('Agent settings should take the place of the components')
 await c('#settings .back')
 if(!await p.locator('#library').isVisible()||await p.locator('#settings').isVisible())throw Error('Back should return to the components')
-for(const id of ['#models','#security','#resources','#openHarness','#templates','#help'])await modal(id)
+for(const id of ['#models','#security','#templates','#help'])await modal(id)
+await menu('Settings','Resource library');await c('#modal .close')
 await c('#inspect')
 for(const id of ['#browseResources','#setModel'])await modal(id)
 // Exercise layout and editing in a disposable tab without running the model.
@@ -185,7 +186,7 @@ assert.ok(await p.evaluate(async()=>{
 console.log('menus OK')
 // The logo returns to the project library.
 await c('main .brand:visible');await p.waitForSelector('#home:not([hidden])');await c('#resumeProject')
-await c('#projects');await c('#resumeProject')
+await c('main .brand:visible');await c('#resumeProject')
 for(let i=0;i<4;i++){await c('#templates');await c('[data-ready="'+i+'"]');if(i===0)await c('#confirm');await p.waitForSelector('.node.agent')
  // Ready-to-use templates open with the chat and the sample question filled in.
  assert.ok((await p.inputValue('#query')).length>5)
@@ -266,11 +267,11 @@ await c('#existing');await f('#deployUrl','http://invalid.example');await c('#de
 await c('#fresh')
 const packageEvent=p.waitForEvent('download');await c('#deployAction');assert.match((await packageEvent).suggestedFilename(),/-server.zip$/)
 await c('#modal .close')
-await c('#projects')
+await c('main .brand:visible')
 const backup=p.waitForEvent('download');await c('#exportAll');assert.equal((await backup).suggestedFilename(),'Studio-backup.zip')
 await p.setInputFiles('#importFile',require('node:path').resolve('examples/Studio-Guide.json'))
 await p.waitForSelector('.tab.current:has-text("Studio Guide")')
-await c('#projects');await c('#blankProject');await c('[data-type=function]');await f('#recipeName','Normalize');await p.selectOption('.opRow select','Uppercase');await f('#recipeInput','sample');assert.equal(await p.inputValue('#recipeOutput'),'SAMPLE');await c('#confirm')
+await c('main .brand:visible');await c('#blankProject');await c('[data-type=function]');await f('#recipeName','Normalize');await p.selectOption('.opRow select','Uppercase');await f('#recipeInput','sample');assert.equal(await p.inputValue('#recipeOutput'),'SAMPLE');await c('#confirm')
 await c('#run');await f('#query','flow');await c('#send');await p.waitForFunction(()=>document.querySelector('#chat').innerText.includes('FLOW'));await c('#panel .close')
 console.log('test settings, deployment checks, imports, exports and functions OK')
 if(await p.isVisible('#inspect'))await c('#inspect')
@@ -280,7 +281,7 @@ for(const w of [1440,1024,800,390]){
  assert.deepEqual(issues,[],String(w)+' layout '+issues.join(','))
 }
 await p.setViewportSize({width:1280,height:800})
-await c('#projects')
+await c('main .brand:visible')
 await p.evaluate(()=>workspace.defaultModel='device:Qwen/Qwen3.5-9B')
 let designs=0
 await p.route('**/generate',route=>{
@@ -311,7 +312,7 @@ assert.equal(await p.inputValue('#compareModel'),'@original')
 assert.equal(await p.evaluate(()=>JSON.stringify(workspace.projects.find(p=>p.id===graph.revisedFrom))),original)
 assert.equal(designs,2)
 await c('#modal .close')
-await c('#projects')
+await c('main .brand:visible')
 await c('#blankProject')
 await c('[data-type=tool]');await c('#apiWizard')
 const specDoc={openapi:'3.1.0',servers:[{url:'https://example.com'}],paths:{'/products/{code}':{get:{summary:'Catalog',parameters:[{name:'code',in:'path',schema:{type:'string'}}]}}}}
@@ -382,7 +383,7 @@ await p.evaluate(()=>{
  graph.budget={tools:1}
  graph.testCases=[{input:'Batch check',match:'Contains',expected:'Made the file.'}]
 })
-await c('#openHarness');await p.check('#agreeTests');await c('#runTests')
+await c('#menus button:has-text("Settings")');await c('#popup button:has-text("Tests & limits")');await p.check('#agreeTests');await c('#runTests')
 await p.waitForSelector('#testResults details')
 assert.match(await txt('#testStatus'),/1 passed/)
 assert.match(await txt('#testResults'),/1 model calls.*1 tool calls/)

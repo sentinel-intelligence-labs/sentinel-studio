@@ -22,7 +22,7 @@ function duplicateProject(){
 function refreshCanvasActions(){
  const empty=!graph.nodes.length
  $('blankStart').hidden=!empty
- for(const id of ['layout','fit','findBlock','inspect','compactView','run','deploy','openHarness'])$(id).disabled=empty
+ for(const id of ['layout','fit','findBlock','inspect','compactView','run','deploy'])$(id).disabled=empty
  $('improveDesign').disabled=!graph.nodes.some(n=>n.type==='agent'&&n.model&&n.model!==models[0])
  $('improveDesign').hidden=$('improveDesign').disabled
  $('inspect').hidden=empty||!$('settings').hidden
@@ -34,6 +34,7 @@ function configureNavigation(){
  $('findBlock').onclick=findBlock
  $('newTab').title='New blank tab'
  $('newTab').setAttribute('aria-label','New blank tab')
+ $('improveDesign').innerHTML=icon('WandSparkles',18)
  $('improveDesign').onclick=()=>improveDesign()
  $('startAgent').onclick=()=>add('agent')
  $('startTemplate').onclick=templates
