@@ -429,6 +429,11 @@ function deploymentSpec(source,depth=0){
  const project={name:String(source.name||'Agent'),nodes,edges}
  if(typeof source.id==='string')project.id=source.id
  if(source.budget)project.budget={models:source.budget.models,tools:source.budget.tools,context:source.budget.context,retries:source.budget.retries}
+ if(depth===0&&source.schedules?.length){
+   // Nobody is there to approve a scheduled run.
+   if(nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('Scheduled runs can\'t stop for a person to approve. Remove the Human approval steps, or turn off confirmation on Action steps, or remove the schedules.')
+   project.schedules=checkSchedules(source.schedules)
+ }
  const requirements=new Set()
  // Workflows used as tools travel with the project in one flat library.
  const flows=[...new Set(nodes.filter(n=>n.type==='tool'&&n.value==='Workflow').map(n=>n.flow))]
@@ -970,6 +975,82 @@ function conversationLog(folder,days){
  }
 }
 
+// Scheduled runs: a deployed agent can run a fixed message on a schedule, in the computer's or server's time zone
+// (set TZ on a server). Each schedule is {name, every: 'day'|'weekday'|'week'|'hours', at: 'HH:MM', day: 0–6 (Sunday
+// is 0) for 'week', hours: 1–12 for 'hours', message}. Results go to the transcripts; Action steps can send them on.
+function checkSchedules(list){
+ if(list==null)return undefined
+ if(!Array.isArray(list)||list.length>10)throw Error('Add up to ten schedules.')
+ return list.map((s,i)=>{
+   if(!s||typeof s!=='object'||!['day','weekday','week','hours'].includes(s.every))throw Error('Choose how often schedule '+(i+1)+' runs.')
+   const message=typeof s.message==='string'?s.message.trim():''
+   if(!message||message.length>4000)throw Error('Write the message for schedule '+(i+1)+', up to 4,000 characters.')
+   const out={name:String(s.name||'').trim().slice(0,60)||'Schedule '+(i+1),every:s.every,message}
+   if(s.every==='hours'){
+     if(![1,2,3,4,6,8,12].includes(Number(s.hours)))throw Error('Run schedule '+(i+1)+' every 1, 2, 3, 4, 6, 8 or 12 hours.')
+     out.hours=Number(s.hours)
+   }else{
+     if(typeof s.at!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(s.at))throw Error('Set the time of schedule '+(i+1)+' as HH:MM.')
+     out.at=s.at
+     if(s.every==='week'){
+       if(!Number.isInteger(Number(s.day))||Number(s.day)<0||Number(s.day)>6)throw Error('Choose the weekday of schedule '+(i+1)+'.')
+       out.day=Number(s.day)
+     }
+   }
+   return out
+ })
+}
+// The next time a schedule runs after `now`, in milliseconds, in local time.
+function nextRun(s,now=Date.now()){
+ const at=new Date(now)
+ if(s.every==='hours'){
+   at.setMinutes(0,0,0)
+   do at.setHours(at.getHours()+1);while(at.getHours()%s.hours||at.getTime()<=now)
+   return at.getTime()
+ }
+ const [h,m]=s.at.split(':').map(Number)
+ at.setHours(h,m,0,0)
+ for(let k=0;k<8;k++){
+   const day=at.getDay()
+   if(at.getTime()>now&&(s.every==='day'||s.every==='weekday'&&day>0&&day<6||s.every==='week'&&day===s.day))return at.getTime()
+   at.setDate(at.getDate()+1);at.setHours(h,m,0,0)
+ }
+ return at.getTime()
+}
+// Starts the schedules; run(schedule) does the work. Timers wake at least every six hours, so clock changes and
+// daylight saving are picked up. Returns a function that stops them.
+function startSchedules(list,run,clock={now:Date.now,setTimeout,clearTimeout}){
+ const timers=new Set()
+ let stopped=false
+ for(const s of list||[]){
+   const arm=due=>{
+     if(stopped)return
+     const t=clock.setTimeout(async()=>{
+       timers.delete(t)
+       if(clock.now()>=due-1000){
+         try{await run(s)}catch(e){console.error('Scheduled run "'+s.name+'" failed: '+(e?.message||e))}
+         arm(nextRun(s,Math.max(clock.now(),due)))
+       }else arm(due)
+     },Math.min(Math.max(due-clock.now(),0),21600000))
+     t?.unref?.()
+     timers.add(t)
+   }
+   arm(nextRun(s,clock.now()))
+ }
+ return ()=>{stopped=true;for(const t of timers)clock.clearTimeout(t);timers.clear()}
+}
+// The message a webhook starts a run with: its "message" field, or the event it sent, so the agent can act on it.
+function webhookMessage(body,type=''){
+ const text=String(body||'').trim()
+ if(/json/i.test(type)||/^[{[]/.test(text)){
+   let data
+   try{data=JSON.parse(text)}catch{throw Error('Send JSON, or text with a text/plain content type.')}
+   if(typeof data?.message==='string'&&data.message.trim())return data.message.trim().slice(0,20000)
+   return ('A webhook sent this event:\n'+JSON.stringify(data,null,1)).slice(0,20000)
+ }
+ if(!text)throw Error('Send a message.')
+ return ('A webhook sent this message:\n'+text).slice(0,20000)
+}
 // The one tool a deployed agent offers over MCP: a message in, the agent's answer out.
 function mcpTool(project){
  const name=String(project?.name||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48)||'agent'
@@ -1025,6 +1106,9 @@ function createAgentServer(env,folder){
    clients.set(name,key)
  }
  const client=req=>[...clients].find(([,key])=>permitted(req,key))?.[0]
+ // Optional webhook: POST /hook/<TRIGGER_KEY> starts a run, so a form, a CRM or a monitoring tool can hand the agent work.
+ const trigger=env.TRIGGER_KEY
+ if(trigger!==undefined&&(!/^[A-Za-z0-9_-]{32,}$/.test(trigger)||trigger===admin||[...clients.values()].includes(trigger)))throw Error('Set TRIGGER_KEY to its own random key of at least 32 letters, digits, - or _. See SETUP.md.')
  const setting=(name,fallback,min,max)=>{
    const v=env[name]===undefined||env[name]===''?fallback:Number(env[name])
    if(!Number.isInteger(v)||v<min||v>max)throw Error('Set '+name+' to a whole number from '+min+' to '+max+'.')
@@ -1090,6 +1174,10 @@ function createAgentServer(env,folder){
    return spec
  }
  let active=compile(JSON.parse(fs.readFileSync(file,'utf8'))),inFlight=0
+ // Scheduled runs of the live workflow. They count toward the spending limits and show in transcripts as "schedule".
+ const quiet={on(){},writableFinished:true}
+ const background=(message,who)=>converse({message},who,undefined,quiet,false,undefined,()=>{}).then(([code,reply])=>{if(code!==200)console.error('The '+who+' run stopped: '+(reply?.error||code))})
+ let stopSchedules=startSchedules(active.project.schedules,s=>background(s.message,'schedule'))
  const visitors=new Map()
  const cleanup=setInterval(()=>{
    for(const [id,pause] of active.pending)if(pause.until<Date.now())active.pending.delete(id)
@@ -1211,7 +1299,7 @@ function createAgentServer(env,folder){
    let who,usage
    // One JSON line per request on standard output. Message content is never logged.
    res.on('finish',()=>{
-     const route=['/','/health','/ready','/widget.js','/metrics','/chat','/mcp','/feedback','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me'].includes(req.url)?req.url:req.url.startsWith('/auth/callback')?'/auth/callback':req.url.startsWith('/files/')?'/files':'other'
+     const route=['/','/health','/ready','/widget.js','/metrics','/chat','/mcp','/feedback','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me'].includes(req.url)?req.url:req.url.startsWith('/auth/callback')?'/auth/callback':req.url.startsWith('/files/')?'/files':req.url.startsWith('/hook/')?'/hook':'other'
      const key=route+' '+res.statusCode
      metrics.requests.set(key,(metrics.requests.get(key)||0)+1)
      if(logRequests&&!['/health','/ready'].includes(route))console.log(JSON.stringify({type:'request',at:new Date().toISOString(),method:req.method,route,status:res.statusCode,ms:Date.now()-begun,client:who,...(usage?{tokens:usage.input+usage.output,cost:Number(usage.cost.toFixed(6))}:{})}))
@@ -1287,6 +1375,20 @@ function createAgentServer(env,folder){
      if(!out){res.writeHead(202);return res.end()}
      return json(out.status,out.body)
    }
+   if(req.url.startsWith('/hook/')){
+     if(!trigger||!securityRules().sameSecret(req.url.slice(6),trigger))return json(404,{error:'Unknown route.'})
+     if(req.method!=='POST')return json(405,{error:'Use POST.'})
+     who='webhook'
+     let message
+     try{
+       let body='';req.setEncoding('utf8')
+       for await(const chunk of req){body+=chunk;if(body.length>100000)return json(413,{error:'Request too large.'})}
+       message=webhookMessage(body,req.headers['content-type'])
+     }catch(e){return json(400,{error:e.message})}
+     // The run continues after the reply, so senders with short timeouts are not kept waiting.
+     background(message,'webhook')
+     return json(202,{accepted:true})
+   }
    if(!manage&&!['/chat','/feedback'].includes(req.url))return json(404,{error:'Unknown route.'})
    const visitor=!manage&&origins.has(req.headers.origin)
    if(visitor){
@@ -1333,6 +1435,7 @@ function createAgentServer(env,folder){
        fs.renameSync(file+'.tmp',file)
        active=next
        log.saveThreads(active.version,active.threads)
+       stopSchedules();stopSchedules=startSchedules(active.project.schedules,s=>background(s.message,'schedule'))
      }catch{return json(500,{error:'Cannot save workflow. Check the server data directory.'})}
      return json(200,status())
    }
@@ -1344,10 +1447,10 @@ function createAgentServer(env,folder){
    return json(code,reply)
  })
  let closing=false
- server.on('close',()=>clearInterval(cleanup))
+ server.on('close',()=>{clearInterval(cleanup);stopSchedules()})
  // Stops new chats, waits for running ones (up to ms), then saves chat memory.
  server.drain=async(ms=30000)=>{
-   closing=true
+   closing=true;stopSchedules()
    const until=Date.now()+ms
    while(inFlight>0&&Date.now()<until)await new Promise(r=>setTimeout(r,200))
    log.saveThreads(active.version,active.threads)
@@ -1849,5 +1952,5 @@ async function builtinTool(name,input,signal){
  if(name==='Read web page')return readWebPage(input?.url,signal,input?.question)
  throw Error('Unknown built-in tool: '+name)
 }
-if(typeof module!=='undefined')module.exports={checkAttachments,attachmentParts,sizedForCost,mcpTool,mcpAnswer,agentRunSpace,agentTools,contextTokens,toolInput,textToolCalls,searchWeb,agentTurn,agentMessages,agentReply,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,conversationLog,chatWidget,httpTool,providerKey,chatCompletion,generateForServer,runConversation,mcpRequest,deploymentSpec,createAgentServer,webResearch,paperSearch,newsSearch,listPrices,usageTokens,usageCost,sendAction,smtpSend,createAgent,singleSignOn,traceExporter}
+if(typeof module!=='undefined')module.exports={checkSchedules,nextRun,startSchedules,webhookMessage,checkAttachments,attachmentParts,sizedForCost,mcpTool,mcpAnswer,agentRunSpace,agentTools,contextTokens,toolInput,textToolCalls,searchWeb,agentTurn,agentMessages,agentReply,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,conversationLog,chatWidget,httpTool,providerKey,chatCompletion,generateForServer,runConversation,mcpRequest,deploymentSpec,createAgentServer,webResearch,paperSearch,newsSearch,listPrices,usageTokens,usageCost,sendAction,smtpSend,createAgent,singleSignOn,traceExporter}
 

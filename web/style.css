@@ -641,3 +641,5 @@ body.running #panel #compose .example,body.running #panel #secondCase{display:no
 #attachData{display:inline-flex;align-items:center;gap:5px}
 #taskBoard .runSteps .runTotals{color:#667085;font-size:11px;margin-left:6px}
 #taskBoard>.runTotals{display:block;color:#667085;font-size:11px;padding:2px 0}
+#scheduleBox{margin:10px 0}#scheduleBox>p{font-size:13px}.scheduleRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 10px;align-items:end;border-top:1px solid #e3e9f3;padding-top:8px;margin-top:8px}.scheduleRow label:has(textarea){grid-column:1/-1}.scheduleRow>button{justify-self:start;margin-bottom:12px}
+.runRow{margin:8px 0}.runRow .msg{max-height:260px;overflow:auto;margin:4px 0}

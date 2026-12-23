@@ -1,6 +1,6 @@
 // Desktop-only publisher. Never mounts on the hosted team server.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments}=require('../web/runtime/remote')
+const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,startSchedules,nextRun,webhookMessage}=require('../web/runtime/remote')
 const security=require('./security')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
@@ -22,7 +22,12 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    fs.writeFileSync(teamFile(id)+'.tmp',JSON.stringify(rows.slice(-32)),{mode:0o600})
    fs.renameSync(teamFile(id)+'.tmp',teamFile(id))
  }
- const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{}),...(r.mcp?{mcp:r.mcp.key}:{})})
+ const live=r=>r.versions.find(v=>v.number===r.live).project
+ // Runs started by a schedule or a webhook, newest last, kept apart from the release so open chat pages stay valid.
+ const runsFile=id=>path.join(root,id+'.runs')
+ const readRuns=id=>{try{return JSON.parse(fs.readFileSync(runsFile(id),'utf8'))}catch{return []}}
+ const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{}),...(r.mcp?{mcp:r.mcp.key}:{}),...(r.hook?{hook:r.hook.key}:{}),
+   schedules:(live(r).schedules||[]).map(s=>({name:s.name,next:r.status==='Live'?new Date(nextRun(s)).toISOString():null})),runs:readRuns(r.id).slice(-5).reverse()})
  const save=r=>{
    fs.mkdirSync(root,{recursive:true})
    fs.writeFileSync(file(r.id)+'.tmp',JSON.stringify(r),{mode:0o600})
@@ -78,12 +83,19 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      r.mcp={key:crypto.randomBytes(24).toString('base64url'),date}
    }else if(data.action==='disconnect'){
      delete r.mcp
+   }else if(data.action==='hook'){
+     // Start from a webhook: a secret address apps on this computer can POST to. Turning it on again replaces the key.
+     if(live(r).nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('A webhook run can\'t stop for a person to approve. Remove the Human approval steps first.')
+     r.hook={key:crypto.randomBytes(24).toString('base64url'),date}
+   }else if(data.action==='unhook'){
+     delete r.hook
    }else if(data.action==='pause')r.status='Paused'
    else if(data.action==='resume'){
      await compile(r.versions.find(v=>v.number===r.live).project)
      r.status='Live'
    }else if(data.action==='delete'&&r.status==='Paused'){
      fs.unlinkSync(file(r.id));writeTeams(r.id,[]);running.delete(r.id)
+     fs.rmSync(runsFile(r.id),{force:true});arm(r.id)
      return {deleted:true}
    }else throw Error('Unsupported deployment action.')
    r.name=r.versions.find(v=>v.number===r.live).project.name
@@ -91,8 +103,54 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    r.events.push({action:data.action,date,version:r.live})
    r.events=r.events.slice(-100)
    save(r)
+   arm(r.id)
    if(data.action==='share')onShare?.()
    return summary(r)
+ }
+ // Schedules of live deployments run while Studio is open.
+ const timers=new Map()
+ function arm(id){
+   timers.get(id)?.();timers.delete(id)
+   const r=read(id)
+   if(r?.status==='Live'&&live(r).schedules?.length)timers.set(id,startSchedules(live(r).schedules,s=>background(id,s.message,'Schedule · '+s.name)))
+ }
+ async function background(id,message,source){
+   const r=read(id)
+   if(r?.status!=='Live')return
+   const entry={date:new Date().toISOString(),source}
+   if((inflight.get(id)||0)>=4)entry.error='Busy: the agent was already answering four requests.'
+   else{
+     inflight.set(id,(inflight.get(id)||0)+1)
+     try{
+       if(!running.has(id))running.set(id,await compile(live(r)))
+       const settings=env?await env():{}
+       const reply=await runConversation(running.get(id),{message},AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
+       if(reply.error)entry.error=reply.error
+       else if(typeof reply.answer==='string'&&!reply.review)entry.answer=reply.answer.slice(0,20000)
+       else entry.error='The run stopped for a review, which needs a person.'
+     }catch(e){entry.error=e.code?'Check the Studio data folder.':e.message}
+     finally{inflight.set(id,inflight.get(id)-1)}
+   }
+   if(!read(id))return
+   fs.writeFileSync(runsFile(id)+'.tmp',JSON.stringify([...readRuns(id),entry].slice(-20)),{mode:0o600})
+   fs.renameSync(runsFile(id)+'.tmp',runsFile(id))
+ }
+ if(fs.existsSync(root))for(const n of fs.readdirSync(root))if(n.endsWith('.json')&&valid(n.slice(0,-5)))try{arm(n.slice(0,-5))}catch{console.error('Could not start the schedules of a deployment. Check the Studio data folder.')}
+ // A webhook from an app on this computer: POST /apps/<id>/hook/<key>. Browsers are refused, so websites cannot use it.
+ async function webhook(req,res,id,key,json){
+   if(req.headers.origin)return json(403,{error:'Browsers cannot use this address.'})
+   if(req.method!=='POST')return json(405,{error:'Use POST.'})
+   const r=read(id)
+   if(!r?.hook||!security.sameSecret(key,r.hook.key))return json(404,{error:'Unknown agent.'})
+   if(r.status!=='Live')return json(409,{error:'This agent is paused in Deployments.'})
+   let message
+   try{
+     let body='';req.setEncoding('utf8')
+     for await(const chunk of req){body+=chunk;if(body.length>100000)return json(413,{error:'Request too large.'})}
+     message=webhookMessage(body,req.headers['content-type'])
+   }catch(e){return json(400,{error:e.message})}
+   background(id,message,'Webhook')
+   return json(202,{accepted:true})
  }
  let queue=Promise.resolve()
  function serialized(data){
@@ -156,6 +214,8 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    res.setHeader('Cache-Control','no-store')
    res.setHeader('X-Content-Type-Options','nosniff')
    const tool=req.url.match(/^\/apps\/([0-9a-f-]{36})\/mcp$/)
+   const hook=req.url.match(/^\/apps\/([0-9a-f-]{36})\/hook\/([\w-]{1,100})$/)
+   if(hook)return network?json(404,{error:'Unknown agent.'}):webhook(req,res,hook[1],hook[2],json)
    if(tool)return network?json(404,{error:'Unknown agent.'}):mcp(req,res,tool[1],json)
    const admin=req.url==='/releases'&&!network
    const id=req.url.startsWith('/apps/')?req.url.slice('/apps/'.length):''
