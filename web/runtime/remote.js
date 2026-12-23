@@ -944,6 +944,41 @@ function conversationLog(folder,days){
  }
 }
 
+// The one tool a deployed agent offers over MCP: a message in, the agent's answer out.
+function mcpTool(project){
+ const name=String(project?.name||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48)||'agent'
+ const agent=(project?.nodes||[]).find(n=>n.type==='agent')
+ const about=String(project?.description||agent?.role||'').trim().slice(0,400)
+ return {name:'ask_'+name,title:project?.name||'Agent',
+   description:'Ask the '+(project?.name||'Sentinel Studio')+' agent and get its answer.'+(about?' '+about:''),
+   inputSchema:{type:'object',properties:{message:{type:'string',description:'What to ask or tell the agent'},session:{type:'string',description:'Optional: the session from an earlier answer, to continue that conversation'}},required:['message']},
+   outputSchema:{type:'object',properties:{answer:{type:'string'},session:{type:'string'}},required:['answer']}}
+}
+
+// Answers one MCP JSON-RPC message for an agent. run(data) chats like /chat and returns [status, reply].
+// Returns {status, body}, or null for a notification, which gets no reply.
+async function mcpAnswer(msg,project,version,run){
+ if(!msg||Array.isArray(msg)||msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return {status:400,body:{jsonrpc:'2.0',id:null,error:{code:-32600,message:'Send one JSON-RPC 2.0 request.'}}}
+ if(msg.id===undefined||msg.id===null)return null
+ const answer=result=>({status:200,body:{jsonrpc:'2.0',id:msg.id,result}}),fail=(code,message)=>({status:200,body:{jsonrpc:'2.0',id:msg.id,error:{code,message}}})
+ const tool=mcpTool(project)
+ if(msg.method==='initialize'){
+   const asked=msg.params?.protocolVersion
+   return answer({protocolVersion:['2025-06-18','2025-03-26','2024-11-05'].includes(asked)?asked:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:tool.name,title:project.name||'Sentinel Studio agent',version:String(version||'1').slice(0,12)}})
+ }
+ if(msg.method==='ping')return answer({})
+ if(msg.method==='tools/list')return answer({tools:[tool]})
+ if(msg.method!=='tools/call')return fail(-32601,'Method not found')
+ if(msg.params?.name!==tool.name)return fail(-32602,'Unknown tool. Call '+tool.name+'.')
+ const args=msg.params.arguments||{}
+ if(typeof args.message!=='string'||!args.message.trim())return fail(-32602,'Give the message to send to the agent.')
+ const [code,reply]=await run({message:args.message,...(typeof args.session==='string'?{session:args.session}:{})})
+ if(code!==200||reply.error)return answer({content:[{type:'text',text:reply.error||'The agent could not answer.'}],isError:true})
+ if(reply.review)return answer({content:[{type:'text',text:'This agent needs a person to approve a step before it can answer. Use its chat page for this request.'}],isError:true})
+ const text=reply.answer+(reply.session?'\n\n(To continue this conversation, call '+tool.name+' again with session "'+reply.session+'".)':'')
+ return answer({content:[{type:'text',text}],structuredContent:{answer:reply.answer,...(reply.session?{session:reply.session}:{})}})
+}
+
 function createAgentServer(env,folder){
  const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
  const file=path.join(folder,'workflow.json')
@@ -1090,6 +1125,58 @@ function createAgentServer(env,folder){
      }
    }
  }
+ // Runs one chat message for the chat page, API clients and MCP clients alike: checks, spending caps, the run, the transcript.
+ // Returns [status, reply]. With stream, progress and step lines are written to res before the reply.
+ async function converse(data,who,origin,res,stream,traceparent,setUsage){
+   if(data?.review){
+     if(typeof data.approved!=='boolean'||(data.text!==undefined&&(typeof data.text!=='string'||data.text.length>250000)))return [400,{error:'Choose a review action.'}]
+   }else if(typeof data?.message!=='string'||!data.message.trim()||data.message.length>20000)return [400,{error:'Enter a message.'}]
+   if(closing)return [503,{error:'Server restarting. Try again shortly.'}]
+   if(inFlight>=capacity)return [429,{error:'Server busy. Try again shortly.'}]
+   {
+     const s=spent()
+     if(budget&&s.total>=budget||clientBudget&&(s.clients[who]||0)>=clientBudget){metrics.capped++;return [429,{error:'The daily spending limit for this agent has been reached. Try again tomorrow.'}]}
+   }
+   const controller=new AbortController()
+   const meter={input:0,output:0,cost:0,calls:[],capped:false}
+   setUsage(meter)
+   const trace=traces?.start(traceparent)
+   let code=500
+   res.on('close',()=>{if(!res.writableFinished)controller.abort()})
+   inFlight++
+   const started=Date.now()
+   // With "stream":true the reply is JSON lines: progress updates while the workflow runs, then the result.
+   let progress,step
+   if(stream){
+     res.writeHead(200,{'Content-Type':'application/x-ndjson'})
+     let last=0
+     progress=(n,text)=>{if(Date.now()-last<300)return;last=Date.now();res.write(JSON.stringify({progress:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
+     // Every step of an autonomous agent, unthrottled, so the chat page can list them.
+     let count=0
+     step=(n,text)=>{if(count++<300)res.write(JSON.stringify({step:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
+   }
+   try{
+     const response=await runConversation(active,data,AbortSignal.any([controller.signal,AbortSignal.timeout(chatTimeout(active))]),meteredGenerate(meter,who,()=>controller.abort()),env,undefined,undefined,progress,step?{step}:undefined)
+     if(typeof response.answer==='string'){
+       log.saveThreads(active.version,active.threads)
+       try{
+         const turn=log.record({session:response.session,message:data.review?'(review '+(data.approved?'approved':'declined')+')':data.message,answer:response.answer,ms:Date.now()-started,client:who,...(origin?{origin}:{})})
+         if(turn)response.turn=turn
+       }catch{console.error('Could not record the transcript. Check the data folder.')}
+     }
+     metrics.chats++
+     return [code=response.error?409:200,response]
+   }catch(e){
+     metrics.chats++;metrics.failures++
+     if(meter.capped){metrics.capped++;return [code=429,{error:'This call exceeds the remaining daily spending limit. Try a smaller request or wait for other calls to finish.'}]}
+     return [code=502,{error:/timeout|aborted/i.test(e?.name+' '+e?.message)&&!controller.signal.aborted?'The run took longer than CHAT_TIMEOUT allows.':'Run failed. Check model access and input length.'}]
+   }
+   finally{
+     metrics.seconds+=(Date.now()-started)/1000;controller.abort();inFlight--
+     metrics.cost+=meter.cost;metrics.input+=meter.input;metrics.output+=meter.output
+     traces?.send(trace,{start:started,end:Date.now(),client:who,workflow:active.project.name,cost:meter.cost,input:meter.input,output:meter.output,status:code},meter.calls)
+   }
+ }
  const server=http.createServer(async(req,res)=>{
    res.setHeader('Cache-Control','no-store')
    res.setHeader('X-Content-Type-Options','nosniff')
@@ -1097,7 +1184,7 @@ function createAgentServer(env,folder){
    let who,usage
    // One JSON line per request on standard output. Message content is never logged.
    res.on('finish',()=>{
-     const route=['/','/health','/ready','/widget.js','/metrics','/chat','/feedback','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me'].includes(req.url)?req.url:req.url.startsWith('/auth/callback')?'/auth/callback':req.url.startsWith('/files/')?'/files':'other'
+     const route=['/','/health','/ready','/widget.js','/metrics','/chat','/mcp','/feedback','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me'].includes(req.url)?req.url:req.url.startsWith('/auth/callback')?'/auth/callback':req.url.startsWith('/files/')?'/files':'other'
      const key=route+' '+res.statusCode
      metrics.requests.set(key,(metrics.requests.get(key)||0)+1)
      if(logRequests&&!['/health','/ready'].includes(route))console.log(JSON.stringify({type:'request',at:new Date().toISOString(),method:req.method,route,status:res.statusCode,ms:Date.now()-begun,client:who,...(usage?{tokens:usage.input+usage.output,cost:Number(usage.cost.toFixed(6))}:{})}))
@@ -1158,6 +1245,21 @@ function createAgentServer(env,folder){
      res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Content-Disposition':'attachment; filename="'+name.replace(/[^\w.\- ]/g,'_')+'"','Content-Security-Policy':"sandbox; default-src 'none'"})
      return res.end(file.data)
    }
+   // The agent as an MCP server (Streamable HTTP, JSON responses), so Claude, ChatGPT, Cursor or n8n can use it as a tool.
+   // Same access keys, spending caps and transcripts as /chat.
+   if(req.url==='/mcp'){
+     if(req.method!=='POST')return json(405,{error:'Use POST: this MCP server answers JSON-RPC requests.'})
+     if(!(who=client(req)))return json(401,{error:'Access denied. Send an access key as a Bearer token.'})
+     let msg
+     try{
+       let body='';req.setEncoding('utf8')
+       for await(const chunk of req){body+=chunk;if(body.length>520000)return json(413,{error:'Request too large.'})}
+       msg=JSON.parse(body)
+     }catch{return json(400,{jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}})}
+     const out=await mcpAnswer(msg,active.project,active.version,data=>converse(data,who,undefined,res,false,req.headers.traceparent,m=>usage=m))
+     if(!out){res.writeHead(202);return res.end()}
+     return json(out.status,out.body)
+   }
    if(!manage&&!['/chat','/feedback'].includes(req.url))return json(404,{error:'Unknown route.'})
    const visitor=!manage&&origins.has(req.headers.origin)
    if(visitor){
@@ -1211,53 +1313,8 @@ function createAgentServer(env,folder){
      try{log.feedback(data?.turn,data?.rating,data?.note);return json(200,{ok:true})}
      catch(e){return json(400,{error:e.message})}
    }
-   if(data?.review){
-     if(typeof data.approved!=='boolean'||(data.text!==undefined&&(typeof data.text!=='string'||data.text.length>250000)))return json(400,{error:'Choose a review action.'})
-   }else if(typeof data?.message!=='string'||!data.message.trim()||data.message.length>20000)return json(400,{error:'Enter a message.'})
-   if(closing)return json(503,{error:'Server restarting. Try again shortly.'})
-   if(inFlight>=capacity)return json(429,{error:'Server busy. Try again shortly.'})
-   {
-     const s=spent()
-     if(budget&&s.total>=budget||clientBudget&&(s.clients[who]||0)>=clientBudget){metrics.capped++;return json(429,{error:'The daily spending limit for this agent has been reached. Try again tomorrow.'})}
-   }
-   const controller=new AbortController()
-   const meter={input:0,output:0,cost:0,calls:[],capped:false}
-   usage=meter
-   const trace=traces?.start(req.headers.traceparent)
-   res.on('close',()=>{if(!res.writableFinished)controller.abort()})
-   inFlight++
-   const started=Date.now()
-   // With "stream":true the reply is JSON lines: progress updates while the workflow runs, then the result.
-   let progress,step
-   if(data.stream===true){
-     res.writeHead(200,{'Content-Type':'application/x-ndjson'})
-     let last=0
-     progress=(n,text)=>{if(Date.now()-last<300)return;last=Date.now();res.write(JSON.stringify({progress:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
-     // Every step of an autonomous agent, unthrottled, so the chat page can list them.
-     let count=0
-     step=(n,text)=>{if(count++<300)res.write(JSON.stringify({step:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
-   }
-   try{
-     const response=await runConversation(active,data,AbortSignal.any([controller.signal,AbortSignal.timeout(chatTimeout(active))]),meteredGenerate(meter,who,()=>controller.abort()),env,undefined,undefined,progress,step?{step}:undefined)
-     if(typeof response.answer==='string'){
-       log.saveThreads(active.version,active.threads)
-       try{
-         const turn=log.record({session:response.session,message:data.review?'(review '+(data.approved?'approved':'declined')+')':data.message,answer:response.answer,ms:Date.now()-started,client:who,...(visitor?{origin:req.headers.origin}:{})})
-         if(turn)response.turn=turn
-       }catch{console.error('Could not record the transcript. Check the data folder.')}
-     }
-     metrics.chats++
-     return json(response.error?409:200,response)
-   }catch(e){
-     metrics.chats++;metrics.failures++
-     if(meter.capped){metrics.capped++;return json(429,{error:'This call exceeds the remaining daily spending limit. Try a smaller request or wait for other calls to finish.'})}
-     return json(502,{error:/timeout|aborted/i.test(e?.name+' '+e?.message)&&!controller.signal.aborted?'The run took longer than CHAT_TIMEOUT allows.':'Run failed. Check model access and input length.'})
-   }
-   finally{
-     metrics.seconds+=(Date.now()-started)/1000;controller.abort();inFlight--
-     metrics.cost+=meter.cost;metrics.input+=meter.input;metrics.output+=meter.output
-     traces?.send(trace,{start:started,end:Date.now(),client:who,workflow:active.project.name,cost:meter.cost,input:meter.input,output:meter.output,status:res.statusCode},meter.calls)
-   }
+   const [code,reply]=await converse(data,who,visitor?req.headers.origin:undefined,res,data.stream===true,req.headers.traceparent,m=>usage=m)
+   return json(code,reply)
  })
  let closing=false
  server.on('close',()=>clearInterval(cleanup))
@@ -1765,5 +1822,5 @@ async function builtinTool(name,input,signal){
  if(name==='Read web page')return readWebPage(input?.url,signal,input?.question)
  throw Error('Unknown built-in tool: '+name)
 }
-if(typeof module!=='undefined')module.exports={agentRunSpace,agentTools,contextTokens,toolInput,textToolCalls,searchWeb,agentTurn,agentMessages,agentReply,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,conversationLog,chatWidget,httpTool,providerKey,chatCompletion,generateForServer,runConversation,mcpRequest,deploymentSpec,createAgentServer,webResearch,paperSearch,newsSearch,listPrices,usageTokens,usageCost,sendAction,smtpSend,createAgent,singleSignOn,traceExporter}
+if(typeof module!=='undefined')module.exports={mcpTool,mcpAnswer,agentRunSpace,agentTools,contextTokens,toolInput,textToolCalls,searchWeb,agentTurn,agentMessages,agentReply,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,conversationLog,chatWidget,httpTool,providerKey,chatCompletion,generateForServer,runConversation,mcpRequest,deploymentSpec,createAgentServer,webResearch,paperSearch,newsSearch,listPrices,usageTokens,usageCost,sendAction,smtpSend,createAgent,singleSignOn,traceExporter}
 

@@ -162,3 +162,29 @@ test('a temporary lock during chat save preserves the latest history after resta
  assert.equal(calls,3)
  assert.deepEqual(conversationLog(dir,0).loadThreads('v1'),threads)
 })
+
+test('a deployed agent is an MCP server: initialize, list its one tool, call it and continue the session',async t=>{
+  const dir=folder()
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const {url,call}=await start(t,dir)
+  const rpc=async(method,params,id=1,headers)=>(await call('/mcp',{jsonrpc:'2.0',id,method,...(params?{params}:{})},headers)).json()
+  assert.equal((await call('/mcp',{jsonrpc:'2.0',method:'initialize'},{})).status,401)
+  assert.equal((await fetch(url+'/mcp',{headers:{Authorization:'Bearer '+key}})).status,405)
+  const init=await rpc('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'test',version:'1'}})
+  assert.equal(init.result.protocolVersion,'2025-03-26')
+  assert.equal(init.result.serverInfo.title,'Guide')
+  assert.equal((await call('/mcp',{jsonrpc:'2.0',method:'notifications/initialized'})).status,202)
+  const {tools}=(await rpc('tools/list')).result
+  assert.deepEqual(tools.map(x=>x.name),['ask_guide'])
+  assert.deepEqual(tools[0].inputSchema.required,['message'])
+  const first=(await rpc('tools/call',{name:'ask_guide',arguments:{message:'When does the museum open?'}})).result
+  assert.equal(first.isError,undefined)
+  assert.match(first.structuredContent.answer,/opens at 9/)
+  assert.match(first.content[0].text,/session/)
+  const next=(await rpc('tools/call',{name:'ask_guide',arguments:{message:'And then?',session:first.structuredContent.session}},2)).result
+  assert.equal(next.structuredContent.session,first.structuredContent.session)
+  assert.equal((await rpc('tools/call',{name:'other',arguments:{message:'x'}})).error.code,-32602)
+  assert.equal((await rpc('tools/call',{name:'ask_guide',arguments:{}})).error.code,-32602)
+  assert.equal((await rpc('resources/list')).error.code,-32601)
+  assert.equal((await rpc('ping')).result && 'ok','ok')
+})

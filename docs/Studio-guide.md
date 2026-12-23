@@ -259,6 +259,10 @@ Choose **Deploy → New server** to download a ZIP. Nothing is uploaded by this 
 3. Follow SETUP.md to launch the package with Node or Docker Compose. The service listens on the host's loopback port 8080. Use a dedicated HTTPS origin and a reverse proxy with access and traffic limits. Keep the Studio editor on your own computer.
 4. Chat users open the server address and enter AGENT_TOKEN. For updates, choose **Deploy → Existing server** in Studio, enter your trusted HTTPS address and DEPLOY_TOKEN, then check the server. Review the destination and current workflow name before replacing it. Never send the deployment token to a third-party model API.
 
+**Use the agent from other apps.** Every agent server is also an [MCP](https://modelcontextprotocol.io) server at `/mcp`, so Claude, ChatGPT, Cursor, VS Code or n8n can use the agent as a tool. Give the app the address `https://<your server>/mcp` and the header `Authorization: Bearer <key>`, using AGENT_TOKEN or a key from ACCESS_KEYS. The tool takes a message, and a session to continue a conversation. It counts toward the same spending limits and transcripts as the chat page. Agents with a Human approval step can't answer this way, because nobody is there to approve.
+
+Agents deployed on this computer can be used the same way by apps on this computer while Studio runs: in **Deployments**, choose **Use in other apps** and copy the settings into the app. They contain the agent's address and its own access key. **Stop use in other apps** removes the key.
+
 Each server runs one workflow. A replacement clears in-memory sessions. Back up data/workflow.json before updating. Remote chat keeps memory only for agents with a memory component and doesn't save detailed Studio traces. The server URL is remembered only for the current Studio tab session. This is a self-hosted option for small trusted teams. It does not provision hosting or configure DNS or TLS.
 
 ### Production settings for the agent server

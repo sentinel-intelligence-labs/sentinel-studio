@@ -1,6 +1,6 @@
 // Desktop-only publisher. Never mounts on the hosted team server.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply}=require('../web/runtime/remote')
+const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer}=require('../web/runtime/remote')
 const security=require('./security')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
@@ -22,7 +22,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    fs.writeFileSync(teamFile(id)+'.tmp',JSON.stringify(rows.slice(-32)),{mode:0o600})
    fs.renameSync(teamFile(id)+'.tmp',teamFile(id))
  }
- const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{})})
+ const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{}),...(r.mcp?{mcp:r.mcp.key}:{})})
  const save=r=>{
    fs.mkdirSync(root,{recursive:true})
    fs.writeFileSync(file(r.id)+'.tmp',JSON.stringify(r),{mode:0o600})
@@ -73,6 +73,11 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      r.share={code:crypto.randomBytes(24).toString('base64url'),date}
    }else if(data.action==='unshare'){
      delete r.share
+   }else if(data.action==='connect'){
+     // Use in other apps: an access key for this agent's MCP address. Connecting again replaces the key.
+     r.mcp={key:crypto.randomBytes(24).toString('base64url'),date}
+   }else if(data.action==='disconnect'){
+     delete r.mcp
    }else if(data.action==='pause')r.status='Paused'
    else if(data.action==='resume'){
      await compile(r.versions.find(v=>v.number===r.live).project)
@@ -111,11 +116,46 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
     {role:'user',content:(r.passages?'Reference material:\n'+r.passages+'\n\n':'')+r.input}]
    return (await device.generate(r.model,messages,signal,{temperature:r.temperature,limit:r.limit,json:r.json})).answer
  }
+ // An agent as an MCP server for apps on this computer, such as Claude Desktop, Cursor or VS Code:
+ // POST /apps/<id>/mcp with the agent's access key. Browsers are refused, so websites cannot use it.
+ async function mcp(req,res,id,json){
+   if(req.headers.origin)return json(403,{error:'Browsers cannot use this address.'})
+   if(req.method!=='POST')return json(405,{error:'Use POST: this MCP server answers JSON-RPC requests.'})
+   const r=read(id)
+   if(!r?.mcp)return json(404,{error:'Turn on Use in other apps for this agent in Deployments.'})
+   if(!security.sameSecret(req.headers.authorization,'Bearer '+r.mcp.key))return json(401,{error:'Access denied. Send the agent\'s access key as a Bearer token.'})
+   let msg
+   try{
+     let body='';req.setEncoding('utf8')
+     for await(const chunk of req){body+=chunk;if(body.length>520000)return json(413,{error:'Request too large.'})}
+     msg=JSON.parse(body)
+   }catch{return json(400,{jsonrpc:'2.0',id:null,error:{code:-32700,message:'Parse error'}})}
+   const project=r.versions.find(v=>v.number===r.live).project
+   const out=await mcpAnswer(msg,project,r.live,async data=>{
+     if(r.status!=='Live')return [409,{error:'This agent is paused in Deployments.'}]
+     if((inflight.get(id)||0)>=4)return [429,{error:'Busy. Try again shortly.'}]
+     if(!running.has(id))running.set(id,await compile(project))
+     const spec=running.get(id),settings=env?await env():{}
+     for(const map of [spec.threads,spec.pending])for(const [key,val] of map)if(val.until<=Date.now())map.delete(key)
+     const controller=new AbortController()
+     res.on('close',()=>{if(!res.writableFinished)controller.abort()})
+     inflight.set(id,(inflight.get(id)||0)+1)
+     try{
+       const reply=await runConversation(spec,data,AbortSignal.any([controller.signal,AbortSignal.timeout(900000)]),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
+       return [reply.error?409:200,reply]
+     }catch(e){return [502,{error:e.code?'Check the Studio data folder.':e.message}]}
+     finally{inflight.set(id,inflight.get(id)-1);controller.abort()}
+   })
+   if(!out){res.writeHead(202);return res.end()}
+   return json(out.status,out.body)
+ }
  // network=true serves people on the local network: only shared agents, only with the share code.
  async function handle(req,res,network=false){
    const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
    res.setHeader('Cache-Control','no-store')
    res.setHeader('X-Content-Type-Options','nosniff')
+   const tool=req.url.match(/^\/apps\/([0-9a-f-]{36})\/mcp$/)
+   if(tool)return network?json(404,{error:'Unknown agent.'}):mcp(req,res,tool[1],json)
    const admin=req.url==='/releases'&&!network
    const id=req.url.startsWith('/apps/')?req.url.slice('/apps/'.length):''
    if(!admin&&!valid(id))return json(404,{error:'Unknown agent.'})

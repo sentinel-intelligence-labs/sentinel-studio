@@ -10,7 +10,7 @@ async function setup(t,device={status:()=>({models:[]})}){
  await new Promise(r=>server.listen(0,'127.0.0.1',r))
  t.after(()=>{server.close();fs.rmSync(root,{recursive:true,force:true})})
  const origin='http://127.0.0.1:'+server.address().port
- return {restart(){handler=releases(device,root)},async post(body,route='/releases',from=origin){
+ return {origin,restart(){handler=releases(device,root)},async post(body,route='/releases',from=origin){
    const response=await fetch(origin+route,{method:'POST',headers:{Origin:from,'Content-Type':'application/json'},body:JSON.stringify(body)})
    return {code:response.status,...await response.json()}
  }}
@@ -188,4 +188,27 @@ test('a local deployment runs an autonomous agent in Studio workspaces and links
  const lines=(await res.text()).trim().split('\n').map(l=>JSON.parse(l))
  assert.deepEqual(lines.filter(l=>l.step).map(l=>l.step),['Writer · Writing · note.txt','Writer · Sharing · note.txt','Writer · Shared · note.txt'])
  assert.match(lines.at(-1).answer,/Saved the note\./)
+})
+
+test('a local deployment can be used by apps on this computer over MCP with its own access key',async t=>{
+ const {post,origin}=await setup(t)
+ const made=await post({action:'publish',project:flow('Uppercase')})
+ const route=origin+'/apps/'+made.id+'/mcp'
+ const call=(body,headers={})=>fetch(route,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)})
+ const ask={jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'ask_demo',arguments:{message:'Hi'}}}
+ assert.equal((await call(ask)).status,404)
+ const on=await post({action:'connect',id:made.id,revision:made.revision})
+ assert.match(on.mcp,/^[\w-]{32}$/)
+ const auth={Authorization:'Bearer '+on.mcp}
+ assert.equal((await call(ask)).status,401)
+ assert.equal((await call(ask,{...auth,Origin:'https://example.com'})).status,403)
+ const tools=(await (await call({jsonrpc:'2.0',id:1,method:'tools/list'},auth)).json()).result.tools
+ assert.deepEqual(tools.map(x=>x.name),['ask_demo'])
+ assert.equal((await (await call(ask,auth)).json()).result.structuredContent.answer,'HI')
+ const again=await post({action:'connect',id:made.id,revision:on.revision})
+ assert.notEqual(again.mcp,on.mcp)
+ assert.equal((await call(ask,auth)).status,401)
+ const off=await post({action:'disconnect',id:made.id,revision:again.revision})
+ assert.equal(off.mcp,undefined)
+ assert.equal((await call(ask,{Authorization:'Bearer '+again.mcp})).status,404)
 })
