@@ -6,7 +6,7 @@
 <button id="projects" title="Projects" aria-label="Projects"></button><nav id="menus" aria-label="Main menu"></nav>
 <div class="actions"><button id="undo" title="Undo (Ctrl+Z)"></button><button id="redo" title="Redo (Ctrl+Y)"></button><i></i><button id="models" class="outline"></button><button id="security"></button><button class="outline" id="deploy" title="Deploy agent" hidden></button><button class="primary" id="run"></button></div>
 </header>
-<div id="workspace"><div id="tabs"></div><button id="newTab" title="New tab"></button><span id="saved"></span><button id="viewMode" title="Switch between simple and advanced settings"></button><button id="tracking"></button></div>
+<div id="workspace"><div id="tabs"></div><button id="newTab" title="New tab"></button><span id="saved"></span><button id="viewMode" title="Switch between simple and advanced settings"></button><button id="codeView" title="Show the project as code" aria-pressed="false"></button><button id="tracking"></button></div>
 <main>
 <aside id="library"><div class="heading">Components<button id="collapse" title="Collapse components"></button></div>
 <label class="search"><span id="glass"></span><input type="search" id="filter" placeholder="Find components…" aria-label="Search components"></label>
@@ -19,11 +19,12 @@
 <button id="inspect" class="bar" title="Show properties"></button>
 <button class="bar" id="guide"></button><div id="toast" role="status"></div>
 </section>
+<aside id="codePane" hidden aria-label="Project as code"><div class="codeHead"><b>Code</b><small>YAML</small><button class="outline" id="codeCopy">Copy</button><button class="outline" id="codeDownload">Download</button><button id="codeClose" title="Close code" aria-label="Close code"></button></div><div id="codeHost"></div><p id="codeStatus" role="status"></p></aside>
 <aside id="panel"></aside></main>
 <section hidden id="home" aria-label="Project library"></section>
 <div id="saveWarning" hidden role="alert"></div>
 <div id="popup" hidden></div>
 
 <dialog id="modal"></dialog>
-<input hidden type="file" accept=".json" id="importFile">
-<script src="session.js"></script><script src="vendor/icons.js"></script><script src="automation.js"></script><script src="designer.js"></script><script src="home.js"></script><script src="sources.js"></script><script src="runtime/security.js"></script><script src="runtime/tools/weather.js"></script><script src="runtime/tools/calculator.js"></script><script src="runtime/tools/date-time.js"></script><script src="runtime/tools/table.js"></script><script src="runtime/tools/read-web-page.js"></script><script src="runtime/tools/currency.js"></script><script src="runtime/tools/index.js"></script><script src="runtime/engine.js"></script><script src="app.js"></script><script src="tools.js"></script><script src="navigation.js"></script><script src="workspace.js"></script><script src="enterprise.js"></script><script src="templates.js"></script><script src="runtime/chart.js"></script><script src="runtime/importers.js"></script><script src="runner.js"></script><script src="runtime/remote.js"></script><script src="runtime/autonomy.js"></script><script src="runtime/workspace.js"></script><script src="deploy.js"></script></body></html>
+<input hidden type="file" accept=".json,.yaml,.yml" id="importFile">
+<script src="session.js"></script><script src="vendor/icons.js"></script><script src="automation.js"></script><script src="designer.js"></script><script src="home.js"></script><script src="sources.js"></script><script src="runtime/security.js"></script><script src="runtime/tools/weather.js"></script><script src="runtime/tools/calculator.js"></script><script src="runtime/tools/date-time.js"></script><script src="runtime/tools/table.js"></script><script src="runtime/tools/read-web-page.js"></script><script src="runtime/tools/currency.js"></script><script src="runtime/tools/index.js"></script><script src="runtime/engine.js"></script><script src="app.js"></script><script src="tools.js"></script><script src="navigation.js"></script><script src="workspace.js"></script><script src="enterprise.js"></script><script src="templates.js"></script><script src="runtime/chart.js"></script><script src="runtime/importers.js"></script><script src="runtime/project-code.js"></script><script src="runner.js"></script><script src="runtime/remote.js"></script><script src="runtime/autonomy.js"></script><script src="runtime/workspace.js"></script><script src="deploy.js"></script><script src="codeview.js"></script></body></html>

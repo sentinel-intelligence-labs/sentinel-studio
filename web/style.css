@@ -643,3 +643,10 @@ body.running #panel #compose .example,body.running #panel #secondCase{display:no
 #taskBoard>.runTotals{display:block;color:#667085;font-size:11px;padding:2px 0}
 #scheduleBox{margin:10px 0}#scheduleBox>p{font-size:13px}.scheduleRow{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 10px;align-items:end;border-top:1px solid #e3e9f3;padding-top:8px;margin-top:8px}.scheduleRow label:has(textarea){grid-column:1/-1}.scheduleRow>button{justify-self:start;margin-bottom:12px}
 .runRow{margin:8px 0}.runRow .msg{max-height:260px;overflow:auto;margin:4px 0}
+#codeView{color:#61718a;font-size:12px;border-left:1px solid #d9dfeb;border-radius:0;padding:4px 0 4px 16px;margin-right:16px}#codeView[aria-pressed="true"]{color:#2353a1;font-weight:650}
+#codePane{width:min(44vw,620px);min-width:340px;border-left:1px solid var(--line);display:flex;flex-direction:column}#codePane[hidden]{display:none}
+.codeHead{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}.codeHead small{color:#61718a;margin-right:auto}.codeHead button{font-size:12px;padding:5px 10px}
+#codeHost{flex:1;min-height:0}#codeHost .CodeMirror{height:100%;font:12.5px/1.55 ui-monospace,"Cascadia Code",Consolas,monospace;color:#172340}#codeHost .CodeMirror-gutters{background:#f6f8fc;border-right:1px solid var(--line)}
+.codeErrorLine{background:#fdecec}#codeStatus{margin:0;padding:8px 12px;font-size:12px;color:#476082;border-top:1px solid var(--line);min-height:34px}#codeStatus.error{color:#b42318}
+@media(max-width:1000px){#codePane{position:absolute;right:0;top:101px;bottom:0;z-index:3;max-width:92vw;box-shadow:-8px 0 20px #2135580c}}
+.inlineCode{height:auto;min-height:90px;border:1px solid #d2deed;border-radius:8px;font:12.5px/1.5 ui-monospace,"Cascadia Code",Consolas,monospace;margin:4px 0}.inlineCode .CodeMirror-scroll{min-height:90px;max-height:320px}.inlineCode .CodeMirror-gutters{background:#f6f8fc;border-radius:8px 0 0 8px}

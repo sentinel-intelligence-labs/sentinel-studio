@@ -132,6 +132,37 @@ await c('#confirm')
 assert.ok(await p.evaluate(()=>graph.name.startsWith('Imported helper')&&graph.nodes.some(n=>n.type==='agent'&&n.name==='Helper'&&n.model==='gpt-5'&&n.toolMode==='Automatic')&&graph.nodes.some(n=>n.type==='tool'&&n.value==='Web research')&&graph.nodes.some(n=>n.type==='note'&&/handoffs/.test(n.value))&&graph.nodes.every(n=>typeof n.x==='number')))
 assert.match(await txt('#toast'),/1 item to check/)
 await menu('Tabs','Close tab')
+// The Code view: editing the YAML updates the canvas, canvas changes update the code, and mistakes show on their line.
+await c('#codeView');await p.waitForSelector('#codeHost .CodeMirror')
+assert.match(await p.evaluate(()=>codeEditor.getValue()),/\nsteps:\n/)
+const renamed=await p.evaluate(()=>{
+ const cm=codeEditor,lines=cm.getValue().split('\n'),at=lines.indexOf('    type: agent')
+ const key=lines.slice(0,at).reverse().find(l=>/^  [a-z]/.test(l)).trim().slice(0,-1)
+ cm.focus()
+ if(lines[at+1].startsWith('    name: '))cm.replaceRange('    name: Renamed in code',{line:at+1,ch:0},{line:at+1,ch:lines[at+1].length},'+input')
+ else cm.replaceRange('\n    name: Renamed in code',{line:at,ch:lines[at].length},undefined,'+input')
+ return [...codeKeysMap].find(([,k])=>k===key)[0]
+})
+await p.waitForFunction(id=>graph.nodes.find(n=>n.id===id)?.name==='Renamed in code',renamed)
+assert.match(await txt('#codeStatus'),/Applied/)
+await p.evaluate(()=>{const cm=codeEditor,line=cm.getValue().split('\n').findIndex(l=>l==='    type: agent');cm.replaceRange('    type: agnet',{line,ch:0},{line,ch:15},'+input')})
+await p.waitForFunction(()=>/has type “agnet”/.test(document.querySelector('#codeStatus').textContent))
+assert.ok(await p.isVisible('#codeHost .codeErrorLine'))
+await p.evaluate(()=>{codeEditor.undo();codeEditor.getInputField().blur()})
+await p.waitForFunction(()=>!document.querySelector('#codeStatus').classList.contains('error'))
+await p.evaluate(id=>{node(id).name='Renamed on canvas';save()},renamed)
+await p.waitForFunction(()=>codeEditor.getValue().includes('    name: Renamed on canvas'))
+await c('#codeClose');assert.ok(await p.locator('#codePane').isHidden())
+// Code in Function steps gets the editor; the textarea still receives every edit, within its length limit.
+assert.ok(await p.evaluate(async()=>{
+ const area=document.createElement('textarea');area.maxLength=20;area.value='print(1)'
+ let seen='';area.oninput=()=>seen=area.value;document.body.append(area)
+ codeArea(area,'Python');await new Promise(r=>setTimeout(r,300))
+ const box=area.nextSibling,cm=box.CodeMirror
+ cm.replaceRange('\nprint(2)',{line:0,ch:8});cm.replaceRange('x'.repeat(50),{line:1,ch:8})
+ const ok=box.classList.contains('inlineCode')&&seen==='print(1)\nprint(2)'&&cm.getOption('mode')==='python'
+ box.remove();area.remove();return ok
+}))
 console.log('menus OK')
 await c('#tracking');await c('#traceToggle');await c('#traceToggle');await c('#panel .close')
 await c('#projects');await c('#resumeProject')

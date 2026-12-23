@@ -625,27 +625,43 @@ function security(){
 function exportGraph(){
   download(graph.name+'.json',createWorkflow.canonical(graph))
 }
+// The checks a project must pass before it opens: known step types, settings of the right type, unique ids and
+// connections the canvas allows. Used by Open and by the Code view; the message names what to fix.
+function checkProjectShape(g){
+ if(typeof g?.name!=='string'||!Array.isArray(g.nodes)||!Array.isArray(g.edges))throw Error('A project needs a name, steps and connections.')
+ if(g.nodes.length>300)throw Error('A project can have up to 300 steps.')
+ const ids=new Map()
+ for(const n of g.nodes){
+ if(n.type==='skill'&&n.name==='Skill')n.name='Tools'
+ const what=(typeof n.name==='string'&&n.name)||n.type||'A step'
+ if(typeof n.type!=='string'||!Object.hasOwn(types,n.type))throw Error(what+' has an unknown type.')
+ if(typeof n.name!=='string')throw Error('Each step needs a name.')
+ if(n.model!==undefined&&typeof n.model!=='string')throw Error(what+': model must be text.')
+ if(n.systemPrompt!==undefined&&typeof n.systemPrompt!=='string')throw Error(what+': systemPrompt must be text.')
+ if(!Number.isFinite(n.x)||!Number.isFinite(n.y)||typeof n.id!=='string'||!/^[\da-f-]+$/i.test(n.id)||ids.has(n.id))throw Error(what+' has an invalid id or position.')
+ const wrong=Object.keys(defaults[n.type]).find(k=>k!=='steps'&&typeof n[k]!=='string')
+ if(wrong)throw Error(what+': '+wrong+' must be text.')
+ if(isRecipe(n))createWorkflow(g).validateSteps(n.steps)
+ if(n.bindings!==undefined&&(!Array.isArray(n.bindings)||n.bindings.some(b=>typeof b?.from!=='string'||typeof b.field!=='string'||typeof b.label!=='string')))throw Error(what+': each input under bindings needs from, field and label.')
+ if(n.rules!==undefined&&(!Array.isArray(n.rules)||n.rules.some(r=>typeof r?.target!=='string'||typeof r.topic!=='string')))throw Error(what+': each route under rules needs a target and a topic.')
+ ids.set(n.id,n)
+ }
+ if(g.edges.some(e=>!Array.isArray(e)||e.length!==2))throw Error('Each connection joins two steps.')
+ for(const [a,b] of g.edges)if(a===b||!ids.has(a)||!ids.has(b)||!ports(ids.get(a)).out||!ports(ids.get(b)).in||(config(ids.get(a))&&ids.get(b).type!=='agent'))throw Error((ids.get(b)?.name||'A step')+' cannot take input from '+(ids.get(a)?.name||'that step')+'.')
+}
 $('importFile').onchange=async e=>{
  let file=e.target.files[0];if(!file)return;e.target.value=''
  try{
- let g=JSON.parse(await file.text()),ids=new Map()
- if(typeof g.name!=='string'||!Array.isArray(g.nodes)||g.nodes.length>300)throw Error()
- for(let n of g.nodes){
- if(n.type==='skill'&&n.name==='Skill')n.name='Tools'
- if(n.model!==undefined&&typeof n.model!=='string')throw Error()
- if(n.systemPrompt!==undefined&&typeof n.systemPrompt!=='string')throw Error()
- if(typeof n.type!=='string'||!Object.hasOwn(types,n.type)||typeof n.name!=='string'||!Number.isFinite(n.x)||!Number.isFinite(n.y)||typeof n.id!=='string'||!/^[\da-f-]+$/i.test(n.id)||ids.has(n.id)||Object.keys(defaults[n.type]).some(k=>k!=='steps'&&typeof n[k]!=='string'))throw Error()
- if(isRecipe(n))createWorkflow(g).validateSteps(n.steps)
- if(n.bindings!==undefined&&(!Array.isArray(n.bindings)||n.bindings.some(b=>typeof b?.from!=='string'||typeof b.field!=='string'||typeof b.label!=='string')))throw Error()
- if(n.rules!==undefined&&(!Array.isArray(n.rules)||n.rules.some(r=>typeof r?.target!=='string'||typeof r.topic!=='string')))throw Error()
- ids.set(n.id,n)
- }
- for(let [a,b] of g.edges)if(a===b||!ids.has(a)||!ids.has(b)||!ports(ids.get(a)).out||!ports(ids.get(b)).in||(config(ids.get(a))&&ids.get(b).type!=='agent'))throw Error()
- if(!Array.isArray(g.edges)||g.edges.some(e=>!Array.isArray(e)||e.length!==2))throw Error()
+ const text=await file.text()
+ // A project saved as code (File → Export as YAML, or written by hand) opens too.
+ let g
+ if(/\.ya?ml$/i.test(file.name)){await loadCodeEditor();g=placeSteps(codeToProject(text,null,{defaults:codeDefaults}).project)}
+ else g=JSON.parse(text)
+ checkProjectShape(g)
  delete g.placeholder
  newProject(inlineSettings(g))
  hideHome()
- }catch{dialog('Cannot open file','<p>Choose a project JSON file exported from Studio. Extract ZIP backups before importing.</p>')}
+ }catch(err){dialog('Cannot open file','<p>Choose a project file exported from Studio, as JSON or YAML. Extract ZIP backups before importing.</p>'+(err?.message&&!/JSON|Unexpected/.test(err.message)?'<p>'+esc(err.message)+'</p>':''))}
 }
 function tool(p){pan=p;$('canvas').classList.toggle('panning',p);$('selectTool').classList.toggle('on',!p);$('panTool').classList.toggle('on',p);$('canvas').style.cursor=p?'grab':''}
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
@@ -1034,6 +1050,7 @@ function recipeEditor(type,point,n){
        code.setAttribute('aria-label',s.op+' code');code.maxLength=4000;code.rows=5;code.spellcheck=false;code.value=s.a||''
        code.oninput=()=>{s.a=code.value;preview()}
        line.querySelector('.opArgs').append(code)
+       codeArea(code,s.op)
      }
      line.querySelector('select').onchange=e=>{
        const op=e.target.value

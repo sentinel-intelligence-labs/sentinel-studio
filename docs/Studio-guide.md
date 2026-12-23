@@ -310,6 +310,14 @@ From a checkout, `node scripts/studio-cli.cjs` offers the same for CI:
 
 Actions are never sent during these tests.
 
+### Edit the workflow as code
+
+Click **Code** in the top bar to open the workflow as YAML beside the canvas. Each step is listed under a short key, with `from:` for its inputs and `uses:` for the models, knowledge and tools it uses. Settings left at their default are not written out.
+
+Changes go both ways. Edit the YAML and the canvas updates as you type. Edit the canvas and the YAML follows. If a line has a mistake, Studio marks it and keeps the last working version until you fix it, and **Undo** reverts a change made in code. **Copy** puts the YAML on the clipboard, and **Download** saves it as a .studio.yaml file. **File → Open file…** accepts .yaml files as well as .json, and places the steps on the canvas for you.
+
+Function steps that run Python or JavaScript have a code editor with syntax highlighting.
+
 ### Connected folders and websites
 
 In the desktop edition a knowledge base can stay in sync with a folder or a website. Select the knowledge block, open **Add a source** and enter either:
