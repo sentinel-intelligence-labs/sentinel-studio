@@ -1,0 +1,23 @@
+{
+  "name": "sentinel-studio",
+  "private": true,
+  "description": "Visual editor for building, testing and deploying AI agents.",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "start:team": "node pro/start-team.cjs",
+    "test": "node --test",
+    "check:browser": "node scripts/check-browser.cjs",
+    "smoke": "node scripts/browser-smoke.cjs",
+    "smoke:customer": "node scripts/customer-review.cjs",
+    "smoke:deploy": "node scripts/deployment-smoke.cjs",
+    "package": "powershell -ExecutionPolicy Bypass -File scripts/package-pilot.ps1",
+    "bench:tools": "node benchmarks/tool-prompts.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

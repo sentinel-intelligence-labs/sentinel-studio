@@ -1,0 +1,751 @@
+const teamSession=window.studioTeam
+// Desktop edition: projects live in the Studio data folder on this computer.
+const diskSession=teamSession?undefined:window.studioDisk
+const schemaVersion=1
+const studioHeaders=()=>({'Content-Type':'application/json',...(teamSession?{'X-Studio-User':teamSession.name}:{})})
+let firstRun=false,migrating=false,dirty=false,writing=false,blocked=false,queued='',lastSaved='',saveTimer
+function emptyTab(){return {...starter(true),placeholder:true}}
+function loadProjects(){
+ let data,reason='Could not load your saved workspace. Reload Studio or export any new work before leaving.'
+ try{
+   if(teamSession===undefined)throw Error('Workspace unavailable')
+   if(diskSession?.error){reason=diskSession.error;throw Error(reason)}
+   if(teamSession)data=teamSession.workspace
+   else if(diskSession?.workspace)data=diskSession.workspace
+   else{
+     const saved=localStorage.getItem('studio-tabs'),old=localStorage.getItem('sentinel-v1')
+     data=saved?JSON.parse(saved):old?{projects:[JSON.parse(old)],index:0}:null
+     // First start with disk storage: copy the browser workspace into the data folder. The browser copy stays as a fallback.
+     migrating=!!(diskSession&&data)
+   }
+   if(data&&(!Array.isArray(data.projects)||!data.projects[data.index]||!data.projects.every(p=>Array.isArray(p.nodes)&&Array.isArray(p.edges))))throw Error()
+   if(data?.schemaVersion>schemaVersion){reason='This workspace was saved by a newer version of Studio. Update Studio before editing it.';throw Error(reason)}
+ }catch{
+   blocked=true
+   setTimeout(()=>saveProblem(reason))
+   data=null
+ }
+ firstRun=!data
+ if(!data)data={projects:[emptyTab()],index:0}
+ if(!Array.isArray(data.closed))data.closed=[]
+ // Stable ids let one project call another as a tool. New ids are saved right away so references survive a reload.
+ const ids=new Set()
+ let assigned=false
+ for(const p of [...data.projects,...data.closed]){
+   if(typeof p.id!=='string'||ids.has(p.id)){p.id=crypto.randomUUID();assigned=true}
+   ids.add(p.id)
+ }
+ data.schemaVersion=schemaVersion
+ lastSaved=firstRun||migrating||assigned?'':JSON.stringify(data)
+ if((migrating||assigned)&&!blocked)setTimeout(()=>persistProjects())
+ return data
+}
+function backupProjects(){
+   const files={}
+   workspace.projects.concat(workspace.closed).filter(g=>!g.placeholder).forEach((g,i)=>{
+     const slug=g.name.replace(/[^a-z0-9_-]+/gi,'-').slice(0,60)
+     files['project-'+(i+1)+'-'+slug+'.json']=JSON.stringify(g)
+   })
+   const a=document.createElement('a')
+   a.href=URL.createObjectURL(zipFiles(files));a.download='Studio-backup.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+function saveProblem(reason,retry=false){
+ dirty=true
+ $('saved').textContent='Not saved'
+ $('saveWarning').hidden=false
+ $('saveWarning').innerHTML='<span>'+esc(reason)+'</span><button id="backupAll">Download backup</button>'+(retry?'<button id="retrySave">Retry</button>':'')
+ $('backupAll').onclick=backupProjects
+ if(retry)$('retrySave').onclick=()=>{blocked=false;persistProjects()}
+}
+function markSaved(){
+ dirty=false;$('saveWarning').hidden=true
+ $('saved').innerHTML=icon('CloudCheck',16)+(teamSession?'Saved to server':diskSession?'Saved on this computer':'Saved in browser')
+}
+function persistProjects(){
+ if(blocked)return
+ const text=JSON.stringify(workspace)
+ if(teamSession||diskSession){
+   queued=text
+   if(!writing&&text===lastSaved){clearTimeout(saveTimer);markSaved();return}
+   dirty=true;$('saved').textContent='Saving…'
+   clearTimeout(saveTimer)
+   saveTimer=setTimeout(syncTeam,250)
+   return
+ }
+ try{
+   if(localStorage.getItem('studio-tabs')!==text)localStorage.setItem('studio-tabs',text)
+   lastSaved=text;markSaved()
+ }catch{saveProblem('Browser storage is full or unavailable. Back up your projects before closing Studio.',true)}
+}
+async function syncTeam(){
+ if(writing||blocked||!dirty)return
+ const text=queued,remote=teamSession||diskSession
+ writing=true
+ try{
+   const result=await fetch('/workspace',{method:'POST',headers:{...studioHeaders(),'If-Match':remote.version},body:text,signal:AbortSignal.timeout(15000)})
+   if(result.status===409||result.status===401){
+     blocked=true
+     return saveProblem(result.status===409?'Another window saved a newer workspace. Download your changes, then reload.':'Your session ended. Download your changes, then sign in again.')
+   }
+   if(result.status===413){blocked=true;return saveProblem('Workspace too large. Back up your projects and reduce the notes.',true)}
+   if(!result.ok)throw Error()
+   remote.version=(await result.json()).version
+   lastSaved=text
+   migrating=false
+   if(queued===text)markSaved()
+ }catch{blocked=true;saveProblem(diskSession?'Cannot save to the Studio data folder. Check that Studio is running and the folder is writable, then retry.':'Cannot reach Studio. Check your connection and retry.',true)}
+ finally{writing=false;if(!blocked&&dirty)void syncTeam()}
+}
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}})
+window.addEventListener('storage',e=>{
+ if(!teamSession&&!diskSession&&e.key==='studio-tabs'&&e.newValue!==lastSaved){
+   blocked=true
+   saveProblem('This workspace changed in another browser tab. Back up any edits and reload.')
+ }
+})
+function hideHome(){
+ $('home').hidden=true
+ fit()
+}
+function openSaved(i){
+ const n=workspace.projects.length
+ if(i<n)activate(i)
+ else newProject(workspace.closed.splice(i-n,1)[0])
+}
+// True until a personal Studio has any way to generate answers. Team servers configure models centrally.
+function needsModel(){
+ if(teamSession)return false
+ return !keys.size&&![...savedKeys].some(k=>!k.startsWith('conn:')&&k!=='Tavily')&&(!workspace.defaultModel||workspace.defaultModel===models[0])
+}
+function openHome(){
+ if(busy)return
+ const home=$('home')
+ home.hidden=false
+ const items=workspace.projects.concat(workspace.closed)
+ home.innerHTML=`<div class="homeNav"><div id="homeBrand"></div>
+ <div class="flex"><button class="outline" id="homeConnections" title="Model keys, approved APIs, tools and deployment servers">${icon('KeyRound',16)} Keys &amp; connections</button><button id="importProject" class="outline">${icon('FolderOpen',16)} Import project</button>
+ ${teamSession?'<button id="logout" title="Sign out '+esc(teamSession.name)+'">Sign out</button>':''}</div></div>
+ <div class="homeBody"><div class="welcome">
+ <div><div class="eyebrow">${teamSession?'TEAM WORKSPACE · '+esc(teamSession.name):'SENTINEL STUDIO'}</div>
+ <h1>What would you like to build?</h1>
+ <p>Describe a task in everyday language, then review the steps before trying your agent.</p>
+ <div class="kitList"><button class="primary" id="describeAgent">${icon("Sparkles")} Create an agent</button><button id="generalAssistant">${icon("Bot")} General assistant</button><button id="chooseKit">${icon("LayoutTemplate")} Explore templates</button><button id="blankProject">${icon("Plus")} Blank canvas</button></div></div>
+ <div class="miniFlow" aria-hidden="true"><span>${icon('MessageSquareText',24)}Question</span><i></i><span>${icon('Bot',32)}Agent</span><i></i><span>${icon('MessageSquareReply',24)}Answer</span></div>
+ </div>
+ ${needsModel()?`<div class="setupCard" id="setupCard"><div><h2>${icon('KeyRound',20)} First, connect an AI model</h2><p>Choose an API provider and enter your key, or run a model on this computer.</p></div>
+ <div class="kitList"><button class="primary" data-setup="API">Connect API</button>${location.protocol==='http:'?'<button data-setup="On device">Use this computer</button>':''}</div></div>`:''}
+ <div class="projectsHeading"><h2>My projects</h2>${teamSession?'<button id="teamReleases">Team releases</button>':''}${!teamSession&&location.protocol==='http:'?'<button id="homeDeployments">Local deployments</button>':''}<button id="exportAll">${icon('Download',16)}Export projects</button></div>
+ <div id="projectList">${items.map((g,i)=>g.placeholder?'':`<div class="projectRow"><button data-open="${i}">${icon('Workflow')}<span>${esc(g.name)}</span><small>${g.nodes.filter(n=>n.type==='agent').length} ${g.nodes.filter(n=>n.type==='agent').length===1?'agent':'agents'} · ${i<workspace.projects.length?'Open tab':'Saved'}</small>${icon('ChevronRight',16)}</button>${i>=workspace.projects.length?'<button title="Delete project" class="danger" data-delete="'+i+'">'+icon('Trash2',16)+'</button>':''}</div>`).join('')||'<p>Your projects will appear here.</p>'}</div>
+ <p class="storageHint">${teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects are saved in the Studio data folder on this computer.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.'} Closing a tab keeps its project here. Export projects downloads the workflows as JSON files in a ZIP.</p>
+ </div>`
+ $('exportAll').disabled=!items.some(g=>!g.placeholder)
+ if(!graph.placeholder){
+   const back=document.createElement('button')
+   back.className='outline';back.id='resumeProject';back.textContent='Back to editor'
+   back.onclick=hideHome;$('homeConnections').before(back)
+ }
+ $('homeBrand').append(document.querySelector('header .brand').cloneNode(true))
+ $('importProject').onclick=()=>$('importFile').click()
+ $('homeConnections').onclick=connections
+ home.querySelectorAll('[data-setup]').forEach(b=>b.onclick=()=>{
+   setupModel(null)
+   document.querySelector('.segments [data-mode="'+b.dataset.setup+'"]')?.click()
+   $('modal').addEventListener('close',()=>{if(!$('home').hidden&&!needsModel())$('setupCard')?.remove()},{once:true})
+ })
+ $('describeAgent').onclick=()=>describeBuild()
+ $('generalAssistant').onclick=()=>chooseCapabilities()
+ $('chooseKit').onclick=templates
+ $('blankProject').onclick=blankProject
+ if($('teamReleases'))$('teamReleases').onclick=()=>teamReleases()
+ if($('homeDeployments'))$('homeDeployments').onclick=()=>deploymentManager()
+ $('exportAll').onclick=backupProjects
+ if($('logout'))$('logout').onclick=async()=>{
+   await syncTeam()
+   if(dirty&&!confirm('Some changes are not saved. Sign out and discard unsaved edits?'))return
+   dirty=false
+   const form=document.createElement('form');form.method='POST';form.action='/logout';document.body.append(form);form.submit()
+ }
+ home.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openSaved(+b.dataset.open))
+ home.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
+   const index=+b.dataset.delete-workspace.projects.length
+   dialog('Delete saved project?','<p>This permanently removes '+esc(workspace.closed[index].name)+' from this workspace. Back up any work you want to keep first.</p>','Delete project',()=>{
+     if(!teamSession)for(const m of workspace.closed[index].nodes.filter(n=>n.type==='memory')){
+       try{localStorage.removeItem('studio-memory:'+m.id)}catch{}
+     }
+     if(!teamSession)for(const n of workspace.closed[index].nodes.filter(n=>n.behavior==='Supervisor')){
+       try{localStorage.removeItem(teamKey(workspace.closed[index],n))}catch{}
+     }
+     workspace.closed.splice(index,1);save();openHome()
+   })
+ })
+}
+async function readNotes(file){
+ if(file.size>10000000)throw Error('Choose a document under 10 MB.')
+ const ext=file.name.split('.').pop().toLowerCase()
+ let text=''
+ if(['txt','md'].includes(ext))text=await file.text()
+ else if(ext==='pdf'){
+   if(location.protocol==='file:')throw Error('Start Studio through its launcher for PDF import.')
+   try{
+     const pdf=await import('./vendor/pdf.min.mjs')
+     pdf.GlobalWorkerOptions.workerSrc='./vendor/pdf.worker.min.mjs'
+     const task=pdf.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,useWasm:false})
+     try{
+       const doc=await task.promise
+       if(doc.numPages>200)throw Error()
+       for(let i=1;i<=doc.numPages;i++){
+         const page=await doc.getPage(i)
+         const paragraph=(await page.getTextContent()).items.map(v=>v.str).join(' ').trim()
+         if(paragraph)text+=file.name+' · p. '+i+'\n'+paragraph+'\n\n'
+         page.cleanup()
+         if(text.length>500000)break
+       }
+     }finally{await task.destroy()}
+   }catch{throw Error('Use an unlocked text PDF of up to 200 pages.')}
+ }else if(ext==='docx'){
+   try{text=await wordText(await file.arrayBuffer())}
+   catch{throw Error('Use an unlocked .docx file with a smaller text body.')}
+ }else throw Error('Choose TXT, Markdown, PDF or DOCX.')
+ if(!text.trim())throw Error('No readable text found. Scans need OCR first.')
+ if(text.length>500000)throw Error('Choose up to 500,000 characters of text.')
+ return text.trim()
+}
+// Reads one file from a zip (Word and Excel files are zips). No embedded files, relationships or macros are opened.
+async function zipEntry(buffer,name,limit=5000000){
+ const view=new DataView(buffer),decoder=new TextDecoder()
+ const u16=i=>view.getUint16(i,true),u32=i=>view.getUint32(i,true)
+ let p=buffer.byteLength-22
+ while(p>0&&u32(p)!==0x06054b50)p--
+ const count=u16(p+10)
+ p=u32(p+16)
+ for(let i=0;i<count;i++){
+   if(u32(p)!==0x02014b50)throw Error()
+   const len=u16(p+28)
+   if(decoder.decode(new Uint8Array(buffer,p+46,len))===name){
+     const local=u32(p+42),offset=local+30+u16(local+26)+u16(local+28)
+     let stream=new Blob([new Uint8Array(buffer,offset,u32(p+20))]).stream()
+     if(u16(p+10)===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'))
+     else if(u16(p+10)!==0)throw Error()
+     const reader=stream.getReader()
+     let xml=''
+     for(;;){
+       const {value,done}=await reader.read()
+       if(done)break
+       xml+=decoder.decode(value,{stream:true})
+       if(xml.length>limit){await reader.cancel();throw Error()}
+     }
+     if(xml.includes('<!DOCTYPE'))throw Error()
+     return xml
+   }
+   p+=46+len+u16(p+30)+u16(p+32)
+ }
+ return null
+}
+// Read only the main Word body.
+async function wordText(buffer){
+ const xml=await zipEntry(buffer,'word/document.xml')
+ if(xml===null)throw Error()
+ const doc=new DOMParser().parseFromString(xml,'application/xml')
+ return Array.from(doc.getElementsByTagNameNS('*','p'),el=>Array.from(el.getElementsByTagNameNS('*','t'),v=>v.textContent).join('')).join('\n\n')
+}
+// The first sheet of an Excel workbook as tab-separated text. Formulas give their last saved value; dates stay Excel day numbers.
+async function sheetText(buffer){
+ const xml=await zipEntry(buffer,'xl/worksheets/sheet1.xml',40000000)
+ if(xml===null)throw Error()
+ const shared=await zipEntry(buffer,'xl/sharedStrings.xml',40000000)
+ const parse=t=>new DOMParser().parseFromString(t,'application/xml')
+ const strings=shared?Array.from(parse(shared).getElementsByTagNameNS('*','si'),si=>Array.from(si.getElementsByTagNameNS('*','t'),t=>t.textContent).join('')):[]
+ const column=ref=>[...ref.replace(/\d+$/,'')].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1
+ const rows=[]
+ for(const row of parse(xml).getElementsByTagNameNS('*','row')){
+   const cells=[]
+   for(const c of row.getElementsByTagNameNS('*','c')){
+     const type=c.getAttribute('t'),v=c.getElementsByTagNameNS('*','v')[0]?.textContent??''
+     const value=type==='s'?strings[+v]??'':type==='inlineStr'?Array.from(c.getElementsByTagNameNS('*','t'),t=>t.textContent).join(''):type==='b'?(v==='1'?'TRUE':'FALSE'):v
+     cells[c.getAttribute('r')?column(c.getAttribute('r')):cells.length]=String(value).replace(/[\t\r\n]+/g,' ')
+   }
+   if(cells.some(Boolean))rows.push(Array.from(cells,v=>v??'').join('\t'))
+   if(rows.length>20001)break
+ }
+ return rows.join('\n')
+}
+
+const starterKits=[
+ {name:'Retail support',goal:'Route refund and shipping questions to different agents. Check store policies and ask me to review the answer.',sample:'When can I get a refund?',topics:[
+ ['Returns guide','return, returns, exchange, refund, refunds','Returns and refunds are available within 30 days with a receipt.'],
+ ['Delivery guide','shipping, delivery, ship, tracking, order','Standard shipping takes 3–5 business days. Order tracking arrives by email.']]},
+ {name:'Employee onboarding',goal:'Help new employees find onboarding and leave policies in our handbook.',sample:'How do I request leave?',topics:[
+ ['First day guide','start, onboarding, laptop, first, badge','On your first day, collect your badge and laptop from reception.'],
+ ['Leave guide','leave, vacation, holiday, absence','Request leave in the staff portal and select your manager for approval.']]},
+ {name:'Campus services',goal:'Answer student questions about the library and course enrollment.',sample:'What are the library hours?',topics:[
+ ['Library guide','library, books, hours, opening','The library opens from 8 am to 8 pm on weekdays. Books are due after two weeks.'],
+ ['Enrollment guide','course, courses, enrollment, enroll, register, registration','Register for courses in the student portal. Enrollment closes on Friday.']]}
+]
+function newsTopic(goal){
+ if(!/\b(?:news|headlines?|market updates?)\b/i.test(goal)||/\b(?:my documents|my notes|newsletter)\b/i.test(goal))return ''
+ const clean=goal.replace(/\b(?:finiacial|finacial|finanical|financal)\b/gi,'financial')
+ const subject=clean.match(/\b(?:news|headlines?|updates?)\s+(?:about|for|on|from|covering)\s+([^.!?\n]+)/i)?.[1]
+   ||clean.match(/\b(?:search|look up|monitor|track)\s+(?:on |for )?(?:the )?([^.!?\n]+?)\s+and\s+(?:provide|give|send|show|report|summarize)/i)?.[1]
+   ||clean.replace(/^.*?\b(?:find|give me|show me|fetch|get|search for|provide|summarize|track)\b\s*/i,'').replace(/\b(?:news|headlines?|updates?)\b.*$/i,'')
+ const topic=subject.replace(/^(?:(?:the|latest|recent|today's|current|me|a|an)\s+)+/i,'').split(/\s+(?:and then|and send|and summarize|every|daily|weekly)\b/i)[0].trim()
+ if(/^(?:financial|stock) markets?$/i.test(topic))return topic.toLowerCase().replace(/markets?$/,'markets')
+ if(/\b(?:financial|stock) markets?\b/i.test(clean)&&(!topic||topic.length>60))return 'financial markets'
+ return topic&&topic.length<=80&&!/\bagent\b/i.test(topic)?topic:'top stories'
+}
+function headlinePlan(base){
+ const summary=/\b(?:summari[sz]\w*|briefing|takeaways|digest)\b/i.test(base.goal)
+ const topic=newsTopic(base.goal)
+ return {...base,name:'News monitor',sample:topic,steps:summary?['News search','AI response']:['News search'],
+   writer:'Summarize only the supplied headlines. Name the publishers and dates. Do not infer facts from articles you have not read.',
+   tests:[{input:topic,match:'Contains',expected:'https://news.google.com/'}]}
+}
+function proposeBuild(goal,example=null){
+ if(!example&&newsTopic(goal))return headlinePlan({goal,topics:[],notes:'',review:!/(?:no|without) (?:human )?(?:approval|review)/i.test(goal)&&/\b(?:approve|approval|human review)\b/i.test(goal)})
+
+ const pair=goal.match(/\b(?:route|split|separate|handle)\s+(?:questions (?:about|on) )?([\w -]{2,35}?)\s+(?:and|or|vs)\s+([\w -]{2,35}?)(?=\s+(?:questions|requests|topics|to|using|with|from|then)\b|[.,;]|$)/i)
+ const custom=pair&&{custom:true,name:'Topic guides',sample:pair[1],topics:pair.slice(1).map(term=>[term.trim()+' guide',term.trim(),''])}
+ const kit=example||custom
+ const steps=[]
+ const actions=[
+   [/weather|temperature/i,'Weather'],[/wikipedia|wiki\b/i,'Wikipedia'],
+   [/uppercase|upper case|all caps/i,'Uppercase'],[/lowercase|lower case/i,'Lowercase'],
+   [/word count|count (?:the )?words|how many words/i,'Word count'],
+   [/currenc|exchange rates?|\b(?:usd|eur|gbp|jpy|dollars?|euros?|pounds|yen)\b/i,'Currency'],
+   [/time ?zones?|what time|local time|days? (?:between|until|left)|deadlines?|calendar dates?/i,'Date and time'],
+   [/calculat|arithmetic|percentages?|averages?|sums? up|work out (?:the )?(?:cost|price|total)|vat\b/i,'Calculator'],
+   [/\btables?\b|csv|spreadsheets?/i,'Table'],
+   [/web ?pages?|websites?|\burls?\b|links? (?:I|they|users?) (?:paste|send|share)/i,'Read web page'],
+   [/summari[sz]|rewrite|compose|translate|draft|write (?:a|an)|classify|extract/i,'AI response']
+ ]
+ for(const [pattern,kind] of actions){
+   const index=goal.search(pattern)
+   if(index>=0)steps.push({kind,index})
+ }
+ // A trip planner needs the weather, local times and money where it is going.
+ const trip=goal.search(/\b(?:travel\w*|trips?|holidays?|vacations?|itinerar\w*)\b/i)
+ if(trip>=0)for(const kind of ['Weather','Date and time','Currency'])if(!steps.some(s=>s.kind===kind))steps.push({kind,index:trip})
+ if(!kit&&/notes?|documents?|manual|knowledge|policy|policies|handbook|pdf|files?|docx|upload/i.test(goal)){
+   steps.push({kind:'Search notes',index:-1})
+ }
+ if(!kit&&!steps.length)steps.push({kind:'AI response',index:0})
+ // Question answering over documents always gets a written answer. Without a model, the review step offers to connect one.
+ if(steps.some(s=>s.kind==='Search notes')&&!steps.some(s=>s.kind==='AI response')&&/\b(answer|respond|reply|questions?|support|explain|help)\b/i.test(goal))steps.push({kind:'AI response',index:999})
+ steps.sort((a,b)=>a.index-b.index)
+ const first=steps[0]?.kind
+ const subject=goal.match(/\b(?:about|on|regarding)\s+(?:our |the |my |your )?([a-z][\w -]{2,40}?)(?=\s+(?:from|using|in|with|and|then)\b|[.,;]|$)/i)?.[1]
+ const sample=kit?.sample||({Weather:'London',Wikipedia:'Natural history museum','Word count':'Count the words in this sentence.','Search notes':subject?'What should I know about '+subject.trim()+'?':''}[first]??'Welcome to our new studio.')
+ return {goal,kit,name:kit?.name||(subject&&first==='Search notes'&&subject.trim()[0].toUpperCase()+subject.trim().slice(1)+' assistant')||(({'Search notes':'Knowledge guide','AI response':'Writing assistant',Weather:'Weather guide',Wikipedia:'Research guide'})[first]||'Text assistant'),sample,
+   topics:kit?structuredClone(kit.topics):[],steps:steps.map(s=>s.kind),review:/\b(approv\w*|review|confirm\w*)\b/i.test(goal)&&!/\b(no|without|skip)\s+(?:a |an |my |human )?(review|approval)/i.test(goal),notes:''}
+}
+function buildGraph(d){
+ const input=make('input',0,0),g={nodes:[input],edges:[],name:d.name,sample:d.sample}
+ let incoming=[input],x=260
+ function append(n){
+   g.nodes.push(n)
+   incoming.forEach(m=>g.edges.push([m.id,n.id]))
+   incoming=[n];x+=300
+ }
+ function attach(agent,type,value,name){
+   const part=make(type,agent.x+3,agent.y+180,{name,value})
+   g.nodes.push(part);g.edges.push([part.id,agent.id])
+ }
+ if(d.topics.length){
+   const route=make('decision',x,0,{name:'Choose topic',rules:[],value:'Which topic do you mean? '+d.topics.map(t=>t[0]).join(' or ')})
+   append(route)
+   incoming=d.topics.map(([name,topic,text],i)=>{
+     const a=make('agent',x,i*330-165,{name,role:name,model:'Local search',instructions:'Answer using the connected notes.'})
+     g.nodes.push(a);g.edges.push([route.id,a.id]);route.rules.push({target:a.id,topic})
+     attach(a,'knowledge',text,name+' notes')
+     return a
+   })
+   x+=300
+ }
+ // Several lookup tools go to one agent whose model chooses among them, rather than a chain with one tool per agent.
+ const lookups=d.steps.filter(k=>lookupKinds.includes(k)),together=lookups.length>1
+ let joined=false
+ for(const [i,kind] of d.steps.entries()){
+   if(together&&lookupKinds.includes(kind)){
+     if(joined)continue
+     joined=true
+     const writer=d.steps.findIndex((k,j)=>j>i&&k==='AI response'),profile=writer>=0?d.profiles?.[writer]:null
+     const a=make('agent',x,0,{name:profile?.name||'Assistant',role:profile?.role||'Looks things up and answers',instructions:[d.goal,profile?.instructions].filter(Boolean).join('\n'),model:d.model})
+     if(d.model&&typeof provider==='function'&&provider(d.model)!=='Local')a.toolMode='Automatic'
+     append(a)
+     lookups.forEach((k,j)=>{const t=make('tool',a.x+3+j*255,a.y+180,{name:k,value:k});delete t.table;g.nodes.push(t);g.edges.push([t.id,a.id])})
+     if(d.steps.includes('Search notes'))attach(a,'knowledge',d.notes,'Reference notes')
+     continue
+   }
+   // The joined agent writes the answer itself, and it searches the notes too.
+   if(together&&(kind==='AI response'&&d.steps.slice(0,i).some(k=>lookupKinds.includes(k))&&!d.steps.slice(i+1).includes('AI response')||kind==='Search notes'))continue
+   if(['Search notes','News search'].includes(kind)&&d.steps[i+1]==='AI response')continue
+   const ai=kind==='AI response'
+   const grounded=ai&&d.steps[i-1]==='Search notes'
+   const a=make('agent',x,0,{name:ai?'Writer':kind,role:ai?'Writing assistant':kind==='Search notes'?'Finds matching passages':kind,instructions:ai?d.goal:'Use the connected information to answer the question.',model:ai?d.model:'Local search'})
+   const profile=d.profiles?.[i]
+   if(ai&&profile){
+     a.name=profile.name||a.name
+     a.role=profile.role||a.role
+     a.instructions=[d.goal,profile.instructions].filter(Boolean).join('\n')
+   }
+   append(a)
+   const service=d.connections?.get(kind)
+   if(grounded){
+     a.requireEvidence=true
+     attach(a,'knowledge',d.notes,'Reference notes')
+   }
+   else if(ai&&d.steps[i-1]==='News search'){
+     a.toolMode='All connected'
+     attach(a,'tool','News search','News search')
+   }
+   else if(service){
+     const tool=make('tool',a.x+3,a.y+180,blockData(service))
+     g.nodes.push(tool);g.edges.push([tool.id,a.id])
+   }else if(kind==='Search notes')attach(a,'knowledge',d.notes,'Reference notes')
+   else if(!ai)attach(a,lookupKinds.includes(kind)?'tool':'skill',kind,kind)
+ }
+ if(d.review)append(make('approval',x,0,{name:'Review answer'}))
+ append(make('output',x,0))
+ if(d.tests?.length)g.testCases=d.tests.filter(t=>t.input&&t.expected).map(t=>({...t}))
+ createWorkflow(g).plan()
+ return g
+}
+// Preserve explicit sequential assignments even when a small planner folds them into a single writer.
+function sequentialPlan(d){
+ const count=d.goal.match(/\b(two|three|four|[234])[- ]agents?\b/i)?.[1]?.toLowerCase()
+ const wanted=({two:2,three:3,four:4})[count]||Number(count)
+ if(!wanted||d.kit||/\bparallel\b/i.test(d.goal))return d
+ const parts=d.goal.split(/(?:\bfirst\b|\bthen\b|\bnext\b|\bfinally\b|\b(?:second|third|fourth)\b)[,: ]*/i).slice(1).map(v=>v.trim()).filter(Boolean)
+ if(parts.length!==wanted)return d
+ const steps=d.steps.filter(k=>k!=='AI response')
+ if(steps.some(k=>k!=='Search notes'))return d
+ if(d.steps.filter(k=>k==='AI response').length===wanted)return d
+ d.steps=[...steps,...parts.map(()=>'AI response')]
+ d.profiles=[...steps.map(()=>null),...parts.map((task,i)=>({
+   name:task.replace(/[.!,;]+$/,'').slice(0,48),
+   role:i===0?'Evidence analyst':i===wanted-1?'Report writer':'Analyst',
+   instructions:task+(i===wanted-1?'':' Pass on supporting details and source references for the next step.')
+ }))]
+ d.writer='Perform only your assigned step. Preserve source references and distinguish unknowns from verified facts.'
+ return d
+}
+// Match specific operational requests, leaving general questions to the free-form builder.
+function businessTemplate(goal){
+ const rules=[
+   /\b(?:credit risk|credit review|loan underwriting|commercial credit)\b/i,
+   /\b(?:trial referral|trial readiness|trial intake)\b/i,
+   /\b(?:quality incident|manufacturing defect|production incident)\b/i,
+   /\b(?:invoice matching|match invoices?|three[- ]way match|invoice reconciliation)\b/i,
+   /\b(?:suppliers?|vendors?|bids?)\b/i
+ ]
+ const id=rules.findIndex(r=>r.test(goal))+1
+ if(id===5&&!/\b(?:qualif\w*|risk\w*|delivery|bids?|evaluat\w*|compar\w*|screen\w*)\b/i.test(goal))return 0
+ return id
+}
+function previewBusiness(id,goal){
+ const kit=enterpriseKits[id],g=enterpriseGraph(kit)
+ const gaps=setupGaps(goal)
+ if(id===5&&/alternativ|compar/i.test(goal))gaps.push('Review one bid per run. Enter each alternative as a separate case.')
+ const cases=kit.cases.map((input,i)=>({input,match:'Contains',expected:i?'0 for review':'Follow-up'}))
+ const details=kit.workers.map(([name,task],i)=>'<label class="field">'+esc(name)+'<input data-specialist="'+i+'" maxlength="60" value="'+esc(name)+'"></label><small>'+esc(task)+'</small>').join('')
+ dialog('Review your workflow','<div id="builder"><p>'+esc(goal)+'</p><label class="field">Project name<input id="projectTitle" maxlength="60" value="'+esc(kit.name)+'"></label><p>'+esc(kit.description)+' Run on demand with fictional records. Replace them in Case data before using this with your team.</p>'+gapNotice(gaps,true)+'<h3>Three parallel checks</h3>'+details+'<h3>Report and human review</h3><p>Open each rules block to change thresholds and evidence. Review the combined draft before accepting it.</p><label class="check"><input id="includeCases" type="checkbox" checked> Include two editable tests for an exception and a matching case</label><p>The sample checks run without a model key. Test the sample cases before deploying.</p></div>','Create workflow',()=>{
+   g.name=$('projectTitle').value.trim()||kit.name
+   const specialists=g.nodes.filter(n=>n.type==='agent'&&!['Supervisor','Report'].includes(n.behavior))
+   $('builder').querySelectorAll('[data-specialist]').forEach((el,i)=>{
+     const a=specialists[i]
+     if(el.value.trim())a.name=a.role=el.value.trim()
+   })
+   if($('includeCases').checked)g.testCases=cases
+   if(gaps.length)g.generatedGaps=gaps
+   newProject(g)
+ })
+ $('cancel').textContent='Back'
+ $('cancel').onclick=()=>describeBuild(goal)
+}
+
+function describeBuild(initial=''){
+ const examples=[{name:'Deep research',goal:'Build a deep researcher.'},{name:'My documents',goal:'Find matching passages in my documents.'},{name:'Two topics',goal:'Route questions about parking and food to separate agents.'},{name:'Text tools',goal:'Convert my text to uppercase, then count the words.'},{name:'Market news',goal:'Find the latest financial market news.'},{name:'Supplier risk',goal:'Review supplier delivery risks and prepare a weekly report.'},{name:'Weather',goal:'Look up weather for a city and let me review the result.'}]
+ dialog('Create an agent','<div id="builder"><p class="stepLine">1 of 2 · Your task</p><label class="field">What should your agent do?<textarea rows="4" id="goal" maxlength="1500" placeholder="Answer questions from my notes, then let me approve the answer.">'+esc(initial)+'</textarea></label><h3>Try a starting point</h3><div class="kitList">'+examples.map((k,i)=>'<button class="outline" data-kit="'+i+'">'+esc(k.name)+'</button>').join('')+'</div><div role="alert" id="buildError" class="danger"></div></div>','Preview workflow',()=>{
+   if(!$('goal').value.trim()){$('buildError').textContent='Describe a task or choose a starting point.';return false}
+   const goal=$('goal').value.trim()
+   if($('planWith').value){planner.plan();return false}
+   if(!setupGaps(goal).length&&/\b(deep research(?:er)?|literature review|research (?:on|about|into))\b/i.test(goal)&&!/(?:my (?:notes|documents|files)|approv|offline)/i.test(goal)){
+     openPaperDesk(/^(?:build|create|make) /i.test(goal)?'':goal)
+     return
+   }
+   const kit=businessTemplate(goal)
+   const draft=sequentialPlan(proposeBuild(goal))
+   if(kit&&!draft.steps.includes('News search')&&!draft.profiles&&!draft.steps.includes('Search notes'))previewBusiness(kit,goal)
+   else previewBuild(draft)
+   return false
+ })
+ const planner=planningControls()
+ $('goal').focus()
+ $('modal').scrollTop=0
+ document.querySelectorAll('[data-kit]').forEach(b=>b.onclick=()=>{
+   $('goal').value=examples[+b.dataset.kit].goal
+   $('planWith').onchange()
+   $('goal').focus()
+ })
+}
+function previewBuild(d){
+ d.profiles??=d.steps.map(()=>null)
+ const gaps=[...new Set([...setupGaps(d.goal),...(d.missing||[])])]
+ const writerInstructions=d.steps.includes('News search')?d.writer:gaps.length?'Answer the question directly and briefly using only the supplied information. Mention missing details only when needed to answer. Never claim to have contacted another person or checked an external system.':d.writer||d.goal
+ const saved=(workspace.blocks||[]).filter(b=>b.type==='tool'&&b.value==='MCP tool'&&b.mcpName)
+ d.connections=new Map(saved.map(b=>['Connected tool · '+b.name,b]))
+ const kinds=[...planKinds,...d.connections.keys()],possible=planningModels()
+ const topics=d.topics.map(([name,terms,body],i)=>'<details class="kitNotes" '+(d.kit.custom?'open':'')+'><summary>'+esc(name)+' · edit notes</summary><label class="field">Route words<input data-terms="'+i+'" value="'+esc(terms)+'"></label><label class="field">Reference notes<textarea rows="3" data-body="'+i+'">'+esc(body)+'</textarea></label></details>').join('')
+ dialog('Review your workflow','<div id="builder"><p class="stepLine">2 of 2 · Check the steps and try a question</p><label class="field">Project name<input id="projectTitle" maxlength="60" value="'+esc(d.name)+'"></label><p id="flowPreview"></p><div id="scopeReview" aria-live="polite"></div>'+
+ (topics?'<p>'+(d.kit.custom?'Add notes for each topic to get started.':'These sample policies are fictional. Replace them before sharing.')+'</p>'+topics:'')+
+ '<div id="buildSteps"></div><button id="addAction" class="outline">+ Add step</button><p id="limits"></p><button class="outline" id="addWriter">Add AI answer</button>'+
+ '<div id="addNotes"><label class="field">Reference notes · optional<textarea rows="3" id="sourceNotes" placeholder="Paste facts your agent should use.">'+esc(d.notes||'')+'</textarea></label><label class="field">Or import a document<input type="file" id="sourceFile" accept=".pdf,.docx,.txt,.md"></label><p class="hint">You can also add documents, folders or web pages after creating the agent.</p></div>'+
+ '<div id="addModel"><label class="field">Writing model<select id="writerModel">'+possible.map((v,i)=>'<option value="'+i+'">'+esc(modelLabel(v))+'</option>').join('')+'</select></label><p class="hint" id="writerNote"></p><label class="field">Shared writing instructions<textarea rows="2" id="writerGoal">'+esc(writerInstructions)+'</textarea></label></div>'+
+ '<label class="check"><input type="checkbox" id="needsReview" '+(d.review?'checked':'')+'>Review before showing the final answer</label><label class="field">Test message<input id="firstTest" maxlength="400" value="'+esc(d.sample)+'"></label><p class="danger" id="buildError" role="alert"></p></div>','Create and try',()=>{
+   const error=$('buildError')
+   d.name=$('projectTitle').value.trim()
+   d.notes=$('sourceNotes').value.trim()
+   d.sample=$('firstTest').value.trim()
+   d.model=possible[+$('writerModel').value]
+   d.goal=$('writerGoal').value.trim()
+   d.review=$('needsReview').checked
+   d.topics.forEach((t,i)=>{t[1]=document.querySelector('[data-terms="'+i+'"]').value.trim();t[2]=document.querySelector('[data-body="'+i+'"]').value.trim()})
+   try{
+     if(!d.name)throw Error('Name your project first.')
+     if(d.topics.some(t=>!t[1]||!t[2]))throw Error('Fill in the route words and notes for both topics.')
+     if(d.steps.includes('Search notes')&&d.notes.length>500000)throw Error('Reference notes are limited to 500,000 characters. Add long documents after creating the agent.')
+     if(d.steps.includes('AI response')&&!d.goal)throw Error('Add writing instructions.')
+     if(!d.sample)d.sample='What can you help me with?'
+     const g=buildGraph(d)
+     if(gaps.length)g.generatedGaps=gaps
+     newProject(g)
+     // Without notes, open the knowledge block so documents can be added first.
+     const empty=g.nodes.find(n=>n.type==='knowledge'&&!n.value.trim())
+     if(empty){show(empty.id);toast('Add documents, a folder or a web page to '+empty.name+', then test your agent')}
+     else{run();if($('query'))$('query').value=sample()}
+   }catch(e){error.textContent=e.message;error.scrollIntoView({block:'nearest'});return false}
+ })
+ const ready=possible.findIndex(m=>m===workspace.defaultModel||cloudModel(m)&&hasKey(provider(m)))
+ if(ready>0)$('writerModel').value=String(ready)
+ $('writerModel').onchange=()=>{
+   const m=possible[+$('writerModel').value],name=providerName(provider(m))
+   $('writerNote').textContent=provider(m)==='On device'?'Runs free on this computer. If the model isn’t installed yet, the test panel offers to set it up.':cloudModel(m)&&!hasKey(provider(m))?name+' isn’t connected yet. You can still create the agent; the test panel asks for the key before the first message.':'Sends questions and matching notes to '+name+' when you test. Charges may apply.'
+ }
+ $('writerModel').onchange()
+ $('cancel').textContent='Back'
+ $('cancel').onclick=()=>d.kit&&!d.kit.custom?templates():describeBuild(d.goal)
+ const preview=()=>{
+   $('flowPreview').textContent=['Message',...(d.kit?['Route to specialists']:[]),...previewSteps(d.steps),...($('needsReview').checked?['Review']:[]),'Reply'].join(' → ')
+   $('scopeReview').innerHTML=gapNotice(gaps,$('needsReview').checked)
+   $('confirm').textContent='Create and try'
+   $('addWriter').hidden=!d.steps.some(k=>['Search notes','News search'].includes(k))||d.steps.includes('AI response')||d.steps.length>=8
+   $('addNotes').hidden=!d.steps.includes('Search notes')
+   $('addModel').hidden=!d.steps.includes('AI response')
+   $('limits').textContent=(d.steps.includes('News search')?'Google News receives your public topic and returns up to five headlines from the last seven days. No API key required. ':'')+(d.steps.some(k=>d.connections.has(k))?'Connected tools send the previous step’s output to the configured MCP server. ':'')+(d.steps.some(k=>['Weather','Wikipedia'].includes(k))?'Online lookups send their input to a public service. ':'')+(d.steps.includes('Search notes')?(d.steps.some((k,i)=>k==='Search notes'&&d.steps[i+1]==='AI response')?'The AI agent receives your question and matching notes together. ':'Search returns matching passages. Add AI response for a written answer. '):'')+'Only the steps shown will run. Add Action steps for Slack, Teams or email in the editor.'
+   $('addAction').disabled=d.steps.length>=8
+ }
+ function render(){
+   $('buildSteps').innerHTML=d.steps.map((kind,i)=>'<div class="buildRow"><label class="field">Step '+(i+1)+'<select>'+kinds.map(k=>'<option '+(k===kind?'selected':'')+'>'+esc(k)+'</option>').join('')+'</select></label><button aria-label="Remove step '+(i+1)+'" '+(!d.kit&&d.steps.length===1?'disabled':'')+'>'+icon('Trash2',16)+'</button></div>').join('')
+   $('buildSteps').querySelectorAll('.buildRow').forEach((row,i)=>{
+     const a=d.profiles[i]
+     if(d.steps[i]==='AI response'&&a){
+       const panel=document.createElement('details')
+       panel.innerHTML='<summary>Step '+(i+1)+' &middot; '+esc(a.name||'Writer')+' settings</summary>'
+       for(const [key,title] of [['name','Agent name'],['role','Role'],['instructions','Step instructions']]){
+         const label=document.createElement('label'),field=document.createElement(key==='instructions'?'textarea':'input')
+         label.className='field';label.textContent=title
+         field.value=a[key];field.maxLength=key==='instructions'?1500:key==='role'?100:50
+         field.oninput=()=>{a[key]=field.value.trim();if(key==='name')panel.firstChild.textContent='Step '+(i+1)+' - '+(a.name||'Writer')+' settings'}
+         label.append(field);panel.append(label)
+       }
+       row.after(panel)
+     }
+     row.querySelector('select').onchange=e=>{d.steps[i]=e.target.value;d.profiles[i]=e.target.value==='AI response'?{name:'Writer',role:'Writing assistant',instructions:''}:null;render()}
+     row.querySelector('button').onclick=()=>{d.steps.splice(i,1);d.profiles.splice(i,1);render()}
+   })
+   preview()
+ }
+ if(d.tests?.length){
+   const section=document.createElement('details')
+   section.innerHTML='<summary>Suggested tests ('+d.tests.length+') &middot; review before using</summary><p>Expected text must appear exactly. Clear an input to omit a test. You can change the checks in Tests &amp; limits.</p>'
+   for(const t of d.tests)for(const key of ['input','expected']){
+     const label=document.createElement('label'),field=document.createElement('input')
+     label.className='field';label.textContent=key==='input'?'Test input':'Expected text'
+     field.value=t[key];field.oninput=()=>t[key]=field.value.trim()
+     label.append(field);section.append(label)
+   }
+   $('buildError').before(section)
+ }
+ $('needsReview').onchange=preview
+ $('addWriter').onclick=()=>{d.profiles[d.steps.length]={name:'Writer',role:'Writing assistant',instructions:''};d.steps.push('AI response');render();$('writerModel').focus()}
+ $('addAction').onclick=()=>{d.profiles[d.steps.length]={name:'Writer',role:'Writing assistant',instructions:''};d.steps.push('AI response');render()}
+ $('sourceFile').onchange=async e=>{
+   const file=e.target.files[0],error=$('buildError'),notes=$('sourceNotes'),button=$('confirm')
+   if(!file)return
+   button.disabled=true
+   try{notes.value=await readNotes(file);error.textContent=''}catch(err){error.textContent=err.message}finally{button.disabled=false}
+ }
+ render()
+ $('modal').scrollTop=0
+}
+
+function setupGaps(goal){
+ const services=['Shopify','Slack','Salesforce','HubSpot','Zendesk','Jira','Stripe','Gmail','Outlook','Microsoft Teams','SharePoint','Google Drive','Google Sheets','SAP','ServiceNow','WhatsApp','Discord','Notion','QuickBooks','PostgreSQL','MySQL','GitHub']
+ const gaps=services.filter(s=>new RegExp('\\b'+s+'\\b','i').test(goal)).map(s=>s+' connection')
+ if(/\b(?:daily|weekly|hourly|monthly|every (?:day|week|month|monday)|monitor\w*)\b/i.test(goal))gaps.push('Scheduled runs need an external scheduler connected to the deployed agent.')
+ if(/\b(?:notify|forward|escalate|email|send .+ to)\b/i.test(goal))gaps.push('Automatic delivery to another person')
+ if(/\b(?:uncertain|unsure|if|when|unless|confidence|escalat\w*)\b/i.test(goal)&&/\b(?:approv\w*|review|escalat\w*|manager|supervisor)\b/i.test(goal))gaps.push('Conditional escalation')
+ if(/\b(?:order status|track (?:an |my )?order|check (?:the )?inventory)\b/i.test(goal))gaps.push('Live order or inventory lookup')
+ if(/\b(?:payment|charge a card|issue (?:a )?refund|book (?:a )?\w+)\b/i.test(goal))gaps.push('Transaction or booking')
+ return gaps
+}
+function gapNotice(gaps,review){
+ if(!Array.isArray(gaps)||!gaps.length)return ''
+ const tips={'Automatic delivery to another person':'After creating, add an Action step to post to Slack or Teams, send an email or call a webhook.',
+   'Conditional escalation':'After creating, add a Human approval step, or a Decision block that routes hard cases to an Action step.',
+   'Live order or inventory lookup':'After creating, connect your order system with a Tools → HTTP API block.',
+   'Transaction or booking':'Studio agents don’t take payments or bookings on their own. Use an Action step with a webhook to hand these to your own system.'}
+ const tip=g=>tips[g]||(/ connection$/.test(g)?'After creating, connect it with a Tools → HTTP API or MCP block, or an Action step.':'')
+ return '<div class="scopeNotice"><strong>Not built automatically</strong><p>These parts of your request need another step.</p><ul>'+gaps.filter(g=>typeof g==='string').map(g=>'<li><b>'+esc(g)+'</b>'+(tip(g)?' · '+esc(tip(g)):'')+'</li>').join('')+'</ul>'+(review?'<p>Review pauses every answer for the person using the chat.</p>':'')+'</div>'
+}
+
+// The steps as buildGraph builds them: two or more lookups become one agent that writes the answer and searches the notes.
+function previewSteps(steps){
+ const lookups=steps.filter(k=>lookupKinds.includes(k))
+ if(lookups.length<2)return steps
+ const out=[]
+ steps.forEach((k,i)=>{
+   if(lookupKinds.includes(k)){if(k===lookups[0])out.push('Assistant ('+lookups.join(', ')+(steps.includes('Search notes')?', notes':'')+')');return}
+   if(k==='Search notes'||k==='AI response'&&steps.slice(0,i).some(m=>lookupKinds.includes(m))&&!steps.slice(i+1).includes('AI response'))return
+   out.push(k)
+ })
+ return out
+}
+// Tools that look things up. The Quick draft connects two or more of them to one agent.
+const lookupKinds=['Weather','Wikipedia','News search','Currency','Date and time','Calculator','Table','Read web page']
+const planKinds=['Search notes','News search','Weather','Wikipedia','Currency','Date and time','Calculator','Table','Read web page','Uppercase','Lowercase','Word count','AI response']
+function planningModels(){
+ return [...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>n.type==='agent').map(n=>n.model)),...(!teamSession?['device:Qwen/Qwen3.5-2B']:[]),'gpt-4.1-mini','hf:Qwen/Qwen3.5-9B'].filter(m=>m&&m!==models[0]&&(!teamSession||provider(m)!=='On device')))]
+}
+function planningControls(source=null){
+ // Only models that can run now: cloud models with a key, and the model on this computer.
+ const options=planningModels().filter(m=>provider(m)==='On device'||!source?.offline&&cloudModel(m)&&hasKey(provider(m))),root=document.createElement('div')
+ root.innerHTML='<label class="field">Draft the steps with<select id="planWith"><option value="">Quick draft · no AI needed</option>'+options.map((m,i)=>'<option value="'+(i+1)+'">AI draft · '+esc(modelLabel(m))+'</option>').join('')+'</select></label><p id="planHint"></p>'+(options.some(cloudModel)?'':'<button class="outline" id="planSetup">Connect a model for AI drafts</button>')
+ if(source){
+   root.querySelector('option').remove()
+   root.insertAdjacentHTML('beforeend','<label class="check"><input type="checkbox" id="allowResources">Suggest additional tools and saved blocks</label>')
+ }
+ else root.insertAdjacentHTML('beforeend','<label class="field" id="modeLabel">How should the agents work?<select id="designMode"><option value="">Automatic</option>'+Object.entries(designModes).map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label><label id="designFileLabel" class="field">Reference document (optional)<input type="file" id="designFile" accept=".txt,.md,.docx,.pdf"><small>Only the filename goes to the designer. The agent can use the document during runs.</small></label>')
+ $('buildError').before(root)
+ const choice=$('planWith'),hint=$('planHint'),goal=$('goal'),submit=$('confirm')
+ // With a cloud key ready, the model-based builder is the default. Instant plan stays one click away.
+ const ready=options.includes(workspace.defaultModel)?options.indexOf(workspace.defaultModel):options.findIndex(m=>cloudModel(m)&&hasKey(provider(m)))
+ if(ready>=0)choice.value=String(ready+1)
+ choice.onchange=()=>{
+   const m=options[+choice.value-1]
+   hint.textContent=!m?'Builds the steps from keywords in your description. You can change every step before creating it.':provider(m)==='On device'?'Your description will be processed on this computer.':'Generate sends your description to '+provider(m)+'. Charges may apply. Exclude private data.'
+   if(!source)$('designFileLabel').hidden=$('modeLabel').hidden=!m
+   if(m&&cloudModel(m))hint.textContent='Sends your request, resource names and descriptions'+(source?', agent instructions and any selected run summary':'')+' to '+provider(m)+'. Charges may apply.'
+   if(source&&!m)hint.textContent='Connect a model before requesting changes.'
+   submit.disabled=!!source&&!m
+   submit.textContent=source?'Suggest changes':m?'Generate AI plan':'Preview workflow'
+ }
+ choice.onchange()
+ if($('planSetup'))$('planSetup').onclick=()=>{
+   const previous=goal.value
+   $('modal').addEventListener('close',()=>source?improveDesign(previous):describeBuild(previous),{once:true})
+   setupModel(null)
+ }
+ root.plan=async()=>{
+   const model=options[+choice.value-1],input=goal.value.trim()
+   if(!model)return
+   const cancel=new AbortController()
+   $('modal').addEventListener('close',()=>cancel.abort(),{once:true})
+   root.parentElement.querySelectorAll('button,input,textarea,select').forEach(b=>b.disabled=true)
+   submit.disabled=true;submit.textContent='Planning…';$('buildError').textContent=''
+   try{
+     const trace=source&&$('includeTrace')?.checked?traces[0].steps.map(e=>({name:e.name,status:e.status,tools:e.tools?.map(t=>t.name)})):null
+     const options={goal:input,model,catalog:source&&!$('allowResources').checked?[]:designCatalog(),mode:$('designMode')?.value||'',source,trace}
+     const file=$('designFile')?.files[0]
+     if(file)options.catalog.unshift({key:'Uploaded document',name:file.name,description:'User-provided reference document: '+file.name,block:{type:'knowledge',name:file.name,value:await readNotes(file)}})
+     const result=await requestDesign(options,AbortSignal.any([cancel.signal,AbortSignal.timeout(180000)]),submit)
+     if(root.isConnected&&!cancel.signal.aborted)previewDesign(result,options)
+   }catch(e){if(root.isConnected&&!cancel.signal.aborted)$('buildError').textContent=e.message}
+   finally{if(root.isConnected){root.parentElement.querySelectorAll('button,input,textarea,select').forEach(b=>b.disabled=false);submit.disabled=false;choice.onchange()}}
+ }
+ return root
+}
+
+function serverOrigin(value){
+ const url=new URL(value.trim())
+ const dev=['localhost','127.0.0.1','[::1]'].includes(url.hostname)&&url.protocol==='http:'
+ if(!dev&&url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw Error('Invalid server address')
+ return url.origin
+}
+function servers(){
+ return Array.isArray(workspace.destinations)?workspace.destinations:[]
+}
+// open: 'api' or 'servers' expands that section, for callers that send people here for one thing.
+function connections(onReturn,open){
+ const connected=['Anthropic','Gemini','OpenAI','DeepSeek','Hugging Face'].filter(hasKey).map(providerName)
+ dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p class="'+(connected.length?'':'danger')+'">'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No model key connected yet.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your Windows account.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Approve the hosts your HTTP tools and actions may call, and save their secrets. Secrets are encrypted for your Windows account and never saved in projects.</p><label class="field">Approved hosts · one per line, *.example.com includes subdomains<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name · used as the credential name in tools<input id="credName" maxlength="40" placeholder="CRM"></label><label class="field">Header · optional, Bearer token in Authorization if blank<input id="credHeader" maxlength="60" placeholder="X-API-Key"></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name · letters, numbers or _<input id="mcpName" maxlength="40" placeholder="GITHUB"></label><label class="field">Address · Streamable HTTP<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token · optional, sent as a Bearer token<input id="mcpToken" type="password" autocomplete="off"></label><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL, and optionally _TOKEN, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details><details class="hubSection" '+(open==='servers'?'open':'')+'><summary>Deployment servers</summary><p>Save the address only. Deploy checks the server with a token before you can replace a workflow.</p><div id="destList"></div><label class="field">Name<input id="destName" maxlength="50" placeholder="Staging"></label><label class="field">Server address<input id="destOrigin" type="url" placeholder="https://agent.example.com"></label><button class="outline" id="saveDest">Save server</button><p id="destError" role="alert"></p></details></div>')
+ if(typeof onReturn==='function'){
+   const back=document.createElement('button')
+   back.className='outline full';back.textContent='Return to server check';back.onclick=onReturn
+   $('connectionHub').prepend(back)
+ }
+ $('hubModels').onclick=()=>setupModel(null)
+ serviceSettings()
+ if($('apiHosts'))apiConnections()
+ if($('mcpList'))mcpConnections()
+ $('hubDiscover').onclick=()=>importMcpTools()
+ function render(){
+   $('destList').replaceChildren()
+   servers().forEach((s,i)=>{
+     const row=document.createElement('div')
+     row.className='resourceLine'
+     row.innerHTML='<b>'+esc(s.name)+'<br><small>'+esc(s.origin)+'</small></b><button class="outline">Remove</button>'
+     row.querySelector('button').onclick=()=>{workspace.destinations.splice(i,1);persistProjects();render()}
+     $('destList').append(row)
+   })
+ }
+ $('saveDest').onclick=()=>{
+   const name=$('destName').value.trim(),error=$('destError')
+   let origin
+   try{origin=serverOrigin($('destOrigin').value)}catch{error.textContent='Use HTTPS or a loopback server without paths, query strings or credentials.';return}
+   if(!name||servers().some(s=>s.origin===origin||s.name.toLowerCase()===name.toLowerCase())){error.textContent='Choose a unique name and address.';return}
+   workspace.destinations=[...servers(),{name,origin}]
+   persistProjects();render();$('destName').value=$('destOrigin').value=error.textContent=''
+ }
+ render()
+}
+// Desktop API hosts and secrets. The server keeps secrets; the page only sees names and header names.
+async function apiConnections(){
+ const status=$('apiStatus')
+ async function call(body){
+   const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify(body)})
+   const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+   if(!response.ok)throw Error(data.error)
+   return data
+ }
+ function render(data){
+   if(!$('apiHosts'))return
+   $('apiHosts').value=data.hosts.join('\n')
+   $('credList').replaceChildren(...data.credentials.map(c=>{
+     const row=document.createElement('div')
+     row.className='resourceLine'
+     row.innerHTML='<b>'+esc(c.name)+'<br><small>'+(c.header?esc(c.header)+' header':'Bearer token')+' · saved</small></b><button class="outline">Remove</button>'
+     row.querySelector('button').onclick=()=>call({action:'forget',name:c.name}).then(d=>{render(d);status.textContent='Removed '+c.name+'.'},e=>status.textContent=e.message)
+     return row
+   }))
+   if(data.serverHosts.length)status.textContent='Also approved by the server environment: '+data.serverHosts.join(', ')
+ }
+ try{render(await call({action:'list'}))}catch(e){status.textContent=e.message;return}
+ $('saveHosts').onclick=()=>call({action:'hosts',hosts:$('apiHosts').value.split(/[\n,]/)}).then(d=>{render(d);status.textContent='Hosts saved.'},e=>status.textContent=e.message)
+ $('saveCred').onclick=async()=>{
+   try{
+     const d=await call({action:'save',name:$('credName').value.trim(),header:$('credHeader').value.trim(),secret:$('credSecret').value.trim()})
+     $('credName').value=$('credHeader').value=$('credSecret').value=''
+     render(d);status.textContent='Secret saved.'
+   }catch(e){status.textContent=e.message}
+ }
+}

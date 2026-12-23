@@ -1,0 +1,1 @@
+window.studioTeam=null

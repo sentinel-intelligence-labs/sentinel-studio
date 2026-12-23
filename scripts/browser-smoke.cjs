@@ -1,0 +1,355 @@
+// Optional end-to-end checks for a running desktop Studio. Uses a fresh browser context.
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+async function checkStudio(){
+ const browser=await chromium.launch({channel:'chrome'})
+ try{
+ const p=await browser.newPage({viewport:{width:1440,height:900}})
+ p.setDefaultTimeout(6000)
+ const c=selector=>p.click(selector)
+ const f=(selector,text)=>p.fill(selector,text)
+ const txt=selector=>p.innerText(selector)
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ await p.goto('http://127.0.0.1:'+(process.env.PORT||4180))
+ const modal=async(id)=>{await c(id);await p.waitForSelector('#modal[open]');await c('#modal .close')}
+const menu=async(name,item)=>{await c('#menus button:has-text("'+name+'")');await c('#popup button:has-text("'+item+'")')}
+if(await p.isVisible('[data-setup="API"]')){
+ await c('[data-setup="API"]')
+ assert.ok(await p.isVisible('#apiProvider'))
+ assert.ok(await p.getByLabel('Claude API key').isVisible())
+ await c('#modal .close')
+}
+await p.setViewportSize({width:940,height:500})
+await c('#generalAssistant')
+await p.waitForSelector('#capabilities')
+assert.ok(await p.evaluate(()=>{
+ const d=document.querySelector('#modal')
+ d.scrollTop=d.scrollHeight
+ const close=d.querySelector('.close').getBoundingClientRect(),box=d.getBoundingClientRect()
+ return d.scrollTop>0&&close.top>=box.top&&close.bottom<box.bottom&&document.elementFromPoint(close.x+12,close.y+12)?.closest('.close')!==null
+}))
+await c('#modal .close')
+await p.setViewportSize({width:1440,height:900})
+await modal('#homeConnections');await modal('#describeAgent');await modal('#chooseKit');await c('#blankProject')
+await modal('#startTemplate');await modal('#startTask');await c('#startAgent')
+for(const id of ['#models','#security','#resources','#openHarness','#templates','#help','#browseResources','#setModel'])await modal(id)
+// Exercise layout and editing in a disposable tab without running the model.
+{
+ await p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');a.model='device:Qwen/Qwen3.5-9B';show(a.id)})
+ const width=async selector=>Math.round((await p.locator(selector).boundingBox()).width)
+ const dragEdge=async(selector,dx)=>{
+   const {x,y,width,height}=await p.locator(selector).boundingBox()
+   await p.mouse.move(x+width/2,y+height/2);await p.mouse.down()
+   await p.mouse.move(x+width/2+dx,y+height/2,{steps:5});await p.mouse.up()
+ }
+ const original=await width('#panel'),left=await width('#library')
+ await dragEdge('#leftResize',42)
+ assert.equal(await width('#library'),left+42)
+ await p.locator('#leftResize').press('Enter')
+ assert.equal(await width('#library'),left)
+ await dragEdge('#rightResize',-180)
+ assert.equal(await width('#panel'),original+180)
+ await p.locator('#rightResize').press('ArrowRight')
+ assert.equal(await width('#panel'),original+164)
+ const expand='button[aria-label="Expand Instructions"]'
+ await c(expand);await f('#expandedText','Use the attached handbook.');await c('#confirm')
+ await c(expand);await f('#expandedText','discard');await c('#cancel')
+ assert.equal(await p.inputValue('[data-key=instructions]'),'Use the attached handbook.')
+ await c('#findBlock');await f('#blockSearch','Chat output');await p.keyboard.press('Enter')
+ assert.equal(await txt('#scale'),'100%')
+ assert.equal(await p.inputValue('#panel [data-key=name]'),'Chat output')
+ await c('#run');await f('#query','Full workflow draft')
+ await c('.panelTabs button:has-text("Inspect")');await c('.panelTabs button:has-text("Configure")')
+ assert.equal(await p.inputValue('#panel [data-key=name]'),'Chat output')
+ await p.keyboard.press('/');await f('#blockSearch','9B');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter')
+ await c('.panelTabs button:has-text("Test")')
+ assert.equal(await p.inputValue('#query'),'Full workflow draft')
+ assert.equal(await width('#panel'),original+164)
+ await c('.panelTabs button:has-text("Configure")');await c('#tryAgent')
+ assert.equal(await p.inputValue('#query'),'')
+ await f('#query','Agent only');await c('#fullTest')
+ assert.equal(await p.inputValue('#query'),'Full workflow draft')
+ await p.setViewportSize({width:840,height:640})
+ await p.waitForSelector('#library',{state:'hidden'})
+ assert.ok(await width('#canvas')>=350)
+ await p.setViewportSize({width:400,height:720})
+ await p.waitForSelector('#rightResize',{state:'hidden'})
+ assert.ok(await width('#panel')<=400)
+ await p.setViewportSize({width:1440,height:900})
+ await p.locator('#rightResize').dblclick()
+ assert.equal(await width('#panel'),original)
+ await c('.panelTabs button:has-text("Configure")')
+ console.log('Panel resizing, prompt editing and test drafts OK')
+}
+await c('#tryAgent');await c('#panel .close')
+await c('#newTab');await c('#startAgent');await c('#tabs .tab:first-child button:last-child');assert.ok(await p.isVisible('#tryAgent'))
+await menu('Tabs','Duplicate');await menu('Tabs','Next tab');await menu('Tabs','Close tab');await menu('Tabs','New blank tab');assert.equal(await p.isVisible('#modal'),false)
+await c('#startAgent');await c('#collapse');await c('#openLibrary')
+for(const id of ['#panTool','#selectTool','#plus','#minus','#scale','#layout','#fit','#compactView','#compactView','#note','#undo','#redo'])await c(id)
+console.log('nav OK')
+if(!await p.isVisible('[data-type=skill]'))await c('#viewMode')
+for(const type of ['tool','skill','function'])await modal('[data-type='+type+']')
+for(const type of ['agent','knowledge','memory','input','output','decision','approval']){
+ await c('[data-type='+type+']');await c('#deleteNode');await c('#undo');await c('#redo')
+}
+// Tool plugins: import the example pack, place a tool and try it.
+await c('[data-type=tool]');await p.setInputFiles('#toolFile',require('node:path').resolve('examples/Tool-pack-example.json'))
+await c('[data-type=tool]');assert.equal(await p.locator('[data-plugin]').count(),2);await c('[data-plugin="0"]')
+await c('#pluginSettings summary');await f('[data-try="net"]','15');await c('#tryTool')
+await p.waitForFunction(()=>/including/.test(document.querySelector('#tryResult')?.textContent||''))
+assert.equal(await txt('#tryResult'),'18.00 including 20% VAT')
+console.log('blocks OK')
+for(const [name,items] of Object.entries({File:['Rename','Import SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Tests','Web research','Model library','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
+ for(const item of items){await menu(name,item);await c('#modal .close')}
+}
+if(await p.evaluate(()=>$('improveDesign').disabled)){await menu('Edit','Improve with AI');assert.match(await txt('#toast'),/Choose an AI model/)}else{await menu('Edit','Improve with AI');await c('#modal .close')}
+// New local templates respect the workspace preference without rewriting existing agents.
+assert.ok(await p.evaluate(()=>{
+ const saved=workspace.defaultModel,before=JSON.stringify(workspace.projects)
+ try{
+   const preferred=workspace.defaultModel='device:Qwen/Qwen3.5-9B'
+   const agents=[localAssistant(),deepResearch().graph,wikiArticle().graph].flatMap(g=>g.nodes.filter(n=>n.type==='agent'))
+   workspace.defaultModel='gpt-4.1-mini'
+   return agents.length>=3&&agents.every(n=>n.model===preferred)&&localAssistant().nodes[0].model.startsWith('device:')&&before===JSON.stringify(workspace.projects)
+ }finally{workspace.defaultModel=saved}
+}))
+console.log('menus OK')
+await c('#tracking');await c('#traceToggle');await c('#traceToggle');await c('#panel .close')
+await c('#projects');await c('#resumeProject')
+for(let i=0;i<4;i++){await c('#templates');await c('[data-ready="'+i+'"]');await p.waitForSelector('.node.agent')
+ // Ready-to-use templates open with the chat and the sample question filled in.
+ assert.ok((await p.inputValue('#query')).length>5)
+ // The autonomous general assistant and data analyst can take attached files.
+ if(i===0||i===3)assert.ok(await p.isVisible('#attachData'))
+ if(await p.isVisible('#panel .close'))await c('#panel .close')}
+console.log('ready templates OK')
+for(let i=0;i<6;i++){await c('#templates');await c('.otherKits summary');await c('[data-industry="'+i+'"]')
+ // The research desk (0) opens as a full-screen chat that covers its agents until Edit workflow.
+ await p.waitForSelector(i===0?'#query':'.node.agent');await modal('#deploy');if(i===0){await c('#editDesk');await p.waitForSelector('.node.agent')}}
+console.log('business OK',errors)
+await c('#templates');await c('.otherKits summary');const everyday=await p.locator('[data-everyday]').count()
+assert.ok(everyday>=9)
+for(let i=0;i<everyday;i++){
+ if(i){await c('#templates');await c('.otherKits summary')}
+ await c('[data-everyday="'+i+'"]')
+ await p.waitForSelector('.node.agent')
+ if(await p.isVisible('#panel .close'))await c('#panel .close')
+}
+console.log('everyday agents OK',everyday,errors)
+await c('#templates');const count=await p.locator('[data-t]').count()
+for(let i=0;i<count;i++){
+ if(i)await c('#templates')
+ await c('.otherKits summary');await c('[data-t="'+i+'"]')
+ if(await p.isVisible('#builder'))await c('#confirm')
+ await p.waitForSelector('.node.agent')
+ if(await p.isVisible('#panel .close'))await c('#panel .close')
+}
+console.log('starter templates OK',count)
+await menu('Tabs','New blank tab');await c('#startAgent')
+await c('#run');await c('#back')
+await f('#detailRole','Customer success');await c('#setModel');await c('[data-mode="API"]')
+assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','This computer','API'])
+assert.deepEqual(await p.locator('#apiProvider option').evaluateAll(options=>options.map(o=>o.value)),['Anthropic','Gemini','OpenAI','DeepSeek','Hugging Face'])
+await p.selectOption('#apiProvider','Gemini')
+assert.ok(await p.getByLabel('Gemini API key').isVisible())
+await p.selectOption('#apiProvider','OpenAI')
+assert.equal(await p.inputValue('#modelName'),'gpt-4.1-mini')
+await f('#modelName','gpt-4.1-mini');await c('#confirm')
+await c('#setModel')
+assert.equal(await p.inputValue('#apiProvider'),'OpenAI')
+await c('[data-mode="Local"]')
+assert.equal(await p.isVisible('#apiProvider'),false)
+await c('[data-mode="API"]')
+assert.equal(await p.inputValue('#apiProvider'),'OpenAI')
+await c('#modal .close')
+await f('[data-key="instructions"]','Use only verified sources.')
+await c('.promptSettings summary');await f('[data-key="systemPrompt"]','Be concise.')
+await c('details.advanced:has(#promptPreview) summary');await f('[data-key="temperature"]','0.3');await modal('#promptPreview')
+await c('[data-create="knowledge"]');await f('[data-key="value"]','Refunds within 30 days.');await c('#saveBlock');await c('#panel .linked');await c('#duplicateNode');assert.equal(await p.locator('.node.knowledge').count(),2)
+await c('#undo');assert.equal(await p.locator('.node.knowledge').count(),1)
+await f('#filter','Wikipedia');assert.ok(await p.isVisible('[data-type=tool]'));await f('#filter','')
+await p.locator('.tab.current button').first().dblclick();await f('#rename','Support');await c('#confirm')
+await c('#newTab');await c('#startAgent');await c('#browseResources');await c('#resourceHub button:has-text("Attach copy")')
+await c('#run');await f('#query','Refunds');await c('#send')
+await p.waitForFunction(()=>document.querySelector('#chat')?.innerText.includes('30 days'))
+assert.ok(await p.isVisible('button[aria-label="Copy response"]'))
+await c('#tracking');console.log('advanced and local run OK')
+await c('#panel .close')
+await c('#deploy');await p.waitForSelector('#releaseTarget')
+await p.setViewportSize({width:1080,height:640})
+assert.ok(await p.locator('#deployAction').evaluate(b=>b.getBoundingClientRect().bottom<innerHeight))
+await p.setViewportSize({width:1440,height:900})
+await c('#testBeforeDeploy');await p.waitForSelector('.quickResult')
+await c('#configureTests');await f('[aria-label="Test input"]','Refunds');await p.selectOption('[aria-label="Check type"]','Contains');await f('[aria-label="Expected output"]','30 days')
+await c('#runTests');await p.waitForSelector('#testResults details')
+await c('#confirm');assert.match(await txt('#releaseCheck'),/1 passed/)
+await c('#existing');await f('#deployUrl','http://invalid.example');await c('#deployAction');assert.match(await txt('#deployStatus'),/HTTPS/)
+await c('#fresh')
+const packageEvent=p.waitForEvent('download');await c('#deployAction');assert.match((await packageEvent).suggestedFilename(),/-server.zip$/)
+await c('#modal .close')
+await c('#projects')
+const backup=p.waitForEvent('download');await c('#exportAll');assert.equal((await backup).suggestedFilename(),'Studio-backup.zip')
+await p.setInputFiles('#importFile',require('node:path').resolve('examples/Studio-Guide.json'))
+await p.waitForSelector('.tab.current:has-text("Studio Guide")')
+await c('#projects');await c('#blankProject');await c('[data-type=function]');await f('#recipeName','Normalize');await p.selectOption('.opRow select','Uppercase');await f('#recipeInput','sample');assert.equal(await p.inputValue('#recipeOutput'),'SAMPLE');await c('#confirm')
+await c('#run');await f('#query','flow');await c('#send');await p.waitForFunction(()=>document.querySelector('#chat').innerText.includes('FLOW'));await c('#panel .close')
+console.log('test settings, deployment checks, imports, exports and functions OK')
+await c('#inspect')
+for(const w of [1440,1024,800,390]){
+ await p.setViewportSize({width:w,height:800})
+ const issues=await p.evaluate(()=>[...document.querySelectorAll('header button,.bar button,#panel button')].filter(e=>e.offsetWidth&&(e.getBoundingClientRect().right>innerWidth+1||e.getBoundingClientRect().left<0||(!e.title&&!e.innerText&&!e.ariaLabel))).map(e=>e.id||e.outerHTML.slice(0,35)))
+ assert.deepEqual(issues,[],String(w)+' layout '+issues.join(','))
+}
+await p.setViewportSize({width:1280,height:800})
+await c('#projects')
+await p.evaluate(()=>workspace.defaultModel='device:Qwen/Qwen3.5-9B')
+let designs=0
+await p.route('**/generate',route=>{
+ const req=route.request().postDataJSON()
+ assert.ok(!req.input.includes('Private reference content'))
+ const revision=++designs===2
+ const step={name:'Reviewer',role:'Editor',instructions:revision?'Check dates.':'Summarize.',resources:revision?[]:['Calculator'],index:1}
+ const plan={name:'Design check',mode:'single',agents:[step],approval:false,tests:[{input:'Check the date',expected:'Reports a date'}]}
+ return route.fulfill({json:{answer:JSON.stringify(plan)}})
+})
+await c('#describeAgent')
+await f('#goal','Review notices')
+await p.setInputFiles('#designFile',{name:'Guide.txt',mimeType:'text/plain',buffer:Buffer.from('Private reference content')})
+await c('#confirm')
+await p.waitForSelector('#designPreview')
+await p.locator('label.designTag',{hasText:'Calculator'}).locator('input').uncheck()
+await c('#confirm')
+const original=await p.evaluate(()=>JSON.stringify(graph))
+assert.match(original,/Private reference content/)
+assert.doesNotMatch(original,/Calculator/)
+await c('#improveDesign')
+await f('#goal','Check dates')
+await c('#confirm')
+await p.waitForSelector('#designPreview')
+await c('#confirm')
+await p.waitForSelector('#harness')
+assert.equal(await p.inputValue('#compareModel'),'@original')
+assert.equal(await p.evaluate(()=>JSON.stringify(workspace.projects.find(p=>p.id===graph.revisedFrom))),original)
+assert.equal(designs,2)
+await c('#modal .close')
+await c('#projects')
+await c('#blankProject')
+await c('[data-type=tool]');await c('#apiWizard')
+const specDoc={openapi:'3.1.0',servers:[{url:'https://example.com'}],paths:{'/products/{code}':{get:{summary:'Catalog',parameters:[{name:'code',in:'path',schema:{type:'string'}}]}}}}
+await p.setInputFiles('#apiSpec',{name:'catalog.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(specDoc))})
+await p.waitForSelector('#apiPreview')
+assert.match(await txt('#apiPreview'),/products\/\{\{code\}\}/)
+await p.uncheck('#placeApi');await c('#confirm')
+await c('#startGeneral')
+await c('#extensions summary')
+await p.selectOption('#wheelMode','list')
+await f('#allowedWheels','humanize==4.12.3')
+await f('#skillUrls','Guide | https://example.org/SKILL.md')
+// Working autonomously, the assistant starts without tool blocks and finds tools itself.
+assert.ok(await p.locator('#toolChoices').isHidden())
+await p.uncheck('#startAutonomous');assert.ok(await p.locator('#toolChoices').isVisible());await p.check('#startAutonomous')
+await c('#confirm')
+assert.deepEqual(await p.evaluate(()=>graph.nodes.map(n=>n.type).sort()),['agent','input','memory','output'])
+console.log('OpenAPI to general assistant OK')
+
+// The general assistant works autonomously by default. A scripted agent stream shows its steps, a download and a skill offer.
+assert.equal(await p.evaluate(()=>graph.nodes.find(n=>n.type==='agent').toolMode),'Autonomous')
+await p.route('**/agent',async route=>{
+ const r=route.request().postDataJSON()
+ if(r.action)return route.fulfill({json:{code:true,supported:true}})
+ assert.ok(Array.isArray(r.blocks)&&r.blocks.some(b=>b.plugin?.name==='Catalog'),'connected tools travel with the task')
+ assert.equal(r.extensions.specialists,3)
+ assert.equal(r.extensions.packages,'humanize==4.12.3')
+ assert.equal(r.extensions.sources,'Guide | https://example.org/SKILL.md')
+ if(r.task==='Batch check'){
+   assert.equal(r.toolLimit,1)
+   assert.match(r.instructions,/Follow the test rules/)
+ }
+ const lines=[{event:{type:'model'}},{event:{type:'plan',steps:[{title:'Make the file',status:'in_progress'}]}},{event:{type:'tool',name:'run_python',input:{code:'import csv\nprint(1)'}}},
+   {event:{type:'result',name:'run_python',error:false,text:'Finished'}},
+   ...(r.task==='Make a CSV of squares'?[{event:{type:'tool',name:'call_tool',input:{name:'Calculator',input:{expression:'2*3'}}}},{event:{type:'result',name:'call_tool',error:false,text:'6'}}]:[]),
+   {done:true,answer:'Made the file.',files:[{name:'out/squares.csv',size:20,description:'Squares',url:'/agent-files/'+'a'.repeat(32)+'/out/squares.csv'}],proposals:[{name:'Squares table',description:'Make a squares CSV',instructions:'# Squares\nUse csv.'}],plan:[],turns:3}]
+ if(r.task==='Make a CSV of squares')await new Promise(resolve=>setTimeout(resolve,1500))
+ return route.fulfill({contentType:'application/x-ndjson',body:lines.map(l=>JSON.stringify(l)).join('\n')+'\n'})
+})
+await f('#query','Make a CSV of squares');await c('#send')
+// The first run asks for the optional search key, and going without is remembered.
+await p.waitForSelector('#serviceAsk');assert.match(await txt('#modal'),/Tavily.*rate limited/s)
+await c('#confirm');assert.match(await txt('#serviceIssue'),/Continue without/)
+await c('#cancel')
+await p.waitForFunction(()=>document.querySelector('#modal[open]')?.textContent.includes('works autonomously'));await c('#confirm')
+// While it runs, the canvas stays open for panning and zooming; editing waits.
+await p.waitForFunction(()=>document.body.classList.contains('running')&&!document.querySelector('#canvas').inert&&document.querySelector('header').inert)
+const before=await p.evaluate(()=>view.z);await p.mouse.move(700,400);await p.mouse.wheel(0,-300)
+assert.ok(await p.evaluate(z=>view.z>z,before),'zooming works during a run')
+await p.waitForSelector('#chat a.download')
+// The code it ran appears on the canvas, outside the saved workflow.
+assert.match(await txt('#activityNodes .liveNode'),/Python code.*1 run/s)
+await p.evaluate(()=>fit());await c('#activityNodes .liveNode');assert.match(await txt('#activityDetail'),/Done.*import csv/s)
+await c('#activityDetail .close')
+// A Studio tool the assistant used can be kept as a connected block.
+await c('#activityNodes .liveNode:has-text("Calculator")');await c('#keepTool')
+assert.ok(await p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');return attached(a.id).some(t=>t.type==='tool'&&t.value==='Calculator')}))
+assert.ok(!(await p.evaluate(()=>JSON.stringify(graph))).includes('liveNode'))
+assert.match(await txt('#chat a.download'),/out\/squares\.csv/)
+assert.equal(await p.getAttribute('#chat a.download','href'),'/agent-files/'+'a'.repeat(32)+'/out/squares.csv')
+await c('#taskBoard .proposal button');await p.waitForSelector('#skillGuide')
+assert.equal(await p.inputValue('#skillGuide'),'# Squares\nUse csv.')
+await c('#confirm')
+assert.ok(await p.evaluate(()=>workspace.blocks.some(b=>b.name==='Squares table'&&b.value==='Markdown instructions'&&b.guide.includes('Use csv'))))
+await p.evaluate(()=>{
+ const a=graph.nodes.find(n=>n.type==='agent')
+ a.systemPrompt='Follow the test rules.'
+ graph.budget={tools:1}
+ graph.testCases=[{input:'Batch check',match:'Contains',expected:'Made the file.'}]
+})
+await c('#openHarness');await p.check('#agreeTests');await c('#runTests')
+await p.waitForSelector('#testResults details')
+assert.match(await txt('#testStatus'),/1 passed/)
+assert.match(await txt('#testResults'),/1 model calls.*1 tool calls/)
+await c('#modal .close')
+await c('#deploy');await c('#testBeforeDeploy')
+await p.waitForSelector('.quickResult')
+assert.match(await txt('.quickResult'),/Pass/)
+await c('#modal .close')
+assert.ok(await p.evaluate(()=>workspace.withoutKeys.includes('Tavily')))
+await p.evaluate(()=>connections(null,'services'))
+assert.match(await txt('#serviceList'),/Tavily.*you chose to go without/s)
+await c('#serviceList .ask');assert.ok(await p.evaluate(()=>!workspace.withoutKeys.includes('Tavily')))
+await c('#modal .close')
+await p.unroute('**/agent')
+console.log('Autonomous assistant: steps, download, skill and service keys OK')
+
+await p.unroute('**/generate')
+await p.route('**/generate',route=>{
+ const r=route.request().postDataJSON()
+ const history=r.history.map(t=>t[1]).join(' ')
+ return route.fulfill({json:{answer:r.input.includes('Juniper')||history.includes('Juniper')?'Juniper':'Missing'}})
+})
+await p.evaluate(()=>{
+ const model='device:Qwen/Qwen3.5-9B'
+ const i=make('input',0,0),m=make('agent',240,0,{name:'Lead',behavior:'Supervisor',allFirst:true,model,rounds:'1'}),w=make('agent',520,0,{name:'Specialist',instructions:'Use the previous team context when it is relevant. Return the project codename only.',model}),o=make('output',800,0)
+ newProject({name:'Team',nodes:[i,m,w,o],edges:[[i.id,m.id],[m.id,w.id],[w.id,o.id]]})
+ show(m.id)
+})
+await p.check('[data-block="teamMemory"]');await c('#rememberTeam')
+await c('#run')
+async function ask(q){
+await f('#query',q);await c('#send');await p.waitForFunction(()=>!busy,null,{timeout:50000});console.log(await txt('#chat'))
+}
+await ask('The project codename is Juniper.')
+await p.waitForTimeout(1000)
+await p.reload()
+await c('#run');await ask('What was the project codename?')
+assert.match(await txt('#chat'),/Juniper/i)
+
+await p.evaluate(()=>show(graph.nodes.find(n=>n.behavior==='Supervisor').id))
+await c('#rememberTeam')
+assert.equal(await p.evaluate(()=>localStorage.getItem(teamKey(graph,graph.nodes.find(n=>n.behavior==='Supervisor')))),null)
+console.log('Team history saved, restored and forgotten')
+assert.deepEqual(errors,[])
+ console.log('All Studio browser checks passed.')
+ }finally{await browser.close()}
+}
+checkStudio().catch(e=>{console.error(e);process.exitCode=1})

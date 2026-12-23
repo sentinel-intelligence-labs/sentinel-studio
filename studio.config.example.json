@@ -1,0 +1,10 @@
+{
+ "$comment": "Copy to studio.config.json and keep only what you change. Environment variables override this file. Paths may be relative to this folder. Every setting is described in backend/config.js.",
+ "port": 4180,
+ "sharePort": 4181,
+ "dataFolder": "",
+ "localFolder": ".studio-local",
+ "localIdleMinutes": 10,
+ "localAnswerSeconds": 600,
+ "cloudAnswerSeconds": 120
+}

@@ -1,0 +1,78 @@
+// Desktop connections: approved API hosts, header names and MCP server addresses in a plain file, secrets and
+// MCP tokens in the encrypted key store.
+// env() gives deployed and draft runs the same variables a server would read, so tools work without restarts.
+const fs=require('node:fs'),path=require('node:path')
+const {providerKey}=require('../web/runtime/remote')
+const {hostPattern,checkAddress}=require('./security')
+function connections(dir,keys,base=process.env){
+ const file=path.join(dir,'connections.json')
+ let data={hosts:[],headers:{},mcp:{}}
+ try{if(fs.existsSync(file))data={hosts:[],headers:{},mcp:{},...JSON.parse(fs.readFileSync(file,'utf8'))}}
+ catch{console.error('connections.json could not be read. Approve API hosts again in Connections.')}
+ function save(){
+   fs.mkdirSync(dir,{recursive:true})
+   fs.writeFileSync(file+'.tmp',JSON.stringify(data,null,1),{mode:0o600})
+   fs.renameSync(file+'.tmp',file)
+ }
+ function env(){
+   const out={...base}
+   const hosts=[...new Set([...(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean),...data.hosts])]
+   if(hosts.length)out.STUDIO_HTTP_HOSTS=hosts.join(',')
+   for(const p of ['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek']){const v=keys.get(p);if(v)out[providerKey(p)]=v}
+   if(keys.get('Tavily'))out.TAVILY_API_KEY=keys.get('Tavily')
+   if(keys.get('GitHub'))out.GITHUB_TOKEN=keys.get('GitHub')
+   for(const name of keys.list().filter(k=>k.startsWith('conn:'))){
+     const id=name.slice(5)
+     out['STUDIO_HTTP_KEY_'+id]=keys.get(name)
+     if(data.headers[id])out['STUDIO_HTTP_HEADER_'+id]=data.headers[id]
+   }
+   for(const [id,s] of Object.entries(data.mcp||{})){
+     out['STUDIO_MCP_SERVER_'+id+'_URL']=s.url
+     if(keys.get('mcp:'+id))out['STUDIO_MCP_SERVER_'+id+'_TOKEN']=keys.get('mcp:'+id)
+   }
+   return out
+ }
+ function summary(){
+   return {hosts:data.hosts,credentials:keys.list().filter(k=>k.startsWith('conn:')).map(k=>({name:k.slice(5),header:data.headers[k.slice(5)]||''})),serverHosts:(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim()).filter(Boolean),
+     mcp:Object.entries(data.mcp||{}).map(([name,s])=>({name,url:s.url,token:!!keys.get('mcp:'+name)})),
+     serverMcp:Object.keys(base).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}
+ }
+ async function change(body){
+   const {action}=body||{}
+   if(action==='list')return summary()
+   if(action==='hosts'){
+     const hosts=Array.isArray(body.hosts)?[...new Set(body.hosts.map(h=>String(h).trim().toLowerCase()).filter(Boolean))]:null
+     if(!hosts||hosts.length>50||!hosts.every(h=>hostPattern.test(h)))throw Error('Enter host names such as api.example.com or *.example.com, one per line.')
+     data.hosts=hosts;save();return summary()
+   }
+   const name=String(body.name||'').toUpperCase()
+   if(!/^[A-Z0-9_]{1,40}$/.test(name))throw Error('Use letters, numbers or _ for the connection name.')
+   // An MCP server is a name and an address. Its token, if any, is kept with the other secrets.
+   if(action==='mcp-save'){
+     let url
+     try{url=new URL(String(body.url||'').trim())}catch{throw Error('Enter the MCP server address, such as https://mcp.example.com/mcp.')}
+     checkAddress(url,'Use an HTTPS address, or http:// on this computer.')
+     if(Object.keys(data.mcp).length>=20&&!data.mcp[name])throw Error('Remove an MCP server before adding another.')
+     if(typeof body.token==='string'&&body.token.trim())await keys.change('save','mcp:'+name,body.token)
+     data.mcp[name]={url:url.href};save();return summary()
+   }
+   if(action==='mcp-forget'){
+     if(keys.get('mcp:'+name))await keys.change('forget','mcp:'+name)
+     delete data.mcp[name];save();return summary()
+   }
+   if(action==='save'){
+     const header=String(body.header||'').trim()
+     if(header&&!/^[A-Za-z0-9-]{1,60}$/.test(header))throw Error('Use letters, numbers or - for the header name.')
+     await keys.change('save','conn:'+name,body.secret)
+     if(header)data.headers[name]=header;else delete data.headers[name]
+     save();return summary()
+   }
+   if(action==='forget'){
+     await keys.change('forget','conn:'+name)
+     delete data.headers[name];save();return summary()
+   }
+   throw Error('Unknown connection action.')
+ }
+ return {env,change,summary}
+}
+module.exports={connections}

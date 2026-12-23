@@ -1,0 +1,49 @@
+{
+  "sentinelToolPack": 1,
+  "tools": [
+    {
+      "sentinelTool": 1,
+      "id": "example.price-with-vat",
+      "name": "Price with VAT",
+      "version": "1.0",
+      "description": "Adds 20% VAT to a net price and rounds it to cents. Use it whenever the user asks for a price including VAT.",
+      "summary": "Multiplies a net price by 1.2 and rounds to two decimals. Runs on this device.",
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "net": { "type": "number", "description": "The price before VAT, as a number" }
+        },
+        "required": ["net"]
+      },
+      "runs": {
+        "kind": "steps",
+        "steps": [
+          { "op": "Multiply", "a": "1.2" },
+          { "op": "Round", "a": "2" },
+          { "op": "Template", "a": "{{input}} including 20% VAT" }
+        ]
+      }
+    },
+    {
+      "sentinelTool": 1,
+      "id": "example.book-search",
+      "name": "Book search",
+      "version": "1.0",
+      "description": "Finds books by title, author or subject in Open Library and returns titles, authors and first publication years. It cannot filter by year, genre or format: search with names or titles only and pick from the results.",
+      "summary": "Searches Open Library. Approve openlibrary.org in Keys & connections first; no key is needed.",
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "A title, an author name or a subject, without years or words such as novels or books" }
+        },
+        "required": ["query"]
+      },
+      "fields": ["numFound"],
+      "runs": {
+        "kind": "http",
+        "method": "GET",
+        "url": "https://openlibrary.org/search.json?q={{query}}&limit=10&fields=title,author_name,first_publish_year"
+      }
+    }
+  ]
+}

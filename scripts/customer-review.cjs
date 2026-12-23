@@ -1,0 +1,107 @@
+// Optional end-to-end review with a fresh Chrome profile and a running desktop Studio.
+const {chromium}=require('playwright')
+const assert=require('node:assert/strict')
+
+async function run(p){
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.setDefaultTimeout(6000)
+ const c=s=>p.click(s),f=(s,t)=>p.fill(s,t),txt=s=>p.innerText(s)
+ await p.goto('http://127.0.0.1:'+(process.env.PORT||4180))
+await c('#describeAgent')
+await c('[data-kit="1"]')
+await c('#confirm')
+await p.setInputFiles('#sourceFile',{name:'Returns.txt',mimeType:'text/plain',buffer:Buffer.from('Unopened products can be returned for 30 days with the receipt.\n\nShipping usually takes 3 days.')})
+await f('#firstTest','How long do I have to return an item?')
+await c('#confirm')
+for(const q of ['How long do I have to return an item?','Is a receipt required for refunds?','Do you offer a warranty?']){await f('#query',q)
+await c('#send')
+await p.waitForFunction(()=>document.querySelector('#send').textContent.includes('Send'))}
+
+const answers=await txt('#chat')
+assert.equal(answers.match(/30 days with the receipt/g)?.length,2)
+assert.match(answers,/No matching passages/)
+await c('#deploy')
+await c('#testBeforeDeploy')
+await p.waitForSelector('.quickResult')
+assert.match(await txt('#releaseCheck'),/1 passed .* 0 failed/)
+await c('#modal .close')
+await p.waitForSelector('#saved:has-text("Saved on this computer")')
+await p.reload()
+await p.waitForSelector('#tabs:has-text("Knowledge guide")')
+await c('#openHarness')
+assert.equal(await p.locator('.hCase select').first().inputValue(),'Source passage')
+await p.locator('.hCase textarea').first().fill('Do you offer a warranty?')
+await c('#runTests')
+await p.waitForSelector('#testResults details')
+assert.match(await txt('#testStatus'),/1 failed/)
+await c('#modal .close')
+console.log('Document answers, abstention, reload and passage tests passed')
+await c('#projects')
+await c('#chooseKit')
+await c('.otherKits summary')
+await c('[data-t]:has-text("Retail support")')
+await c('#confirm')
+await c('#openHarness')
+const testCases=[['Can I get a refund?','30 days'],['When will my order ship?','3\u20135'],['Do you have parking?','Returns guide']]
+for(const [i,[q,a]] of testCases.entries()){
+ if(i)await c('#moreTests')
+ const row=p.locator('.hCase').nth(i)
+ await row.locator('textarea').first().fill(q)
+await row.locator('textarea').last().fill(a)
+}
+await f('#capmodels','0')
+await f('#captools','0')
+await c('.hAdvanced summary')
+await f('#capcontext','99')
+await c('#runTests')
+assert.match(await txt('#testStatus'),/context/)
+await f('#capcontext','5000')
+await p.selectOption('#capretries','1')
+await f('#timeGoal','15')
+await f('#callPrice','0.05')
+await c('#runTests')
+await p.waitForSelector('#testResults details')
+assert.match(await txt('#testStatus'),/3 passed/)
+await p.locator('.hCase textarea').last().fill('another expectation');
+assert.match(await txt('#testStatus'),/Run again/)
+assert.equal(await p.locator('#testResults details').count(),0)
+await c('#confirm')
+await c('#deploy')
+assert.match(await txt('#releaseCheck'),/No current test results/)
+await c('#testBeforeDeploy')
+await p.waitForSelector('#releaseCheck:has-text("1 failed")')
+assert.match(await txt('#releaseCheck'),/2 passed .* 1 failed .* 2 stopped at review/)
+await c('#modal .close')
+await c('#openHarness')
+for(const [key,value] of Object.entries({capmodels:'0',captools:'0',capcontext:'5000',capretries:'1',timeGoal:'15',callPrice:'0.05'})){
+ assert.equal(await p.inputValue('#'+key),value)
+}
+console.log('Limits, routing, review gates and test invalidation passed')
+
+await c('#modal .close')
+for(const goal of ['Commercial credit review','Trial referral readiness','Quality incident response','Three-way match','Monitor supplier delivery risks and prepare a weekly report']){
+ await c('#projects')
+ await c('#describeAgent')
+ await f('#goal',goal)
+ await c('#confirm')
+ assert.equal(await p.locator('[data-specialist]').count(),3,goal)
+ if(goal.includes('weekly'))assert.match(await txt('#builder'),/scheduler/)
+ await c('#confirm')
+ await c('#openHarness')
+ await c('#runTests')
+ await p.waitForSelector('#testResults details')
+ assert.match(await txt('#testStatus'),/2 passed/,goal)
+ await c('#modal .close')
+}
+console.log('Business prompts and both sample cases passed across five workflows')
+ assert.deepEqual(errors,[])
+}
+
+async function main(){
+ const browser=await chromium.launch({channel:'chrome'})
+ try{
+   await run(await browser.newPage({viewport:{width:1440,height:900}}))
+ }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e.message.slice(0,400));process.exitCode=1})

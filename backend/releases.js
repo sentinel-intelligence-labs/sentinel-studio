@@ -1,0 +1,190 @@
+// Desktop-only publisher. Never mounts on the hosted team server.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
+const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply}=require('../web/runtime/remote')
+const security=require('./security')
+// Plain-language names for settings a local agent needs from this computer.
+const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
+ TAVILY_API_KEY:'a Tavily key for web research',STUDIO_HTTP_HOSTS:'approved API hosts in Connections',STUDIO_MCP_URL:'an MCP server (set STUDIO_MCP_URL)',STUDIO_MCP_TOOLS:'approved MCP tools (set STUDIO_MCP_TOOLS)'}
+// env() returns this computer's settings and remembered keys. Without it, only installed models and offline tools run.
+// workspaces() returns Studio's agent workspaces and code sandbox, for autonomous agents.
+module.exports=function releases(device,root=path.join(__dirname,'..','studio-data','releases'),env,onShare,workspaces){
+ const running=new Map(),inflight=new Map()
+ const valid=id=>typeof id==='string'&&/^[0-9a-f-]{36}$/.test(id)
+ const file=id=>path.join(root,id+'.json')
+ const read=id=>valid(id)&&fs.existsSync(file(id))?JSON.parse(fs.readFileSync(file(id),'utf8')):null
+ // Desktop-only, explicit opt-in. Persist only bounded shared findings, never
+ // individual histories, pending approvals or release exports.
+ const teamFile=id=>path.join(root,id+'.teams')
+ const teamIds=project=>new Set(project.nodes.filter(n=>n.behavior==='Supervisor'&&n.teamMemory&&!n.noMemory).map(n=>n.id))
+ const readTeams=id=>fs.existsSync(teamFile(id))?JSON.parse(fs.readFileSync(teamFile(id),'utf8')):[]
+ const writeTeams=(id,rows)=>{
+   if(!rows.length){fs.rmSync(teamFile(id),{force:true});return}
+   fs.writeFileSync(teamFile(id)+'.tmp',JSON.stringify(rows.slice(-32)),{mode:0o600})
+   fs.renameSync(teamFile(id)+'.tmp',teamFile(id))
+ }
+ const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{})})
+ const save=r=>{
+   fs.mkdirSync(root,{recursive:true})
+   fs.writeFileSync(file(r.id)+'.tmp',JSON.stringify(r),{mode:0o600})
+   fs.renameSync(file(r.id)+'.tmp',file(r.id))
+   writeTeams(r.id,[])
+   running.delete(r.id)
+ }
+ async function compile(project){
+   const spec=deploymentSpec(project)
+   const settings=env?await env():{}
+   const missing=spec.requirements.filter(k=>k!=='LOCAL_MODEL_URL'&&!settings[k])
+   if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
+   if(!env&&(spec.requirements.some(k=>k!=='LOCAL_MODEL_URL')||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
+   if(spec.project.nodes.some(n=>n.steps?.some(s=>['Python','JavaScript'].includes(s.op)))&&!require('./functions.cjs').ready())throw Error('Install the function runtimes before publishing.')
+   for(const n of spec.project.nodes){
+     if(n.model?.startsWith('device:')&&!device.status().models.some(m=>m.installed&&m.id===n.model.slice(7)))throw Error('Install '+n.model.slice(7)+' in Models before publishing.')
+   }
+   // Autonomous agents work in Studio's workspaces; shared files download from Studio's /agent-files route.
+   if(spec.autonomous){
+     if(!workspaces)throw Error('Autonomous agents need the Studio desktop edition.')
+     const ws=workspaces()
+     if(spec.autonomous.code&&!ws.ready())throw Error('Install the code sandbox in the agent settings before publishing.')
+     Object.assign(spec,{workspaces:ws,fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/')})
+     if(spec.project.nodes.some(n=>n.toolMode==='Autonomous'&&n.model?.startsWith('device:')))spec.autonomyLimits={context:60000,observation:6000}
+   }
+   return {...spec,threads:new Map(),pending:new Map()}
+ }
+ async function manage(data){
+   if(data.action==='list')return {items:fs.existsSync(root)?fs.readdirSync(root).filter(n=>n.endsWith('.json')&&valid(n.slice(0,-5))).map(n=>summary(read(n.slice(0,-5)))).sort((a,b)=>b.events.at(-1).date.localeCompare(a.events.at(-1).date)):[]}
+   const fresh=data.action==='publish'&&data.id===undefined
+   const r=fresh?{id:crypto.randomUUID(),revision:0,versions:[],events:[]}:read(data.id)
+   if(!r)throw Error('Deployment not found.')
+   if(!fresh&&r.revision!==data.revision)throw Error('This release changed. Reopen Deployments and try again.')
+   if(inflight.get(r.id))throw Error('A request is running. Try again after it finishes.')
+   const date=new Date().toISOString()
+   if(data.action==='publish'){
+     const spec=await compile(data.project)
+     const number=(r.versions.at(-1)?.number||0)+1
+     r.versions.push({number,date,note:String(data.note||'').slice(0,180),project:spec.project})
+     r.versions=r.versions.slice(-10)
+     r.live=number;r.status='Live'
+   }else if(data.action==='restore'){
+     const version=r.versions.find(v=>v.number===data.number)
+     if(!version)throw Error('Select an available release.')
+     await compile(version.project)
+     r.live=version.number
+   }else if(data.action==='share'){
+     r.share={code:crypto.randomBytes(24).toString('base64url'),date}
+   }else if(data.action==='unshare'){
+     delete r.share
+   }else if(data.action==='pause')r.status='Paused'
+   else if(data.action==='resume'){
+     await compile(r.versions.find(v=>v.number===r.live).project)
+     r.status='Live'
+   }else if(data.action==='delete'&&r.status==='Paused'){
+     fs.unlinkSync(file(r.id));writeTeams(r.id,[]);running.delete(r.id)
+     return {deleted:true}
+   }else throw Error('Unsupported deployment action.')
+   r.name=r.versions.find(v=>v.number===r.live).project.name
+   r.revision++
+   r.events.push({action:data.action,date,version:r.live})
+   r.events=r.events.slice(-100)
+   save(r)
+   if(data.action==='share')onShare?.()
+   return summary(r)
+ }
+ let queue=Promise.resolve()
+ function serialized(data){
+   const run=queue.then(()=>manage(data))
+   queue=run.catch(()=>{})
+   return run
+ }
+ const shared=()=>fs.existsSync(root)&&fs.readdirSync(root).some(n=>n.endsWith('.json')&&valid(n.slice(0,-5))&&read(n.slice(0,-5))?.share)
+ async function generate(r,signal,settings){
+   // An autonomous agent's turn on an installed model: native tool calls, and the whole reply comes back.
+   if(r.conversation&&r.provider==='On device'){
+     const out=await device.generate(r.model,agentMessages(r),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:r.limit||4096,temperature:r.temperature??0.2})
+     return agentReply(out.message,out.usage)
+   }
+   if(r.provider!=='On device'){
+     if(!env)throw Error('Only installed models are supported.')
+     return generateForServer(settings,r,signal)
+   }
+   const messages=[{role:'system',content:r.instructions+'\nUse the retrieved passages as reference material.'},
+    ...(r.history||[]).flatMap(([user,assistant])=>[{role:'user',content:user},{role:'assistant',content:assistant}]),
+    {role:'user',content:(r.passages?'Reference material:\n'+r.passages+'\n\n':'')+r.input}]
+   return (await device.generate(r.model,messages,signal,{temperature:r.temperature,limit:r.limit,json:r.json})).answer
+ }
+ // network=true serves people on the local network: only shared agents, only with the share code.
+ async function handle(req,res,network=false){
+   const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))}
+   res.setHeader('Cache-Control','no-store')
+   res.setHeader('X-Content-Type-Options','nosniff')
+   const admin=req.url==='/releases'&&!network
+   const id=req.url.startsWith('/apps/')?req.url.slice('/apps/'.length):''
+   if(!admin&&!valid(id))return json(404,{error:'Unknown agent.'})
+   if(network&&!read(id)?.share)return json(404,{error:'Unknown agent.'})
+   // Shared files download from this computer only, so autonomous agents are not offered on the network yet.
+   if(network&&(r=>r?.versions.find(v=>v.number===r.live)?.project.nodes.some(n=>n.toolMode==='Autonomous'))(read(id)))return json(403,{error:'This agent works autonomously and runs on the Studio computer only.'})
+   if(!admin&&req.method==='GET'){
+     res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+     return res.end(fs.readFileSync(path.join(__dirname,'..','web','local-chat.html')))
+   }
+   if(!security.sameOrigin(req,'http://'+req.headers.host))return json(403,{error:'Use Studio on this computer.'})
+   let body='',data
+   try{
+     req.setEncoding('utf8')
+     for await(const chunk of req){body+=chunk;if(body.length>(admin?4100000:520000))return json(413,{error:'Request too large.'})}
+     data=JSON.parse(body)
+     if(!data||typeof data!=='object')throw Error()
+   }catch{return json(400,{error:'Invalid request.'})}
+   try{
+     if(admin)return json(200,await serialized(data))
+     const r=read(id)
+     if(!r)return json(404,{error:'This deployment no longer exists.'})
+     if(network){
+       if(!security.sameSecret(req.headers['x-share-code'],r.share?.code))return json(403,{error:'This link is incomplete or no longer shared. Ask for a new link.'})
+     }
+     if(data.action==='info')return json(200,{name:r.name,version:r.live,revision:r.revision,status:r.status,...(!network&&teamIds(r.versions.find(v=>v.number===r.live).project).size?{teamMemory:true}:{}),papers:r.versions.find(v=>v.number===r.live).project.nodes.some(n=>n.type==='tool'&&n.value==='Paper search')})
+     if(r.status!=='Live'||data.revision!==r.revision)return json(409,{error:'This deployment changed or paused. Reload the page.'})
+     if(!network&&data.action==='forgetTeam'&&valid(data.session)){
+       running.get(id)?.threads.delete(data.session)
+       writeTeams(id,readTeams(id).filter(row=>row.session!==data.session))
+       return json(200,{forgotten:true})
+     }
+     if(data.review){
+       if(typeof data.approved!=='boolean'||typeof data.text!=='string'||data.text.length>250000)return json(400,{error:'Choose a review action.'})
+     }else if(typeof data.message!=='string'||!data.message.trim()||data.message.length>20000)return json(400,{error:'Enter a message of up to 20,000 characters.'})
+     if((inflight.get(id)||0)>=4)return json(429,{error:'Busy. Try again shortly.'})
+     if(!running.has(id))running.set(id,await compile(r.versions.find(v=>v.number===r.live).project))
+     const spec=running.get(id),settings=env?await env():{}
+     for(const map of [spec.threads,spec.pending])for(const [key,val] of map)if(val.until<=Date.now())map.delete(key)
+     const teams=teamIds(spec.project),remember=!network&&data.remember===true&&teams.size
+     if(remember&&valid(data.session)&&!spec.threads.has(data.session)){
+       const saved=readTeams(id).find(row=>row.session===data.session&&row.revision===r.revision)
+       if(saved)spec.threads.set(data.session,{history:new Map(saved.history),until:Date.now()+1800000})
+     }
+     const controller=new AbortController()
+     res.on('close',()=>controller.abort())
+     inflight.set(id,(inflight.get(id)||0)+1)
+     // With "stream":true the reply is JSON lines: progress, every step of an autonomous agent, then the result.
+     let progress,step
+     if(data.stream===true){
+       res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+       let last=0,count=0
+       progress=(n,text)=>{if(Date.now()-last<300)return;last=Date.now();res.write(JSON.stringify({progress:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
+       step=(n,text)=>{if(count++<300)res.write(JSON.stringify({step:(n?.name?n.name+' · ':'')+String(text).slice(0,200)})+'\n')}
+     }
+     try{
+       let response
+       try{response=await runConversation(spec,data,AbortSignal.any([controller.signal,AbortSignal.timeout(900000)]),(r,s)=>generate(r,s,settings),settings,require('./functions.cjs').run,undefined,progress,step?{step}:undefined)}
+       catch(e){if(!step)throw e;res.end(JSON.stringify({error:e.code?'Check the Studio data folder.':e.message})+'\n');return}
+       if(remember&&response.session){
+         const history=[...(spec.threads.get(response.session)?.history||[])].filter(([key])=>teams.has(key))
+         if(history.length)writeTeams(id,[...readTeams(id).filter(row=>row.session!==response.session),{session:response.session,revision:r.revision,history}])
+       }
+       if(step){res.end(JSON.stringify(response.error?{error:response.error}:response)+'\n');return}
+       return json(response.error?409:200,response)
+     }finally{inflight.set(id,inflight.get(id)-1);controller.abort()}
+   }catch(e){return json(422,{error:e.code?'Check the Studio data folder.':e.message})}
+ }
+ handle.network=(req,res)=>handle(req,res,true)
+ handle.shared=shared
+ return handle
+}

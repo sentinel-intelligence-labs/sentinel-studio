@@ -1,0 +1,583 @@
+# Sentinel Studio user guide
+
+**Windows:** Extract the full Windows ZIP and double-click **Start Sentinel Studio.cmd**. Keep the launcher open while using the app. No separate Node.js installation is needed.
+
+**Hosted teams:** The team edition is part of Sentinel Studio Pro, a paid add-on (see [Editions](Editions.md)). Follow pro/TEAM.md in the team server package. Projects are personal to each sign-in. The team edition uses browser search and hosted AI models. This edition does not use the customer's GPU.
+
+**Self-hosted agents:** Use **Deploy → New server** for a single workflow. The server archive has its own SETUP.md.
+
+Open **My projects** with the folder icon or File menu. Choose **Create an agent → My documents → Preview workflow**, paste notes or select a document, enter a sample question and choose **Create and try**. Press Send for matching passages. Choose **Add AI answer** in the preview for a written answer. New document writers require a matching citation by default. If no passage matches, the agent skips generation. If a citation is missing or invalid, it shows the retrieved text. A citation does not establish the accuracy of a claim. Use **Export projects** to download a ZIP of project JSON files.
+
+## General assistant
+
+Choose **General assistant** on the start screen. Review the suggested tools and select **Create assistant**. The model can answer directly, select one tool, or use earlier results to choose another. Each tool is an editable connection on the canvas. The starter remembers four turns and allows up to six tool calls per message. In a local Studio test with the suggested tools, you decide whether to allow online access when the assistant first requests it for that message. Deployed workflows use their configured service permissions.
+
+## Autonomous agents
+
+An autonomous agent works through a task by itself, the way a coding agent does. Give it a request such as “Download a year of daily prices for five companies, calculate the correlations of their returns and make an Excel report with charts.” It plans the steps, searches the web for a data source, downloads the data, writes and runs Python, reads errors and fixes its code, and shares the finished file. You don't set up any of these steps beforehand.
+
+**Turn it on.** **General assistant** starts with **Work autonomously** selected. For any agent with an AI model, select **Work autonomously** under Resources, or choose **Lookup tools → Autonomous** in Advanced view. Advanced view also sets the number of steps per task (40 by default, up to 60), and whether the agent may run code. A general assistant that works autonomously starts with only chat input, the assistant, memory and chat output. It finds the tools it needs while it works, so you don't pick tools in advance.
+
+**Watch it work.** While the agent works, what it uses appears on the canvas below it as dashed cards, one per kind of step: Web search, Web pages, Python code, Python packages, Skills, Specialists, Files and each Studio tool it calls. The card in use pulses, and a number shows how often it was used. Click a card to see each step: the code it ran, the addresses it opened or the searches it made, with results and problems. The cards aren't blocks: they aren't saved, deployed or undone, and the next run replaces them. When the agent used one of Studio's tools or your read-only My tools, its card offers **Keep as a tool block**, which connects that tool to the agent. In the test panel the run's steps stay under **Steps** until your next message. During a run you can pan, zoom and open these cards. Editing waits until the run ends or you choose Stop.
+
+**What it can use:**
+- **Web search and pages.** It uses Tavily when a key is set in Settings → Keys & connections, otherwise DuckDuckGo, which gives fewer results and is rate limited. It opens public pages and downloads files such as CSV, JSON or Excel, up to 20 MB each. Addresses on this computer or a private network are refused, as with Read web page.
+- **A private workspace.** Each task gets its own folder. Knowledge blocks connected to the agent are copied into it as files. The agent can list, read, search, write and edit files there. It edits a file by replacing one exact passage, as coding agents do, so it fixes a script without writing it out again. When code prints more than fits in the agent's view, the whole output is saved in the workspace under `outputs/` and the agent can search it. Workspaces are deleted after 24 hours.
+- **A code sandbox** (Windows desktop edition). Python runs in WebAssembly with the standard library, NumPy, pandas, matplotlib and openpyxl, which writes Excel files with native charts. Code sees only the task's workspace and has no internet access. Each program stops after at most 120 seconds and 1 GB of memory. Choose **Install code sandbox** in the agent's settings the first time. This downloads about 150 MB, and each file is checked against a pinned hash. If you installed the sandbox before NumPy, pandas and matplotlib were included, choose **Add NumPy, pandas and matplotlib** there, which downloads about 70 MB.
+  - **How it runs.** Programs that import NumPy, pandas or matplotlib run in the data engine: Python 3.14 in Pyodide, run by Deno. Other programs run in Python 3.12 under wasmtime. The data engine stays loaded for the rest of the task. Its first run takes a few seconds, plus about 8 seconds to load pandas and matplotlib, and later runs start in under a second. Charts are saved as PNG files with `plt.savefig`. At most two tasks keep the data engine loaded, and each uses about 350 MB of memory.
+  - **Why it is safe.** Python code in Pyodide can reach the JavaScript around it, so Pyodide alone is not a sandbox. Studio therefore relies on Deno's permissions instead. Deno may read the engine files and the task's folder and write only the task's folder. It cannot use the network, read environment variables, start programs or load native libraries.
+  - **Web access from code.** When the agent may search the web, its code in the data engine can `import studio` and call `studio.web_search(query)`, `studio.read_page(url)` (readable text), `studio.tables(url)` (a page's tables as complete rows, merged cells filled in, with each cell's link) and `studio.download(url, save_as)`. Studio makes each request, with the same address checks as the agent's own web tools, counts it as a tool call and shows it on the canvas; the program itself still has no network. One program can then read several pages or APIs and compute the answer, which saves model turns. A program can make up to 30 such calls.
+- **Studio's tools.** These are the built-in tools (Weather, Currency, Date and time, Table, Wikipedia, News and Paper search), plus the tools connected to the agent and your read-only **My tools**. The agent looks them up when it needs them. Tools that change data are never offered, because they need a Human approval step and fixed tool selection.
+- **Skills.** Markdown instruction skills that are connected to the agent or saved in **My blocks** are listed for the agent, and it reads one only when the task needs it.
+
+**Specialists, packages and skills.** Choose **Specialists, packages & skills** under Resources, or set them in **General assistant** when you create the assistant. Each is off until you turn it on.
+- **Delegate subtasks.** The agent can hand an independent part of the task to a temporary specialist, for example a reviewer for a draft report. Each specialist gets its own workspace and only the files the agent passes to it. Its report, and the files it shares, come back to the agent, which writes the answer. Specialists run one at a time, up to 8 per task (3 by default). Choose whether a specialist may delegate one level further.
+- **Temporary Python packages.** Choose **Only packages I list** (for example `humanize==4.12.3, rich`) or **Any compatible PyPI wheel**. When the agent needs a package, Studio downloads it from PyPI together with the packages it depends on. It picks the newest stable version that meets every requirement and runs on the sandbox's Python 3.12. Each file is checked against PyPI's SHA-256, and either everything installs or nothing does. Dependencies of a package you allowed are allowed too, as with pip. Only pure-Python wheels install this way. NumPy, pandas and matplotlib are already included, and other packages with native code are refused with a clear message. Each task can add up to 16 packages, 10 MB each and 40 MB in total. Packages are used only by that task, run inside the sandbox without internet, and can read the task's files.
+- **Skills from the web.** List trusted sources, one per line, as `Name | address`. An address can be:
+  - a single SKILL.md file (GitHub file links work),
+  - a GitHub repository or folder, such as `https://github.com/anthropics/skills`, where every SKILL.md is listed,
+  - or a JSON index of skills: a list, or `{"skills": [...]}`, of entries with `name`, `description` and `url` (or a `path` relative to the index).
+
+  The agent searches these sources with **find_skills** and loads the best match with **fetch_skill**. Select **Also allow public SKILL.md files found on GitHub** to let it search GitHub through web search, and read any SKILL.md there. A skill file must be Markdown with a `name` in its front matter and at most 24,000 characters. Redirects are refused. The agent treats a skill as reference only: it never runs linked scripts, and the agent's rules still apply. Each task loads at most 5 skills. A skill it used is offered under the answer for you to review and save to **My blocks**.
+
+Specialists, package downloads and skill reads count against the same step, model call and tool call limits as the agent itself.
+
+**Any model.** The agent adapts to the model it runs on:
+- **How much it keeps in view** follows the model's context window: a 16K on-device setup and a 1M-token cloud model each get as much as fits. If a model still rejects a request as too long, older results are shortened and the request is sent once more.
+- **Searches and page reads** in the same step run at the same time.
+- **Smaller models**: Studio repairs broken tool inputs, such as a trailing comma or a line break inside a string, and converts "30" to a number where a number is expected. A tool call the model wrote as text, such as `<tool_call>…</tool_call>`, is run as the call it describes, but only when it names one of the agent's tools.
+
+**Results.** The test panel shows each step as it happens: the plan, searches, downloads, code runs, specialists and problems. Steps a specialist took are marked with its name, such as worker-1. The run trace lists every step. Files the agent shares appear as download links under the answer. If the answer names a file the agent made but forgot to share, Studio shares it.
+
+**Learning.** After a task that took real work, the agent may propose a skill: what worked, which source, the steps and the code. Choose **Review and save** to edit it and add it to **My blocks**. Nothing is saved unless you save it.
+
+**Deploy it.** Autonomous agents deploy like other agents.
+- **On this computer** (Deploy → This computer): the agent uses Studio's workspaces and code sandbox. Install the sandbox in the agent's settings before you publish if the agent writes code. Network sharing does not include autonomous agents yet, because their files download from this computer. The chat page lists every step as the agent works, under **Steps**.
+- **On your server** (Deploy → server package): the package includes `sandbox-install.cjs`, which downloads the sandbox (wasmtime, Python for WebAssembly and openpyxl, each checked against a pinned SHA-256) for Linux, macOS or Windows. The Docker image installs it during the build. Files the agent shares download from `/files/<random id>/…` on the agent server for a day. Anyone who has a link can download that file, so treat links like the files themselves.
+- Autonomous chats can take up to 15 minutes. Steps and spending go through the server's limits, such as DAILY_BUDGET_USD and FALLBACK_MODEL. The chat page lists every step as it happens, under **Steps**. API clients that send `"stream": true` receive a `{"step": "..."}` line for each step.
+- Public website chat is turned off for workflows with an autonomous agent.
+
+**Before you rely on it.** Strong models such as Claude or Gemini complete long tasks far more reliably. Small on-device models can find and download data, but often use up their steps fixing their own code. Check the sources and figures before you use a report. Data from public websites can be delayed, incomplete or restricted by the site's terms. Before the first message, Studio asks whether the agent may go online.
+
+## Ready-to-use templates
+
+**Templates → Ready to use** has agents that rebuild the design of a leading open-source project, so they do the same job without setup. Each opens with a sample in the Test panel; press **Send**. They use your default cloud model when its key is ready (otherwise the best fitting model installed on this computer, which is weaker at this) and search the web without a key, or with Tavily when you add one.
+
+- **General assistant**, the design of Hugging Face [smolagents](https://github.com/huggingface/smolagents). Give it any task: it searches the web, opens pages and downloads files, writes and runs Python in its sandbox to compute and check results, and shares files it makes, such as an Excel workbook with charts. Attach your own files with **Attach**. It's the autonomous agent that **General assistant** on the start screen creates, as one agent without specialists (turn on **Delegate subtasks** under Resources for large tasks). It makes a plan only for long tasks and checks its work once before answering when it made files, hit errors or took many steps.
+- **Deep research**, the design of [GPT Researcher](https://github.com/assafelovic/gpt-researcher). **Plan and search** searches the question, plans three or four focused queries from what it finds and runs them in parallel; each search reads the top five pages and keeps the passages that match the query. **Write report** turns the findings into a report of about 1,200 words or more, with headings, tables for comparisons, numbered citations and a source list. Takes 4–6 minutes with DeepSeek V4 Pro.
+- **Wiki article**, the design of Stanford [STORM](https://github.com/stanford-oval/storm). **Research from perspectives** imagines three editors who see the topic differently, plus a general reader, and searches their questions and follow-up questions over up to three rounds. **Draft outline** organises the material like an encyclopedia article. **Write article** writes it section by section with a summary lead, numbered citations and a source list. Takes 7–10 minutes.
+- **Data analyst**, the design of [PandasAI](https://github.com/sinaptik-ai/pandas-ai). Press **Attach** under the message box to add CSV, Excel or JSON files (up to 10 files, 25 MB in all); it opens with sample sales data attached as knowledge. The agent looks at each file's columns and first rows, writes pandas code in its sandbox, fixes its own errors and answers with exact figures. Charts are saved as PNG files and shown in the chat. It doesn't search the web: the setting **Search the web and open pages** (Tool calls → Autonomous) is off, so the files are its only source.
+
+On the same inputs, model and search, a blind judge preferred Studio's reports to GPT Researcher's in 5 of 6 comparisons, and Studio's articles to STORM's in 6 of 6. The General assistant and smolagents both completed 15 of 15 tasks with known answers, from calculations and downloads to API lookups and an Excel workbook with a chart; smolagents was faster (15 against 19 seconds on average). Both the Data analyst and PandasAI answered 10 of 10 data questions correctly; PandasAI was faster (16 against 22 seconds on average) and used fewer tokens, while Studio explained its figures and drew more finished charts. GPT Researcher was about 25% faster; STORM cited more sources. Method, scores and limits are in [benchmarks/templates](../benchmarks/templates/README.md).
+
+Every step is an ordinary block: change the model, the prompts, the number of searches (**Tool calls per task** and **Parallel calls per turn**) or the pages read per search (Web research → Search settings).
+
+**Templates → More examples** has the everyday agents, business workflows and starter examples below.
+
+## Everyday agents
+
+**Templates → More examples → Everyday agents** has nine ready agents for common work tasks. Each one opens with a sample request in the Test panel and a test case under **Tests & limits**. Press **Send** to try it, then replace the sample with your own text.
+
+| Agent | Who uses it | What you paste or ask | Tools and knowledge |
+|---|---|---|---|
+| Customer email reply | Customer service | A customer's email | Store policies (sample notes) |
+| Meeting notes to actions | Everyone | Rough notes or a transcript | Date and time, for due dates such as "next Friday" |
+| Spreadsheet analyst | Finance, sales operations | A table or CSV and a question | Table, Calculator, CSV profile |
+| Invoice and receipt extractor | Finance, administration | The text of an invoice or receipt | Returns JSON fields |
+| Market and competitor brief | Sales, marketing | A company, product or market | News search, Web research, Read web page, Wikipedia |
+| Business trip and expense helper | Travel, expenses | Dates, places, amounts | Weather, Date and time, Currency, Calculator |
+| Policy and handbook Q&A | HR, operations | A staff question | Staff handbook (sample notes), cited answers |
+| Contract key terms | Legal, procurement | A contract or clause | Date and time, for notice deadlines |
+| Rewrite and translate | Everyone | A text and what to change | Model only |
+
+Replace the sample notes in **Store policies** and **Staff handbook** with your own, or add documents and folders to the knowledge block. The templates use your default model when it's ready, and otherwise the largest model installed on this computer. Agents with tools choose them with **Lookup tools → Automatic**.
+
+Drafts such as the email reply and contract summary use **Behavior → Leave tool results out of the answer**. The reply then has no evidence section, but the run trace still shows every tool result.
+
+Figures come from the tools. When an agent with the Calculator writes a figure that is in neither the message nor a tool result, Studio asks it once to write the answer again. In the rewrite, the agent says which figure it couldn't calculate.
+
+## Deep research desk
+
+Open [Deep research desk](http://127.0.0.1:4180/#research) or choose Explore templates → More examples → Deep research desk. Send searches OpenAlex and, if needed, Crossref. Use public questions only. The desk collects six papers by default across surveys, recent studies and evaluations. It reads up to 3,200 characters of each available abstract with Qwen3.5-2B and hosted models. It does not read full texts or verify individual claims.
+
+New desks use a configured default with an available key or an installed local writer when available. The 0.5B model gives a brief summary with supporting excerpts. Qwen3.5-2B is the new on-device default. With Check evidence enabled, the writer normally makes two calls. New desks can retry invalid citations once on device and run one extra public lookup when abstracts are missing. Adjust both options under Research settings. The Cited synthesis test requires at least two distinct linked abstract citations in the written answer. A fallback to excerpts fails that test. It extracts a per-source evidence ledger, then writes a cited report from that ledger and the source text. Change this under the report agent’s Behavior settings. The check validates citation IDs, not factual entailment. Without a model, you get linked excerpts. Cloud calls require confirmation. To continue with the same evidence, select **Ask about these papers without a new search** before sending a follow-up. This option lasts while the chat view stays open. **Edit workflow** opens the agents and tools. Add a review step there if needed.
+
+Existing Web and Demo projects retain their settings. Open paper search from their Test panel to try the same question in a new tab. The AI web option uses your configured model and Tavily. An empty first research plan falls back to focused queries for the connected search specialists. An empty later plan ends research. Install a fresh server ZIP for the new paper connector.
+
+## Business workflows
+
+Open [Business workflows](http://127.0.0.1:4180/#business) and choose a template. The five case templates open directly on the flowchart. Click **Case data** to edit an example or choose **New case**. Select a rules block under a specialist to edit a requirement across matching cases. New requirements use an unknown value until you fill in the records. Supply values and source references manually or, on Windows with a local model, use **Fill from a document**. Verify each suggested value and passage. A question mark means unknown. Only use data authorized for project storage. Rules and sample numbers are illustrative.
+
+**Save and run review** uses the displayed rules and pauses for a human check. Optional AI ordering can prioritize actions but cannot replace the recorded findings. Invalid rankings fall back to workflow order. **Edit rules** exposes limits, action text and follow-up evidence. **Save and return to flow** keeps the edits without running the review. Reopen the editor through **Edit case or add another**. Existing saved workflows retain their earlier settings. Start a fresh template to get the new features.
+
+| Workflow | Exception case | Matching case | Human review |
+| --- | --- | --- | --- |
+| Commercial credit review | FIN101 | FIN102 | Cash flow, concentration and document exceptions |
+| Trial referral readiness | REF201 | REF202 | Recorded form version, file transfer and site capacity. No clinical assessment or eligibility determination |
+| Quality incident response | LOT301 | LOT302 | Inspection, maintenance and schedule conflicts. No equipment control |
+| Three-way invoice match | INV401 | INV402 | Single-line price tolerances, receipt, duplicate and quantity differences. No payment execution |
+| Supplier qualification | BID501 | BID502 | Cost, delivery, support, policy evidence and insurance. No award decision |
+| Deep research desk | Public academic question | Optional web research or offline demo | Inspect linked sources. No automatic human gate in paper mode |
+
+The research desk **Settings** control exposes each search focus, one to four papers per search, the report instructions and one or two model passes. Up to 12 sources can be used across three searches. Larger sets reduce the abstract text budget per paper.
+
+Use **Compare with reference** after a completed run to open the reference repository, paste its answer, rate the shared capabilities and download a side-by-side review. Run equivalent inputs and configurations where possible. The comparison is manual. GitHub projects are not installed or run by this control.
+
+A local supervisor sends the case ID to all three specialists. Each Case check compares values to the editable demo criteria. Specialists with exceptions run again to retrieve the supplied follow-up notes. The default two rounds include the initial pass. An unresolved exception stays flagged. Click a Case records card → Edit records. Add the same case ID in every specialist's records. The two example buttons still refer to the original cases. For other IDs, enter the ID directly.
+
+Use Pause to wait between tasks or calls. It does not cancel in-flight operations. Stop cancels the run. Inspect shows per-run task assignments, tool results and call counts when tracking is on. The chat user edits and approves a draft or stops the run. Download report saves the resulting Markdown. This is a single-user review checkpoint, without independent reviewer identity or a durable approval audit. No real-world action is triggered.
+
+### Build a research team
+
+Set an agent's Behavior to Supervisor. Connect it to specialist agents whose only incoming workflow link comes from that supervisor. Connect their outputs to a Report agent, followed by Human approval and Chat output. The live research option builds this topology for you. Choose a model capable of following JSON instructions. Add its credentials in Models or install it locally. Enter a Tavily key under Settings → Web research or in the template. Desktop and standalone servers can use TAVILY_API_KEY. Browser keys live in session memory. For previously deployed workflows use a new runtime ZIP.
+
+The supervisor requests a numbered plan from its model and checks the worker IDs, round cap and task cap. The first assignments execute in parallel. Later assignments can use earlier evidence from the run's in-memory task history. Follow-ups stop on completion, repeated requests, or the configured round or task limit. Case checks require local supervision. Automatic lookup selection requires a generative model, uses structured JSON choices, and stops on zero, duplicate choices or the call limit. Text transformations remain fixed. The live research default permits six tasks, twelve searches and up to twenty-one model calls. These are request limits, not spending limits.
+
+[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search) supplies up to three public search results per call. Studio includes the first 1,800 characters of returned page text per source or labels the shorter search snippet when page text is absent. Results are untrusted. Confirm each citation against the original. Large tasks may exceed a provider context or server request limit. Search terms can incorporate previous findings. Use public information only. Standalone deployments use their own credentials and do not prompt for each network request.
+
+### Design references
+
+- [AWS financial services orchestration](https://aws.amazon.com/blogs/industries/agentic-ai-in-financial-services-choosing-the-right-pattern-for-multi-agent-systems/) informed the division of financial review duties.
+- [Microsoft Healthcare Agent Orchestrator](https://techcommunity.microsoft.com/blog/HealthcareAndLifeSciencesBlog/healthcare-agent-orchestrator-multi-agent-framework-for-domain-specific-decision/4416668) inspired the coordinator and specialist structure. Studio uses synthetic administrative records.
+- [AWS smart paint shop](https://aws.amazon.com/blogs/industries/smart-paint-shop-how-agentic-ai-turns-quality-anomalies-into-scheduling-decisions/) informed the parallel quality and planning checks.
+- [SkyworkAI DeepResearchAgent](https://github.com/SkyworkAI/DeepResearchAgent) informed the iterative planning pattern. Studio's implementation uses its own engine and fixed, user-selected tools.
+
+## Describe an agent
+
+Choose **Market news** or ask for the latest financial market news. Edit the test message to search for a public topic or company. News search sends it to Google News and shows up to five recent English-language headlines from the US feed with publishers, UTC times and article links. No key is required. Choose **Add AI answer** to summarize the headlines. The tool does not read the full articles or supply real-time prices. Each run fetches a fresh feed.
+
+Open [Describe an agent](http://127.0.0.1:4180/#build) or choose File → Create an agent. To try a sample, choose Explore templates and select Retail support, Employee onboarding or Campus services. These examples use fictional policies. Replace them in the preview before sharing.
+
+Quick draft uses English keyword and phrase rules. Try “Review supplier delivery risks and prepare a weekly report” for a three-specialist flow with two sample tests. It runs on demand. Scheduling requires an external scheduler. AI draft can suggest separate roles, prompts and tests. Expand each step to edit it and verify proposed expected text against your own examples. For sequential work, try “Create two agents. First extract delivery dates from my documents. Then write a risk report and request approval.” Try “Route questions about parking and food to separate agents”, “Search my notes and ask for approval” or “Check the weather for a city”. Review the proposed steps. Unrecognized requests default to an AI response with your description as instructions. Only listed actions run. No email, purchase or booking integrations are included. AI responses need a configured model. Use Models to set it up. Your test message waits for you to press Send.
+
+Choose Edit → Check workflow for suggestions. Selecting a connection suggestion adds that link, which you can undo. Other suggestions open the relevant component or place a missing one. The check covers structure and basic settings. Live credentials and services are checked when used.
+
+Select Step through this run before sending a test message to pause between stages. Parallel branches execute together. Inspect the outputs and choose Next step, Run to end or Stop. Step inspection works with tracking off and does not save a trace. Actual services run during testing.
+
+## Running from source
+
+Run `node server.js` with Node.js 24. Open [Sentinel Studio](http://127.0.0.1:4180). No package installation is needed. You can also open web/index.html in Chrome for offline use. That uses a separate browser workspace.
+
+## Try your first team
+
+1. Open **Help → Quick start → Try a team**. Studio opens a new tab with a sample question.
+2. Press **Send**. Two agents look up fictional museum information in parallel. The third combines their results.
+3. Choose **View flow trace** and expand **Combine** to inspect the two inputs and the message passed on to Chat output.
+4. Close the run panel. Select **Visitor notes**, change the opening hours and repeat the question.
+
+For a single agent, use **Templates → Research Assistant**. Edit **Knowledge base** or append text or Markdown files. Leave a blank line between passages. Local search returns up to three passages ranked by matching words. Local tools transform text. Generative models are needed for written responses, role instructions and conversational memory.
+
+## Try conditional workflows
+
+Choose Templates → Smart museum. Try “adult ticket”, “hours and tickets” and “hello”. Review the draft, edit and approve it, or decline to stop. Review is performed by the chat user. It does not enforce a separate staff role. On a new standalone server, drafts expire after ten minutes. Older servers need a fresh runtime ZIP.
+
+- Connect a Decision to two or more destinations. Click the Decision and enter comma-separated words or phrases per destination. All matching paths run. Use * on one path for a fallback. An optional model can classify descriptions instead. Invalid model classifications count as no match. With no matching path the workflow asks for clarification if no other branch produces a reply.
+- Add a Tool to an agent. Table lookup uses the longest key found in the input. Wikipedia searches English article titles. Weather uses Open-Meteo: it finds the city, day (up to 16 days ahead) and units in the question, and asks which city when none is named. Add the country or state to choose between places with the same name. When the agent uses an AI model, the model first turns each message into the tool input (a place, or search keywords), so other languages and follow-up questions also work. Without a model, Studio uses English word rules. Online tools share their queries with the selected services. Studio asks before each online run. Deployed tools run directly, so place Human approval before a tool to review outgoing text. Review provider terms before commercial use.
+- Click a flow connection to choose a field for that input, such as table value, article URL, Celsius temperature or top matching passage. Missing fields stop execution.
+- Edit → Group agents folds selected agents and private attachments. Click the group to expand it. Select a member to collapse or ungroup. Running temporarily reveals the complete flow.
+- Import TXT, Markdown, DOCX body text or text PDFs (up to 200 pages) under 10 MB and 500,000 characters per file. Use the launcher for PDF. No OCR or layout extraction. Local search scores term rarity and a small English synonym list. Check citations against the original documents. PDF.js 5.6.205 is bundled under pdfjs-LICENSE.
+
+## Run a model on this computer
+
+Open the [on-device assistant](http://127.0.0.1:4180/#local) or choose **Templates → On-device assistant**. It opens a separate project using Qwen3.5-2B. To configure an existing project, select an agent and choose **Models → On device**.
+
+1. Studio checks the graphics card and marks the strongest model that fits it as **Best fit for this computer**: Qwen3.5-2B (1.28 GB) below 8 GB of graphics memory, Qwen3.5-9B (5.68 GB) with 8 GB, Gemma 4 12B (6.98 GB, Google's QAT Q4_0 build) with 10 to 16 GB, and Qwen3.5-27B (16.7 GB, the strongest) with 24 GB or more. Without a graphics card it marks Qwen3.5-2B. The 0.5B, 3B and 7B Qwen2.5 models (491 MB, 2.10 GB and 4.68 GB) and Qwen3.5-35B-A3B (22.0 GB, fast because only 3B parameters are active per token) are also listed. The Qwen models use the Q4_K_M GGUF format. Templates that run on this computer use the best fitting model you have installed.
+2. Choose **Download and set up** on first use. Studio downloads public files from Unsloth’s Qwen3.5 GGUF repositories, official Qwen2.5 repositories and LM Studio's Gemma 4 repository on Hugging Face and a 31 MB portable llama.cpp Vulkan runtime from GitHub. It verifies pinned SHA-256 hashes before installation. No Hugging Face token is used. Cancelling discards an unfinished file and retains completed files.
+3. Choose **Apply model**. If already installed, you can also choose **Load and check device** to verify acceleration and see how many layers run on the GPU. Click **Run workflow**, choose the example and send it.
+4. **View flow trace** shows the device used. Turn on **Security → Allow local runs only** to prevent cloud requests from other agents in this project.
+
+### Choose how a model runs
+
+Under **How it runs**, each model starts with a default: the best graphics card, automatic GPU offload, one request at a time and a 16,384-token context for Qwen3.5-2B, 32,768 for the larger Qwen3.5 models and Gemma 4 12B, and 4,096 for Qwen2.5. Choose **New** to save a named setup, for example *RTX 5090 · 64k*:
+
+- **Device.** *Best GPU* prefers a dedicated NVIDIA or AMD card, then the one with most free memory. You can pick a specific graphics card (saved by name, so it is found again if Windows renumbers devices) or **Processor only**, which is slow but needs no graphics memory.
+- **Context per request.** Longer contexts let an agent read more notes and write longer answers, and use more graphics memory. The list stops at the length the model was trained for.
+- **GPU offload.** *Automatic* puts as many layers on the GPU as fit and keeps the rest on the processor. *All layers* fails to load when the model does not fit. You can also set the number of layers.
+- **Requests at once.** With 2 to 4, agents in a team can use the loaded model at the same time. Each request gets the full context, so memory use grows with this number.
+- **Think before answering.** Models that can reason (the Qwen3.5 models, Gemma 4 and models you add) answer straight away by default. Select this to let the model reason first. It is slower per step, but more accurate on hard, multi-step tasks: on four hard agent tasks, Gemma 4 12B solved all four with it and three without.
+
+Studio shows an estimate of the graphics memory a setup needs and warns when it is more than is free. The setup you choose for a model applies on this computer to every agent and project that uses the model. Projects store only the model ID, so they open unchanged on a computer with different hardware.
+
+### Add your own model
+
+Choose **Add your own model** and either paste a Hugging Face link to a .gguf file (for example `https://huggingface.co/owner/repo/blob/main/model-Q4_K_M.gguf`) or enter the full path of a .gguf file on this computer. A Hugging Face model must be public. Studio pins it to the current commit and records each file's size and SHA-256 hash, then downloads it with **Download and set up**; files split into parts (`-00001-of-00003.gguf`) are fetched together. A file on this computer is used where it is and is not copied. Studio reads the model's details to check it and to estimate memory. **Storage and runtime → Remove** deletes Studio's download of a Hugging Face model, or only takes a local file off the list. Models you add run with reasoning turned off, like the built-in Qwen3.5 models.
+
+The included installer targets Windows x64 and a Vulkan-capable driver, and extracts the runtime with Windows' own tar.exe. The local engine runs on loopback, loads one model at a time and unloads it after ten idle minutes. Requests for another model wait until the current ones finish. Answers longer than the default (640 tokens for Qwen2.5 below a 16k context, 4,096 from a 32k context and 1,600 otherwise) can be set per agent. Saved setups and added models are kept in setups.json in the ignored .studio-local folder alongside server.js, with the model files. Moving a project to a new computer requires setting up that model there. File-only mode supports search and text tools but cannot run local AI.
+
+## Connect a provider
+
+Choose **Models** in the toolbar, then **API**, or choose **Connect API** on the home page. Select your provider from the dropdown. Paste your key, choose **Test connection**, then pick a model. Claude models are listed by name (Opus for research and multi-step agents, Sonnet for everyday assistants, Haiku for simple, high-volume replies). For Gemini, Studio loads the models your key can use as soon as you paste it. **More options** has the full model list and an ID field for any other model. Pick an agent under **Apply to** to change only that agent; otherwise the choice becomes the default for new agents.
+
+If a test uses a model that isn't connected, the test panel says so and offers **Connect** before you send anything. A key set as an environment variable on the Studio server (such as `ANTHROPIC_API_KEY`) counts as connected.
+
+- **Claude** uses the Anthropic [Messages API](https://platform.claude.com/docs/en/api/messages). Paste an API key or set ANTHROPIC_API_KEY before starting the server. **Load available models** lists the models your key can use. Current Claude models think before answering, so Studio adds room for thinking to the agent's output limit. Claude ignores the temperature setting.
+- **Gemini** uses Google's [OpenAI-compatible endpoint](https://ai.google.dev/gemini-api/docs/openai). Paste an API key from Google AI Studio or set GEMINI_API_KEY before starting the server. **Load available models** lists the Gemini chat models your key can use.
+- **DeepSeek** uses its [OpenAI-compatible API](https://api-docs.deepseek.com/). Paste an API key from the DeepSeek platform or set DEEPSEEK_API_KEY before starting the server. Choose **V4 Pro** (`deepseek-v4-pro`) for research and multi-step agents or **V4 Flash** (`deepseek-flash`) for fast, low-cost replies. **Load all models available to my key** lists any others. DeepSeek bills prepaid credit, so a test reports "Check your account credits" when the balance runs out. Its rates differ between peak and off-peak hours, so Studio has no built-in DeepSeek price: enter your rate under **More options**.
+- **Your price.** Under **More options** in Models, enter input and output prices in dollars per million tokens for any model. Studio uses them for costs in runs and tests, and writes them as MODEL_PRICES into server packages for the models the agent uses.
+- **OpenAI** uses [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create). Paste an API key or set OPENAI_API_KEY before starting the server.
+- **Hugging Face** uses the [Inference Providers router](https://huggingface.co/docs/inference-providers/index). Use a token with inference permission or set HF_TOKEN before starting the server. Select a supported chat model. Listed examples are suggestions and availability can change.
+
+Keys entered in Studio stay in page memory across project tabs until forgotten or reloaded. In the Windows edition, check **Remember on this computer** to keep a key between sessions. Studio encrypts it with Windows data protection for your account and stores it in keys.json in your Studio data folder. Remembered keys stay on the local server and are never sent back to the browser. Clear the option to remove the key. Applying a model does not validate its credentials. When approved, cloud runs send the key through the local Node server to the selected provider, along with instructions, input, matched passages and enabled memory. Hugging Face can route inference to other providers. Charges may apply. Choose **Settings → Permissions** to restrict the project to local runs.
+When an agent picks its own tools, Claude, OpenAI, Gemini and DeepSeek models choose through the provider's built-in tool calling, which is more reliable than asking for JSON. Hugging Face and on-device models receive JSON instructions instead.
+
+## Build a workflow
+
+Click an agent to open its right-hand settings. Drag the card by its name, role or model label. Use the small pencils to edit inline, or the model arrow to change models. Enter saves and Escape cancels an inline edit.
+
+The settings panel includes instructions, system prompt, connected components and permissions. Changes in this panel save automatically. For generative models, Studio sends the role, instructions and system prompt in that order. Search-only mode skips these fields.
+
+Older projects automatically copy standalone settings into the agents they were connected to. Each agent can now be edited independently. Existing prompts are combined in connection order after any agent rules. Unattached settings from older files are preserved in the exported JSON under `unusedSettings`.
+
+Find **Duplicate** and **Delete** at the bottom of the agent settings popup or the properties panel for other components. A duplicate copies the settings without copying connections. Use **Undo** to restore a deleted component and its connections.
+
+Create a tab with **+**. Drag components onto the canvas and connect their dots. Click a line to configure its mapping or choose Disconnect. With an agent selected, clicking a configuration component in the toolbox attaches it automatically when possible. Use **Edit → Auto arrange** to organize larger graphs.
+
+Use one Chat input, at least one Agent and one Chat output. Split a flow by connecting the same output dot to multiple agents. Connect their outputs to another agent to join. Standard workflows run ready agents concurrently in stages. Multiple inputs are labelled and combined in connection order. A join with no model or tools passes on the combined text. An agent with a Knowledge base in local mode searches its notes using the incoming text. Use a supervisor for bounded follow-up tasks. Arbitrary canvas cycles are unsupported.
+
+### Simple and advanced view
+
+Studio opens in **Simple view**: the component list shows agents, tools, knowledge, approvals and actions, and agent settings show the model, instructions and resources. Choose **Simple view** at the top right to switch to **Advanced view**, or **Show advanced settings** in an agent, to see roles, system prompts, output formats, tool loops, model controls, permissions, skills, functions, memory and decisions. The view changes only what is shown: hidden settings still apply.
+
+### Configure, Test and Inspect
+
+Drag a sidebar divider to resize it. Double-click to reset it. You can also focus a divider with Tab, use the arrow keys to resize and press Enter to reset. Studio remembers the widths in this browser. On smaller screens, the panels adapt to leave space for the canvas.
+
+Press **/** on the canvas to find a block by name, type, role or model. Select a result to center it. Click the zoom percentage to center the selected block again or use **Fit to view** for the whole workflow. Choose **Expand** beside a long text field to edit it in a larger window.
+
+Select **Test agent** in an agent's settings to run it with just its attached resources. Use **Run workflow** in the header to test the full flow. The Test tab returns to the workflow unless you are resuming a test of that agent. Both modes use configured services. Their unsent drafts stay separate in this tab until you reload or close it. Changes to the flow clear previous test chats. Inspect shows recorded runs from both modes. Use **Copy** beside an answer to copy the original text and source links.
+
+Use Tools for local text transformations, table lookups and online lookups. The first agent on a blank canvas includes chat input and output. Select a step and use its plus button to add another. In a knowledge base, append several files together and use Find passages to preview retrieval.
+
+Choose a generative model, then expand Model controls to set temperature and output limits. Save model preset keeps a reusable workspace copy of the model ID and parameters without credentials. Edits to the agent do not change saved presets. Agent permissions can restrict cloud models, online tools and chat memory. Project restrictions take precedence. These checks govern Studio execution and new server packages. They are editable by project authors and do not enforce separate administrator roles.
+
+## Deploy on a server you control
+
+Choose **Deploy → New server** to download a ZIP. Nothing is uploaded by this step. The package includes agent settings, connected knowledge, a standalone chat page, an authenticated JSON API and setup instructions. Review the text for sensitive data before transferring the package. Local-only projects block deployment.
+
+1. Unzip the package on a private server with Node.js 22 or newer. Run `node setup.cjs` there once to create a private .env file with separate chat and deployment tokens.
+2. Add any provider settings listed in the dialog. Hosted calls use that server's credentials without a per-message approval popup. The on-device option needs a compatible inference endpoint running on the remote host itself. Model files don't travel with the project.
+3. Follow SETUP.md to launch the package with Node or Docker Compose. The service listens on the host's loopback port 8080. Use a dedicated HTTPS origin and a reverse proxy with access and traffic limits. Keep the Studio editor on your own computer.
+4. Chat users open the server address and enter AGENT_TOKEN. For updates, choose **Deploy → Existing server** in Studio, enter your trusted HTTPS address and DEPLOY_TOKEN, then check the server. Review the destination and current workflow name before replacing it. Never send the deployment token to a third-party model API.
+
+Each server runs one workflow. A replacement clears in-memory sessions. Back up data/workflow.json before updating. Remote chat keeps memory only for agents with a memory component and doesn't save detailed Studio traces. The server URL is remembered only for the current Studio tab session. This is a self-hosted option for small trusted teams. It does not provision hosting or configure DNS or TLS.
+
+### Production settings for the agent server
+
+SETUP.md in the ZIP explains each setting. In short:
+
+- **Spending limits.** DAILY_BUDGET_USD caps the server's model spend per day, and CLIENT_DAILY_BUDGET_USD caps each app, signed-in person or the public chat. Claude prices are built in. MODEL_PRICES adds others. Each server process reserves the maximum output and a conservative estimate of input tokens before a call. It counts the reserved amount when usage is missing from a successful response. Actual billing can differ. Set provider limits for a hard ceiling across servers.
+- **Fallback model.** FALLBACK_MODEL, such as claude:claude-haiku-5-5, answers when the main provider is down or overloaded.
+- **Single sign-on.** OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, PUBLIC_URL and OIDC_ALLOWED_DOMAINS let people sign in with Microsoft Entra ID, Google Workspace, Okta or another OpenID Connect provider instead of sharing a token.
+- **Tracing.** OTEL_EXPORTER_OTLP_ENDPOINT sends a trace per chat with model, tokens, cost and errors (no message text) to any OpenTelemetry collector. GET /metrics also reports tokens, cost, today's spend and fallbacks.
+
+### MCP tools with several inputs
+
+Approved MCP tools can take up to 8 text, number or yes/no inputs. When you choose such a tool, Studio lists its inputs, and an agent with Automatic tool use fills each one. Numbers and yes/no values are checked before the call.
+
+### Use the agent from code and test it in CI
+
+The ZIP also contains runtime.cjs and test.cjs. Developers can run the same workflow inside their own Node.js program with `require('./runtime.cjs').createAgent(workflow, process.env)` and call `chat(message)`. Tick **Include test cases** before downloading to add tests.json. `node test.cjs` then runs every case, prints a line each and exits with 1 on a failure, so a CI job can block a bad change. SETUP.md in the package has the details.
+
+### Keep projects in git
+
+**File → Export project** writes a stable layout: keys in a fixed order, one connection per line and rounded canvas positions, so git diffs show real changes. **File → Compare with file…** lists what changed between a saved file and the open project, for example blocks added, prompts edited or connections removed.
+
+From a checkout, `node scripts/studio-cli.cjs` offers the same for CI:
+
+- `test project.json` runs the project's test cases with the model keys in the environment and exits with 1 on failures. AI judge cases need STUDIO_JUDGE_MODEL, such as claude:claude-sonnet-5-5.
+- `diff old.json new.json` prints the change list.
+- `format project.json` rewrites a file in the stable layout. Add `--check` to fail a CI job when a file was not exported by Studio.
+
+Actions are never sent during these tests.
+
+### Connected folders and websites
+
+In the desktop edition a knowledge base can stay in sync with a folder or a website. Select the knowledge block, open **Add a source** and enter either:
+
+- **A folder on this computer.** Studio reads .txt, .md, .csv, .html, .pdf and .docx files in it and its subfolders (up to 300 files and 40 MB), skipping hidden folders. Folders that OneDrive, SharePoint, Google Drive or Dropbox sync to this computer work the same way, so a team's shared documents can feed an agent without an extra login.
+- **A web page.** Studio reads the page's main text. Choose up to 10 or 25 pages to also follow links that sit under the same address, such as all pages of a help centre section.
+
+**Sync** reads the source again and replaces only the passages that came from it. Notes you typed and documents you uploaded stay. An incomplete refresh keeps the last successful snapshot. Check the error and retry. A full refresh removes passages for deleted files. For a completely empty source, explicitly remove the connection to clear its notes. Set **Refresh** to daily or hourly to sync while Studio is open. Each passage starts with its file or page, which answers cite. Deployed agents keep the notes from the time you published, so publish again after a sync. Folder paths stay in the project file. They are not sent to deployed servers.
+
+## Files and privacy
+
+The desktop edition saves projects in workspace.json in your Studio data folder: %LOCALAPPDATA%\Sentinel Studio on Windows, studio-data next to server.js elsewhere, or the folder named by STUDIO_DATA. **Settings → Storage & exports** shows the exact path. The folder stays in place when you install a new version. The previous save is kept as workspace.previous.json. On first start, projects saved in the browser by earlier versions are copied there automatically. Back up the data folder like any other documents folder. Hosted projects are saved on the team server. **File → Export project** lets you choose a file where supported. Other browsers download a JSON snapshot. **File → Open JSON** imports a snapshot in a new tab. Closing a tab moves it to My projects. Use the trash icon there for permanent deletion. Project JSON includes notes and instructions but excludes the API key fields, chat and traces.
+
+Flow tracking starts on. The last 10 runs per tab stay in memory until reload or tab closure. **Inspect** lets you view and export a run or turn tracking off across all tabs. Turning it off clears traces and keeps chat and connected memory separate. A trace captures workflow inputs, outputs, skill results, matched notes, model request data and step status. It does not expose provider internals. Exported files may contain sensitive data.
+
+The desktop edition uses loopback only. Workspace files and exported files are unencrypted at the application layer. The permission dialog is a user interface control. The prototype has no enterprise policy service or Sentinel Verify, Live or Guard integration. Use sample data.
+
+Run `node --test` for adapter and deployment tests. Icons are from Lucide. See lucide-LICENSE.
+
+## Reusable skills and tools
+
+Use **File → Import SKILL.md** to create an agent from reviewed Markdown instructions. To extend an existing agent, attach **Tools → Markdown instructions**. Studio removes YAML front matter and retains the text in the project and deployment. The agent receives this text as model instructions. Review it carefully and remove secrets. Select text references and a built-in action explicitly. Custom scripts require separate implementation.
+
+### Built-in tools
+
+These tools need no keys or installs. When an agent uses an AI model, the model first turns the message into the tool's input. The tool then does the work exactly, so the model never does arithmetic or date maths itself. If the model's input cannot be used, the tool falls back to English word rules applied to the message. Agents without a model use only those rules.
+
+- **Calculator** handles arithmetic, percentages ("18% tip on 64.50"), averages, rounding and unit conversions ("5 km to miles", "72 °F to °C"). It runs on this device.
+- **Date and time** gives the time in any city and converts a time between places. It also counts days between dates, adds days, weeks or months to a date, and gives the day of the week. It uses this device's time-zone data; city names are looked up with Open-Meteo.
+- **Currency** converts between 30 major currencies at the European Central Bank reference rate, either the latest rate or a past rate back to 1999. Rates come from Frankfurter. Other currencies, such as bitcoin, get an answer that says they are not covered.
+- **Table** answers questions about a table, such as averages, totals, lowest and highest, counts, groups ("total hours per person"), "average of row B", or finding rows. Paste the table in the tool settings or load a CSV or Excel file there (only the first sheet; up to 500,000 characters). Users can also paste a table into their message. The answer shows the rows it used. It runs on this device.
+- **Read web page** reads the text of a public page whose address is in the message or earlier in the conversation, so the agent can summarise it or answer from it. It reads only addresses the user gave, never one the model makes up. It refuses addresses on this computer or a private network, also after redirects. Pages that need a sign-in or JavaScript, and PDFs, are not read; add PDFs to knowledge instead. The tool runs on the Studio server or the deployed agent.
+
+`node benchmarks/tool-prompts.cjs [suites] [modes]` checks the built-in and online tools against everyday questions with an on-device model.
+
+**Explore templates → More examples → CSV quality check** runs offline. Paste a header row and records to profile missing cells, duplicates, distinct values, ranges and averages. Empty fields are excluded from averages. The Tools menu also offers unique lines, JSON formatting and link extraction. Paper search has a replication and reproducibility focus.
+
+The research design adapts ideas from [Skywork](https://github.com/SkyworkAI/DeepResearchAgent) and [LangChain](https://github.com/langchain-ai/open_deep_research). The CSV example covers a subset of [data profiling](https://github.com/ydataai/ydata-profiling). These are Studio implementations. They do not run third-party GitHub repositories or reproduce all reference capabilities.
+
+## Tool plugins
+
+Every tool an agent can use is a plugin: a short JSON description of what the tool does, the inputs it takes, whether it can change data, and how it runs. Studio's own tools use the same format. You can add tools other people have already built instead of writing your own.
+
+**Add tools from an MCP server.** Thousands of services offer their tools over the Model Context Protocol (MCP), for example issue trackers, databases, file stores and CRMs.
+
+1. Open **Keys & connections → MCP servers → Add an MCP server**. Give it a name such as GITHUB, the server's Streamable HTTP address and, if it needs one, a token. Use HTTPS, or http:// for a server on this computer. The token is encrypted for your Windows account like your other keys.
+2. Choose **Import tools**, or **Tools → Add tools from an MCP server** on the canvas. Pick the server, tick the tools your agents may use and choose **Add selected tools**. With an agent selected, Studio also connects them to it.
+
+The tools go to **My tools** in the Tools dialog, ready for any project. Each import shows whether a tool reads data or can change it. Tools with nested inputs are listed but not supported yet.
+
+**Import a tool file.** In the Tools dialog, choose **Import a tool file** and select a .json file with one tool or a tool pack. Importing a tool with the same id replaces the older version in My tools; tools already placed on a canvas keep their own copy. To share a tool, open it on the canvas and choose **Export tool file**. [examples/Tool-pack-example.json](../examples/Tool-pack-example.json) has one tool that runs on this device and one that calls a public API. Use it as a template for your own.
+
+**Try a tool.** Select a placed tool and open **Try this tool**. Enter its inputs and choose **Run** to check it works before an agent uses it.
+
+**How agents use plugins.** An agent with an AI model fills each input from the conversation. Claude, OpenAI, Gemini and DeepSeek models receive the tool's full input description. In a tool loop the agent decides when to call it; with fixed selection it calls the tool on every message. An agent without a model can use a tool with one required input: the message becomes that input. Results can be several thousand characters; set **Characters kept per result** in the tool loop to trim them. Fields a tool declares, such as a count, are available to later steps when the tool returns them as JSON.
+
+**Safety.**
+- Tool files are descriptions only. They cannot contain scripts, and Python or JavaScript steps are refused.
+- A project names an MCP server, never its address or token. A shared project only works where an MCP server with that name is set up, and it cannot point Studio at a new server.
+- A tool can change data unless the MCP server marks it read-only, or the HTTP request is a GET. Such tools need a **Human approval** step before the agent and fixed tool selection. Before each call Studio checks the server's current marking, so a tool file cannot turn a write into a read.
+- Local-only mode and agent permissions block tools that use the network.
+
+### The tool file format
+
+    {
+      "sentinelTool": 1,
+      "id": "acme.order-lookup",
+      "name": "Order lookup",
+      "version": "1.2",
+      "description": "Finds a customer's orders by customer ID. Use it when the user asks about an order.",
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "customer": { "type": "string", "description": "Customer ID such as C-7" },
+          "limit": { "type": "integer", "description": "Most orders to return" }
+        },
+        "required": ["customer"]
+      },
+      "fields": ["count"],
+      "effects": "read",
+      "runs": { "kind": "mcp", "server": "SHOP", "tool": "find_orders" }
+    }
+
+- **id** is unique and lower case, such as yourcompany.tool-name. Ids starting with sentinel. are reserved.
+- **description** is what agents read to decide when to use the tool. Say what it does and when to use it.
+- **inputs** is a JSON Schema object with up to 16 inputs. Each is text, a number, a whole number, yes/no or a list of these, optionally with a list of allowed values (enum).
+- **effects** is read or write. POST requests are always write.
+- **runs** is one of:
+  - `{"kind":"mcp","server":"SHOP","tool":"find_orders"}` runs a tool on a named MCP server.
+  - `{"kind":"http","method":"GET","url":"https://api.example.com/orders?c={{customer}}","credential":"CRM","pick":"data.status"}` calls an approved API host. Use {{input}} names in the address, or in a JSON body for POST. The credential is a secret saved in Keys & connections.
+  - `{"kind":"steps","steps":[{"op":"Multiply","a":"1.2"}]}` runs Studio function steps on this device.
+
+A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools.
+
+### Plugins on servers and deployments
+
+Servers read MCP servers from their settings: STUDIO_MCP_SERVER_NAME_URL and, optionally, STUDIO_MCP_SERVER_NAME_TOKEN, where NAME is the server name in the tool. STUDIO_MCP_SERVER_NAME_TOOLS, a comma-separated list, limits which of its tools are offered. The server set with STUDIO_MCP_URL is available as DEFAULT. On the team server, prefix these settings with TEAM_AGENT_ for published agents. Deploy lists the settings a project's plugins need, and publishing on this computer uses the servers in Keys & connections.
+
+## Connected workflows
+
+- For academic research, **Plan searches locally** adds a model call that proposes focused phrases for each specialist. It is optional and available with an installed local writer and a rules-based research lead. Search indexes receive those phrases. A failed index search gets one retry. An empty planned search also retries once with the original question. Reusing the last paper set skips planning and public lookup.
+- In **File → Import SKILL.md**, select up to ten supporting Markdown, text or CSV files totaling 400 KB. Studio creates an editable knowledge node for the notes. You can also choose a built-in preprocessing action. Only explicitly selected files are loaded. Arbitrary scripts, links, shell commands and package installation are unsupported. Check the saved project for sensitive content before sharing it.
+- Attach **Memory** to an agent to include the conversation in its model requests. It keeps the whole conversation, with no fixed number of turns. When the conversation nears the model's context window (about 4,000 tokens for on-device models, 128,000 to 1 million for hosted ones, and at most about 100,000 tokens of history), Studio asks the same model to summarise the older turns into one note and keeps the recent turns word for word. The summary then stands in for the older turns, and the run trace says when this happened. If the summary can't be made, the oldest turns are dropped instead.
+- On an agent with Memory, choose **Remember on this device** to keep the latest 50 turns across browser restarts for local models. This is off by default. Up to 4,000 characters of each message are stored in browser local storage, outside project exports and flow traces. Anyone with access to the same browser profile can read them. Use **Forget saved turns and disable** before sharing the device. The hosted editor and deployed agents do not receive this stored history.
+
+### HTTP API tools
+
+Connect an agent to your own systems, such as an order lookup or a CRM search. Add **Tools → HTTP API** and connect it to an agent. Enter the address with {{input}} where the incoming text belongs, for example https://api.example.com/orders?q={{input}}. Optionally name a response field such as data.status to pass on only that value, and write a short description that tells the agent what the API does.
+
+On the Windows edition, open **Connections → API connections**, list the approved hosts and save the key as a secret named, for example, CRM. Secrets are encrypted for your Windows account and take effect immediately. On a server, the administrator approves each host with STUDIO_HTTP_HOSTS, a comma-separated list of host names. Use *.example.com to include subdomains. Addresses must use HTTPS, except loopback. For an API that needs a key, enter a credential name such as CRM in the tool and set STUDIO_HTTP_KEY_CRM on the server. Studio sends it as a Bearer token, or in the header named by STUDIO_HTTP_HEADER_CRM. Keys never enter the project. Restart Studio after changing these settings. Deployed agents need the same settings, prefixed with TEAM_AGENT_ on the team server.
+
+GET is the default. POST sends a JSON body in which {{input}} is replaced by the incoming text. Because POST can change data, Studio requires a Human approval step before the agent and fixed tool selection, so a reviewer sees exactly what is sent. Responses are limited to 200,000 characters, and the agent receives up to 8,000. Upstream error details are not shown. Treat returned text as untrusted. Local-only mode and agent permissions block HTTP API tools.
+
+### Actions: send a message, email or webhook
+
+An **Action** step sends the text that reaches it to a fixed destination: a Slack channel, a Microsoft Teams channel, email recipients, or a webhook. Webhooks cover automation services such as Zapier, Make, n8n and Power Automate, which can then create a ticket, add a spreadsheet row or update a CRM. Add it with + after the agent that writes the message, or from Workflow → Action.
+
+1. Create the destination and copy its secret address:
+   - **Slack:** an incoming webhook for the channel (https://hooks.slack.com/…).
+   - **Teams:** in the channel, the Workflows template “Post to a channel when a webhook request is received”.
+   - **Email:** an SMTP address such as smtps://you%40example.com:app-password@smtp.example.com:465. Encode @ in the user name as %40. Add ?from=name@example.com when the user name is not an email address. Port 587 with smtp:// requires STARTTLS.
+   - **Webhook:** the catch-hook URL from your automation service.
+2. Save it in **Connections → API connections → Add a secret** under a name such as SUPPORT_SLACK. On a server, set STUDIO_HTTP_KEY_SUPPORT_SLACK instead.
+3. In the Action, choose what it sends and enter the connection name. For email, enter the recipients and subject. The model cannot change recipients.
+
+**Ask before sending** is on by default: the chat user sees the message, can edit it and must choose Send. Declining sends nothing and stops the run. Turn it off only for messages you are happy to send unreviewed. Webhooks receive JSON with message, step and sentAt; when the incoming text is a JSON object, such as an agent's structured reply, its fields are also included as data so automation services can map them. Tests in Tests & limits never send. Workflows used as tools cannot contain actions that ask first.
+
+### MCP tools
+
+To use tools from MCP servers, import them as [tool plugins](#tool-plugins). That supports several servers, tools with up to 16 typed inputs, and tools that change data after a person approves.
+
+The older **Tools → MCP tool** block still works for existing projects. It uses the one server set with STUDIO_MCP_URL (HTTPS or loopback HTTP), STUDIO_MCP_TOOLS (comma-separated names of approved read-only tools) and the optional STUDIO_MCP_TOKEN, and supports read-only tools with up to 8 text, number or yes/no inputs. Treat returned text as untrusted. Use a read-only service account and enforce permissions on the MCP server.
+
+### Local comparison
+
+From the development checkout on Windows, install smolagents[openai]==1.26.1 in an isolated Python 3.12 environment. Install Qwen3.5-2B through Studio and unload the interactive model before running **python benchmarks/benchmark.py**. It starts its own loopback model process and sends the public research topic to paper indexes. The reference agent can only call a tool returning the same abstract packet used by Studio. Results are saved to .pilot-build/comparison.md. This measures one workflow with controlled evidence. Search quality, full-text analysis and claim accuracy require separate evaluation.
+
+## Advanced agent designs
+
+Studio's blocks combine into designs like multi-agent deep research, supervisor and worker teams, and clarify-then-act assistants. Four building blocks make this possible. The ready-to-use templates (see [Ready-to-use templates](#ready-to-use-templates)) are complete examples you can open and edit.
+
+### Structured output
+
+In an agent's settings, open **Output format** and choose **JSON**. List one field per line as name (type): description, for example:
+
+    need_clarification (yes/no): true if the request is ambiguous
+    brief (text): the research brief
+    topics (list): subtopics to research
+
+Types are text, list, number and yes/no. Studio asks the model for exactly these fields and checks the reply. If a reply doesn't match, Studio asks once more before stopping with an error. Claude, OpenAI, Gemini and on-device models receive the fields as a JSON schema, so even the 2B local model replies in the right shape. DeepSeek gets the fields as instructions in JSON mode, and Hugging Face models as instructions. Later steps can use any field: click a connection and choose the field it passes on.
+
+### Route on a value
+
+A **Decision** after an agent with fields can route on a field instead of the message topic. In the Decision's settings, set **Route by** to the field, then enter the value for each path, such as yes or no. Separate several values with commas and use * for a fallback. Several paths can match the same value, so one answer can start two branches.
+
+### Workflows as tools
+
+Any project can be a tool for another. Add **Tools → Workflow**, choose the project and describe when to use it. The agent sends the workflow one task and gets back its final answer. The called workflow keeps its own models, tools, notes and limits. Its model and tool calls also count toward the calling run's limits. Workflows nest up to three levels. A workflow used as a tool can't contain a human approval step or call itself. Deploying a project includes every workflow it calls.
+
+### Tool loops
+
+With **Behavior → Lookup tools → Automatic**, the agent chooses tools in a loop until it has enough information:
+
+- **Tool calls per task** sets the loop's upper limit, from 1 to 30 (5 by default).
+- **Parallel calls per turn** lets the agent run up to 10 independent calls at once, for example researching three subtopics side by side.
+- **Add a Think tool** gives the agent a step to plan and reflect between searches without an external call.
+- **Characters kept per result** trims long results before the next step sees them.
+- **After the tools → Return findings** passes the collected results to the next step without another model call. This is how a lead researcher hands its notes to a report writer.
+
+A failed lookup becomes a note the agent can react to. A stop, or a reached harness limit, still ends the run.
+
+To keep the loop on track, Studio:
+
+- lists the separate questions in a message once, so the agent covers each of them and not only the first;
+- shows the agent the passages of its attached documents that match the message, so it doesn't call tools to find what the notes already say;
+- doesn't repeat a lookup whose inputs match an earlier one, and points the agent to the earlier result instead;
+- doesn't run a tool when the agent hasn't given its required inputs (a tracking number, say), and asks it to find the value with another tool first.
+
+Calls Studio skips this way show in the run trace but not in the answer's evidence. Agents that chain lookups, such as a customer's orders, then one order, then its shipment, may need more than the default 5 calls. Raise **Tool calls per task** for them.
+
+When an agent with a model has two or more tools and you haven't chosen a tool mode, Studio switches it to **Automatic** as you connect them. It keeps **All connected** for tools that change data, POST requests and Case check, which need fixed selection after a human approval step.
+
+### Search and API settings
+
+**Web research** defaults to **Automatic**. Without a key, it searches DuckDuckGo, reads the top pages in parallel and keeps the passages of each page that match the query (Results per search and Characters kept per page set how many and how much). Requests for news get up to five Google News headlines from the last seven days, and time-sensitive questions ("today", "latest") get the pages plus three recent headlines. When DuckDuckGo refuses automated searches, Wikipedia introductions stand in. Try “How do solar panels work?” or “Latest news about financial markets”. **Public sources** keeps this behavior even with a saved key. Keyless searches are rate limited; for steady results, connect Tavily under Settings → Web research. **Tavily** mode requires a key on each deployment. Automatic mode uses the key available where the agent runs. **Wikipedia** returns the introductions of the top three articles, so it works as a free source without a key. **HTTP API** tools can declare named parameters, one name: description per line, and use them as {{name}} in the address or body. The agent then fills each parameter when it calls the tool.
+
+## Build your own blocks
+
+- **Build → Tools → Create a custom tool** creates an action attached to an agent. Select an agent first to connect automatically, or drag a line from the tool to the agent. Give it a name, preview the steps and describe when an agent using automatic tool selection should call it. For tools that already exist elsewhere, choose **Add tools from an MCP server** or **Import a tool file** instead (see [Tool plugins](#tool-plugins)).
+- **Build → Skills** lets you write or import instructions, or add a text preparation step. Use **Create an agent from SKILL.md** for an entire workflow with supporting notes. An instruction skill needs a model. Review all imported instructions.
+- **Build → Function** adds an independent step that runs every time its path is active. A blank canvas gets an input and output automatically. Each step receives the previous result. For example, give the function JSON input like {"invoice":{"amount":15}}, select JSON field with path invoice.amount, multiply by 1.2, round to 2 places and use the template USD {{input}}. The result is USD 18.00. Use {{original}} to include the unmodified input. This is a text and number utility with standard JavaScript numeric precision.
+- **My blocks** contains saved copies for this workspace. Click or drag a copy into a different workflow. Renaming or removing a library entry leaves placed copies unchanged. Make changes on the canvas and save a new copy to keep a variant. Placed blocks travel in project exports. The full library stays in the workspace. Steps are limited to 16 operations and 250,000 characters per result. Optional script operations are described below.
+
+### Share team findings
+
+Select a supervisor and enable **Share recent findings between specialists across turns**. The coordinator and participating specialists can use up to three earlier requests and their shared findings. Follow-up rounds can see the current team's work. Agents with memory disabled do not contribute to the saved findings or receive the shared history.
+
+On desktop, choose **Remember team across sessions** to keep this record in the browser profile. Select **Forget saved team history** to clear it. Other people using the profile may see this data. Shared findings are separate from project exports and traces.
+
+In a desktop deployment, select **Remember team findings on this computer** to keep the record in the local releases folder across restarts. The browser keeps a session identifier. **New chat** clears this saved record. Release changes clear saved records and each release retains at most 32. Shared network links and hosted team sessions do not use this on-disk feature.
+
+### Improve a skill with tests
+
+Open **Tests & limits**. Add representative cases with clear pass criteria, select a connected Markdown instruction skill under **Automatically improve a skill after failed tests**, and run the batch with model comparison off. The first connected AI model sees the guide and up to five failures. Studio tries one new version, runs the suite again and creates a separate tab only for a strict improvement with no lost passes. Original projects, saved library blocks and deployments stay unchanged. Drafts and errors cannot qualify. Use fresh examples to check whether the change generalizes. Extra model and tool calls can incur charges.
+
+### Generate a tool from an API
+
+In **Tools**, choose **Create a tool from OpenAPI**. Select an OpenAPI 3 JSON file and a GET or POST operation. Review the server, inputs, and request preview. Approved API hosts and credentials are managed in Connections. Enter a credential name only. Optional parameters become required inputs if selected. A response field such as `data.name` extracts part of a JSON reply.
+
+This importer supports scalar URL parameters, flat text fields in JSON bodies and direct local schema references. External references, multipart uploads, nested objects and arbitrary headers need other integrations. **Add to My tools** saves a reusable tool. **Try this tool** sends a real request. Read tools are available to General assistant and AI design. POST tools require fixed selection and upstream human approval in workflows.
+
+### Harness
+
+Open **Tests & limits** in Components, or choose **Settings → Tests & limits**. The harness uses the same engine as normal runs. Set a model call and tool call budget per run. Zero disables the corresponding calls. Blank keeps the existing workflow controls. A call budget counts invocations, not network requests, tokens or spending. Each autonomous tool invocation counts, including planning, file listings, and failed executions. When a budget is set, autonomous agents at the same stage run one at a time so they share the remaining allowance. Standalone local functions do not consume tool calls. Save settings to apply budgets to workflow runs and future deployments.
+
+Use up to 200 test inputs. Type them, choose **Import chats**, or **Import CSV** with the columns input, expected and check (the check names a type below; Contains if blank). **Export CSV** saves them for editing in a spreadsheet. Cloud models run four cases at a time; on-device models run one at a time. Results show tokens and estimated cost per case, and the summary shows average time and cost per chat.
+
+**AI judge** asks a model whether the answer does what you describe in the expected text, such as “says returns take 30 days and asks for the receipt”. Choose a capable judge model in Tests & limits: small models misjudge. Judge calls count toward the cost shown.
+
+To compare models, choose **Also run with another model**. Studio runs every case again with all AI steps switched to that model and shows pass rate, average time and cost side by side. Your project is not changed.
+
+Before publishing, Deploy shows a checklist: model keys, at least five test cases, passing tests on the current version, a cap on model calls, and any action that sends without review.
+
+The In order check looks for one phrase per line in sequence, ignoring case. Other text checks are case-sensitive. Empty expectations are marked for inspection except for Valid JSON and Source passage. A single Local search agent with attached notes and no tools or functions defaults to checking for a passage citation. Set Contains or Equals to check the answer itself. Each test starts with fresh memory. Approval steps return a draft without granting approval. External calls require confirmation. Model calls can incur charges. Tests can use production tools, so choose appropriate data and services. Saved tests are part of project files and can contain sensitive material. Deployment excludes test cases. Results can be downloaded separately.
+
+### Run controls and saved versions
+
+In Tests & limits, limit context characters per model request and allow up to two extra attempts for temporary provider failures. Each attempt consumes the model call budget. Use a target duration and enter an estimated price per model call to compare runs. These estimates do not measure actual token billing. Run your checks again after editing. Deploy shows the latest checks for the matching workflow in the current session.
+
+To test with real questions, choose **Import chats** and pick a transcripts.jsonl file downloaded from a standalone agent (/admin/transcripts) or from Operations on the Team server. Studio adds up to 20 distinct questions, answers rated not helpful first, and skips questions already in your tests. Hover over an imported question to see its rating and earlier answer. Add the text each answer should contain. Cases without expected text are marked Inspect. Chats can include personal details: review them before saving the project.
+
+Save a block again under the same name and type to version it. In My blocks, inspect requirements and place a copy of a previous version. Keep supporting files and connections available separately. Up to ten versions are retained.
+
+### Publish on this Windows computer
+
+1. Import Studio-Guide.json from the extracted folder or build a project. Install the requested on-device model before running the guide. Review the instructions and notes.
+2. Open Tests & limits and run the checks. Try asking “Where can I find Skills?” in chat.
+3. Choose Deploy → This computer. Publish and open the chat link. Keep Studio running. Use the same folder when restarting.
+4. Edit the draft and publish an update to the same deployment to preserve its link. In File → Local deployments, inspect activity, pause, resume or restore an earlier version. Reload old chat tabs after changing the version. Pause before deleting.
+5. To let colleagues on the same network use the agent, choose **Share on my network** in Local deployments and send them the link. The link carries a private code after the # sign; anyone with the full link can chat while Studio runs on this computer. Windows may ask once whether Node.js may use private networks: choose Allow. **Stop sharing** turns the link off; sharing again creates a new link.
+
+This mode is for a trusted computer. Other users on the computer can access the local editor and chat. Local agents can use on-device models, model-free workflows and cloud models whose keys you remembered on this computer; every chat, including from shared links, is billed to those keys. HTTP tools work after you approve their hosts and save their secrets in Keys & connections → Slack, Teams, email and APIs. MCP tools require a server. Deep research desk (Papers) sends search terms to OpenAlex and, when needed, Crossref. Published snapshots include workflow content and notes. Keep secrets out of these fields. Deployments are stored in the releases folder inside the Studio data folder; protect and back it up. Each deployment keeps up to ten versions and 100 activity events. Activity is local history, not an independent audit service.
+
+### Optional Windows script steps
+
+Add a Function or custom tool. Select Python or JavaScript and use the install button on first use. Installation downloads pinned Wasmtime, Python and QuickJS runtime files and verifies their hashes. Scripts receive a string named text. Use print(text.upper()) in Python or print(text.toUpperCase()) in JavaScript. Click Run preview to execute your sample, then test the connected flow in Tests & limits.
+
+Review scripts in imported projects before testing, running or publishing. Scripts execute in separate WebAssembly processes without host directory mounts or network permissions. Limits include 4,000 source characters, 50,000 input characters, 64 MiB guest memory, a three-second execution timeout and two concurrent processes. These are constrained runtimes with limited library support. Team and standalone server deployments do not support these operations.
+
+### Build, test and publish
+
+Choose Create an agent and describe the task. Review the proposed steps before creating the project. The planner uses keyword rules. It flags some common external services and actions outside its generated plan. Review every requirement, including any that did not trigger a warning. Search notes returns matching passages. Add AI answer to generate a written reply and check the writing model and instructions.
+
+Click an agent to add knowledge, tools, skills or memory. Browse library connects existing project resources by reference. Editing a shared resource affects all connected agents. Save a reusable copy in My blocks to take a separate snapshot into another project. Saved notes consume workspace storage and can contain sensitive information. Disconnect leaves the resource in the project. Switch Full flow to Compact to hide linked resources while editing. Click the linked count to manage them.
+
+Deploy shows the workflow summary and the current test results. Click Run workflow tests to run saved cases or the default sample immediately. The Papers template checks for a source list with a numbered link. Use Edit tests to customize questions, checks and limits. Approval pauses in the current chat. It does not notify a separate manager. Before sharing, send a test message through the deployed chat and verify each service. A successful workflow check alone does not establish that a remote server or model is available.
+
+### AI plans and reusable connections
+
+In **Create an agent**, choose an AI model under **Draft the steps with**. **Automatic** selects one agent, a sequence, parallel specialists or a supervisor that delegates work. You can also choose a strategy yourself. Quick draft remains a separate keyword-based option.
+
+Review suggested connections, missing services and generated skills before creating the flow. Uncheck unwanted resources and edit instructions directly in the preview. An optional reference file is parsed locally. Only its name goes to the designer. Connected agents can use its contents when run. The designer also sees resource names and descriptions. Save a generated instruction skill to My blocks to reuse it.
+
+Choose **Improve with AI** in Components or **Edit → Improve with AI** for a workflow with an AI agent. The button appears once an agent has an AI model. Describe what should change. Optionally include the latest run's step names, statuses and tool names or allow additional resources. The model sees agent roles, instructions and connection names. Studio validates the proposed edits and opens a separate copy. **Tests & limits** can compare it with the original open tab using the same cases. Review the judge, expected results and online access before running tests. Keep the version you prefer. Deployments are unchanged until you explicitly update them.
+
+Open **Keys & connections** from the home page or Settings. It shows which model providers are connected, with sections for Slack, Teams, email and APIs, for MCP tools and for deployment servers.
+
+**Search and data services** holds optional keys for services agents use: Tavily for web search and a GitHub token for finding skills. Without a key, each service still works, with lower limits. Search uses DuckDuckGo and public sources, and GitHub allows 60 requests an hour. The first time you run a workflow that uses one of these services, Studio asks for its key. Paste it and choose **Save and continue**, or choose **Continue without**. Studio remembers that choice for this workspace. Each service shows whether its key is set for this session, saved on this computer or set in the server environment. You can save or forget a key there, or choose **Ask me again**. Saved keys are encrypted for your Windows account, and the team edition keeps keys for the session only. On a server, set TAVILY_API_KEY and GITHUB_TOKEN.
+
+Under MCP tools, discover approved tools on the configured MCP server. Save a single-text tool and select it from the workflow step list or attach it through Resource library. The tool receives the preceding step’s text. Studio saves a reference to the approved name. The destination server needs its own MCP configuration and allowlist. Saving a tool does not authenticate a third-party account.
+
+Save a named server origin in Keys & connections → Deployment servers to reuse it across projects. Use Deploy → New server for the standalone package. After installing the package and starting the service, continue to the server check. For an existing installation, choose Existing server, verify the selected address and supply its deployment token. Studio checks the service and required settings before offering replacement. Check the current workflow name and back up the server data before confirming. The destination stores one active workflow. Replacement clears chat memory. Saved addresses do not include tokens.
+
+## Developer checkout
+
+Use Node.js 24 from the repository root. Run `node server.js` for the desktop editor. With Sentinel Studio Pro in the pro folder, run `node pro/start-team.cjs` for a hosted workspace and `node pro/team.js` for account administration. No dependency installation is required for the product.
+
+| Directory | Contents |
+| --- | --- |
+| web/ | Editor, canvas, navigation, templates, chat and deployment UI |
+| web/runtime/ | Workflow and deployment code shared by the browser and Node.js |
+| web/vendor/ | Icons, PDF reader and license files |
+| backend/ | Desktop inference, script runners, local releases and Team services |
+| docs/ and examples/ | Operator guides and importable sample projects |
+| tests/ and benchmarks/ | Node regression tests and reference comparisons |
+| scripts/ | Windows launcher source, package builder and optional browser smoke checks |
+| dist/ | Generated ZIPs, excluded from Git |
+
+Run `node --test` for the regression suite. On Windows with Chrome and Git for Windows, install Playwright with `npm install` and run `npm run check:browser`. Each suite starts an isolated Studio server and a temporary browser profile. For simulated customer journeys and isolated server updates, see docs/Customer-review.md or Customer-review.md in the ZIP. See docs/Product-review.md in the checkout or Product-review.md in the extracted ZIP for coverage.
+
+On Windows, run `./scripts/package-pilot.ps1` from PowerShell to produce both archives. The Windows launcher belongs at the root of the extracted package. The working directories studio-data and .studio-local remain at the repository root and are excluded from the archives.

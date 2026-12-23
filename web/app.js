@@ -1,0 +1,1158 @@
+const $=id=>document.getElementById(id)
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const icon=(k,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[k]}</svg>`
+const types={
+ agent:['Agent','Bot','#2867ed','#e7efff'],model:['Model','BrainCircuit','#8051e8','#f0eaff'],prompt:['System prompt','FileText','#de8315','#fff2dc'],role:['Role','UserRound','#3863ce','#e7edff'],
+ input:['Chat input','MessageSquareText','#079b80','#dbf7f0'],output:['Chat output','MessageSquareReply','#078aa1','#dcf6fc'],
+ knowledge:['Knowledge base','Database','#de4b8e','#fce7f2'],memory:['Memory','Layers','#7455d8','#eeeaff'],
+ skill:['Skills','BookOpen','#8051e8','#f0eaff'],function:['Function','Workflow','#087969','#dcf6ef'],note:['Note','StickyNote','#bd9120','#fff5cc']
+}
+Object.assign(types,{decision:['Decision','Workflow','#7954ce','#f2edff'],approval:['Human approval','CircleCheck','#007e72','#ddfaf4'],action:['Action','Send','#c2410c','#ffedd5'],tool:['Tools','Wrench','#bb5f11','#fff2d9']})
+const flowType=n=>['agent','decision','approval','function','action'].includes(n.type)
+const categories={'Build':['agent','tool','skill','function'],'Input & output':['input','output'],'Resources':['knowledge','memory'],'Workflow':['decision','approval','action']}
+const badge=(k,s=18)=>`<span class="ic" style="--c:${types[k][2]};--bg:${types[k][3]}">${icon(types[k][1],s)}</span>`
+const roles=['Research assistant','Writing assistant','Customer support','General assistant','Custom']
+const models=['Local search','gpt-4.1-mini','gpt-4.1','gpt-4o-mini']
+const defaults={function:{value:'Trim',steps:[{op:'Trim'}]},decision:{value:'Please clarify the topic.'},approval:{value:'Review the draft before continuing.'},action:{value:'Slack message',credential:'',confirm:true},tool:{value:'Table lookup',table:'Adult | £8\nChild | Free'},agent:{role:roles[0],instructions:'Research the user’s question using the connected knowledge base. Give a clear, concise answer and cite your sources.'},model:{value:models[0]},role:{value:roles[0]},prompt:{value:'Use only verified information. If you are unsure, say so.'},knowledge:{value:''},memory:{value:'4'},skill:{value:'Word count'},note:{value:'Click to edit'},input:{value:'Ask a question'},output:{value:'Agent response'}}
+const make=(type,x,y,data={})=>({id:crypto.randomUUID(),type,x,y,name:types[type][0],...defaults[type],...data})
+function starter(blank=false){
+ if(blank)return {name:'Untitled agent',nodes:[],edges:[]}
+ const nodes=[make('agent',250,204,{name:'Research agent',model:models[0],systemPrompt:defaults.prompt.value}),make('input',0,223),make('output',540,223),make('knowledge',253,447,{value:'Sentinel Studio lets you build agents by connecting components on a visual canvas.\n\nTo build an agent, connect Chat input to an Agent and the Agent to Chat output. Choose a model in Agent settings and attach a knowledge base.\n\nLocal search ranks matching passages from connected notes without sending them to a model provider.\n\nTo run an agent, click Run workflow and type your question in the chat panel.'})]
+ return {name:'Research Assistant',nodes,edges:[[1,0],[0,2],[3,0]].map(([a,b])=>[nodes[a].id,nodes[b].id])}
+}
+const workspace=loadProjects()
+// Upgrade earlier projects without changing prompt order or sharing edits between agents.
+function inlineSettings(g){
+ for(const n of g.nodes){
+   if(['tool','skill'].includes(n.type)&&['Tool','Skill'].includes(n.name))n.name='Tools'
+   if(n.type==='agent'&&n.field){
+     const mapped=n.bindings??=[]
+     for(const [a,b] of g.edges){
+       if(b===n.id&&!mapped.some(m=>m.from===a)&&g.nodes.some(p=>p.id===a&&['input','agent','decision','approval','function','action'].includes(p.type)))mapped.push({from:a,field:n.field,label:''})
+     }
+     delete n.field
+   }
+ }
+ const previous=new Map(g.nodes.filter(n=>['model','role','prompt'].includes(n.type)).map(n=>[n.id,n]))
+ if(!previous.size)return g
+ const used=new Set()
+ for(const a of g.nodes.filter(n=>n.type==='agent')){
+   const settings=g.edges.filter(([from,to])=>to===a.id&&previous.has(from)).map(([from])=>previous.get(from))
+   const model=settings.find(m=>m.type==='model')
+   const role=settings.find(m=>m.type==='role')
+   const prompts=settings.filter(m=>m.type==='prompt')
+   if(model){a.model=model.value;used.add(model.id)}
+   if(role){a.role=role.value||a.role;used.add(role.id)}
+   if(prompts.length){
+     a.systemPrompt=[...(a.systemPrompt?[a.systemPrompt]:[]),...prompts.map(p=>p.value)].join('\n')
+     prompts.forEach(p=>used.add(p.id))
+   }
+ }
+ const unused=[...previous.values()].filter(m=>!used.has(m.id))
+ if(unused.length)g.unusedSettings=[...(Array.isArray(g.unusedSettings)?g.unusedSettings:[]),...unused]
+ g.nodes=g.nodes.filter(n=>!previous.has(n.id))
+ g.edges=g.edges.filter(([from,to])=>!previous.has(from)&&!previous.has(to))
+ return g
+}
+workspace.projects.concat(workspace.closed).forEach(inlineSettings)
+delete workspace.expandModels
+let graph=workspace.projects[workspace.index]
+let selected=graph.nodes[0]?.id, undo=[], redo=[], view={x:0,y:0,z:1},drag,link,pan=false,timeout,mode='edit',busy=false
+const node=id=>graph.nodes.find(n=>n.id===id), config=n=>!['agent','input','output','note','decision','approval','function','action'].includes(n.type)
+const attached=id=>graph.edges.filter(e=>e[1]===id).map(e=>node(e[0])).filter(config)
+const snapshot=()=>JSON.stringify(graph)
+function save(refreshTabs=true){
+ workspace.projects[workspace.index]=graph
+ persistProjects()
+ if(refreshTabs)renderTabs()
+ $('undo').disabled=!undo.length||busy;$('redo').disabled=!redo.length||busy
+}
+function checkpoint(previous=snapshot()){
+ undo.push(previous);if(undo.length>60)undo.shift();redo=[];messages=[];historyTurns=new Map()
+}
+function restore(from,to){
+ if(!from.length||busy)return
+ to.push(snapshot());graph=JSON.parse(from.pop());messages=[];historyTurns=new Map();link=null;show(node(selected)?.id);fit()
+}
+function toast(s){clearTimeout(timeout);$('toast').textContent=s;timeout=setTimeout(()=>$('toast').textContent='',3300)}
+const mobile=()=>innerWidth<=1000
+const rect=()=>$('canvas').getBoundingClientRect()
+function point(e){let r=rect();return {x:(e.clientX-r.x-view.x)/view.z,y:(e.clientY-r.y-view.y)/view.z}}
+function transform(){
+ let {x,y,z}=view
+ $('world').style.transform='translate('+x+'px,'+y+'px) scale('+z+')'
+ $('canvas').style.backgroundSize=Math.max(12,20*z)+'px '+Math.max(12,20*z)+'px'
+ $('canvas').style.backgroundPosition=x+'px '+y+'px'
+ $('scale').textContent=Math.round(z*100)+'%'
+}
+const width=n=>n.type==='agent'?234:config(n)?228:194
+function agentFooter(n){
+ const label=n.behavior==='Supervisor'&&modelFor(n)===models[0]?'Supervisor · Local rules':n.behavior==='Report'&&modelFor(n)===models[0]?'Report · Local rules':modelFor(n)===models[0]&&createWorkflow(graph).parents(n).length>1&&!attached(n.id).length?'Merge answers · No AI':modelFor(n)===models[0]?(attached(n.id).some(m=>['tool','skill'].includes(m.type))?'Local tools · No AI':attached(n.id).some(m=>m.type==='knowledge')?'Search only · No AI':'No AI · Choose model'):modelLabel(n.model)
+ const title=label
+ return `<div class="modelChip ${n.model?'':'empty'}" title="${esc(title)}" >${icon('BrainCircuit',16)}<span>${esc(label)}</span><button class="quickModel" title="Choose model" aria-label="Edit model for ${esc(n.name)}">${icon('ChevronDown',15)}</button></div>`
+}
+let manualView=false,lastPanMoved=false
+function fit(){
+ manualView=false
+ let a=graph.nodes.filter(n=>!concealed(n)&&(!folded(n)||folded(n).first===n)).map(n=>({x:n.x,y:n.y,w:width(n),h:height(n)})).concat(activityBoxes()),r=rect()
+ if(!a.length){view={x:0,y:0,z:1};return transform()}
+ let x=Math.min(...a.map(n=>n.x)),y=Math.min(...a.map(n=>n.y))
+ let w=Math.max(...a.map(n=>n.x+n.w))-x,h=Math.max(...a.map(n=>n.y+n.h))-y
+ let z=Math.max(.08,Math.min(1,(r.width-56)/w,(r.height-145)/h))
+ view={x:(r.width-w*z)/2-x*z,y:(r.height-h*z)/2-y*z,z};transform()
+}
+function zoom(z,x=rect().width/2,y=rect().height/2){
+ manualView=true
+ z=Math.max(.08,Math.min(2,z));view={x:x-(x-view.x)*z/view.z,y:y-(y-view.y)*z/view.z,z};transform()
+}
+const height=n=>$('n'+n.id)?.offsetHeight||98
+const below=n=>['knowledge','skill','memory','tool'].includes(n.type)
+function ports(n){
+ if(n.type==='agent')return {in:[0,.5],out:[1,.5],base:[.5,1]}
+ if(flowType(n))return {in:[0,.5],out:[1,.5]}
+ if(n.type==='note')return {}
+ if(config(n))return {out:[.5,below(n)?0:1]}
+ return n.type==='input'?{out:[1,.5]}:{in:[0,.5]}
+}
+function pos(n,p){
+ let [x,y]=ports(n)[p]
+ return {x:n.x+x*width(n),y:n.y+y*height(n)}
+}
+function drawLines(pointer){
+ let path=(a,b,v,index)=>{
+ let dx=v?0:Math.max(35,Math.abs(a.x-b.x)*.5),dy=v?(b.y-a.y)*.55:0
+ return `<path d="M${a.x} ${a.y} C${a.x+dx} ${a.y+dy} ${b.x-dx} ${b.y-dy} ${b.x} ${b.y}" fill="none" stroke="#7199f8" stroke-width="2" ${index==null?'stroke-dasharray="5 4"':`class="wire" data-edge="${index}"`}><title>Click to inspect connection</title></path>`
+ }
+ let html=graph.edges.map(([a,b],i)=>{
+ if(concealed(node(a)))return ''
+ let n=folded(node(a))?.first||node(a),m=folded(node(b))?.first||node(b)
+ if(n===m)return ''
+ let p=config(n)?'base':'in'
+ return path(pos(n,'out'),pos(m,p),config(n),i)
+ }).join('')
+ if(link&&pointer) html+=path(pos(node(link.id),link.port),pointer,config(node(link.id)))
+ $('lines').innerHTML=html
+ drawActivity()
+}
+function rolePicker(input){
+ return `<div class="rolePicker">${input}
+   <button type="button" class="roleToggle" aria-haspopup="menu" aria-expanded="false" aria-label="Choose a role" title="Choose a role">${icon('ChevronDown',15)}</button>
+   <div class="roleOptions" role="menu" aria-label="Role presets" popover="auto"></div>
+ </div>`
+}
+function bindRolePicker(box){
+ const input=box.querySelector('input,textarea'),toggle=box.querySelector('.roleToggle'),list=box.querySelector('.roleOptions')
+ const open=()=>list.matches(':popover-open')
+ function showRoles(){
+   if(open()){list.hidePopover();return}
+   const current=roles.indexOf(input.value)
+   const active=current<0?roles.length-1:current
+   list.innerHTML=roles.map((role,i)=>`<button type="button" role="menuitemradio" aria-checked="${i===active}">${role==='Custom'?'Type a custom role…':esc(role)}${i===active?icon('Check',15):''}</button>`).join('')
+   const rect=box.getBoundingClientRect()
+   list.style.width=Math.min(innerWidth-20,Math.max(218,rect.width))+'px'
+   list.showPopover()
+   const below=innerHeight-rect.bottom-12,above=rect.top-12
+   const up=below<list.offsetHeight&&above>below
+   list.style.maxHeight=Math.max(50,up?above:below)+'px'
+   list.style.left=Math.max(8,Math.min(rect.left,innerWidth-list.offsetWidth-8))+'px'
+   list.style.top=(up?rect.top-list.offsetHeight-4:rect.bottom+4)+'px'
+   toggle.setAttribute('aria-expanded','true')
+   Array.from(list.children).forEach((button,i)=>button.onclick=()=>{
+     list.hidePopover()
+     input.focus({preventScroll:true})
+     if(roles[i]==='Custom'){input.select();return}
+     if(input.value!==roles[i]){
+       input.value=roles[i]
+       input.dispatchEvent(new Event('input',{bubbles:true}))
+     }
+     input.blur()
+     toggle.focus({preventScroll:true})
+   })
+   list.children[active].focus({preventScroll:true})
+ }
+ toggle.onclick=showRoles
+ list.ontoggle=()=>toggle.setAttribute('aria-expanded',String(open()))
+ box.addEventListener('keydown',e=>{
+   if(e.isComposing)return
+   if(!open()){
+     if(e.key==='ArrowDown'&&(e.target.tagName!=='TEXTAREA'||e.altKey)){
+       e.preventDefault();showRoles()
+     }
+     return
+   }
+   e.stopPropagation()
+   const i=Array.from(list.children).indexOf(e.target)
+   const length=list.children.length
+   if(e.key==='Escape'||e.key==='Tab'){
+     if(e.key==='Escape')e.preventDefault()
+     list.hidePopover();toggle.focus({preventScroll:true})
+   }else if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){
+     e.preventDefault()
+     const next=e.key==='Home'?0:e.key==='End'?length-1:(i+(e.key==='ArrowDown'?1:-1)+length)%length
+     list.children[next].focus()
+   }
+ })
+}
+function agentCard(n){
+ const row=key=>{
+   const label=key==='name'?'name':modelFor(n)===models[0]?'role label':'role'
+   return '<span class="cardLabel" title="'+esc(n[key])+'">'+esc(n[key]||'Add '+label)+'</span><button class="quickEdit" data-edit="'+key+'" title="Edit '+label+'" aria-label="Edit '+label+' for '+esc(n.name)+'">'+icon('Pencil',14)+'</button>'
+ }
+ return (attached(n.id).some(concealed)?'<button class="resourceCount" title="Show attached resources">'+attached(n.id).length+' linked</button>':'')+'<div class="nodeTop">'+badge('agent',24)+row('name')+'</div><div class="summary">'+row('role')+'</div>'+agentFooter(n)
+}
+function inlineEdit(button){
+ if(mode==='run'){
+   const id=button.closest('.node').dataset.id,key=button.dataset.edit
+   show(id)
+   return inlineEdit($('n'+id).querySelector('[data-edit='+key+']'))
+ }
+ const n=node(button.closest('.node').dataset.id),key=button.dataset.edit
+ const label=button.previousElementSibling
+ const input=document.createElement(key==='role'&&n.role.includes('\n')?'textarea':'input')
+ input.className='cardField'
+ input.setAttribute('aria-label','Agent '+key)
+ if(key==='name')input.maxLength=60
+ input.value=n[key]
+ label.replaceWith(input)
+ input.onkeydown=e=>{
+   if(e.isComposing)return
+   if(e.key==='Escape'){input.value=n[key];input.blur()}
+   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();input.blur()}
+ }
+ input.onblur=()=>{
+   const value=key==='name'?input.value.trim()||n.name||'Agent':input.value
+   if(value!==n[key]){
+     checkpoint()
+     n[key]=value
+     label.textContent=value||'Add '+key;label.title=value
+     const field=$('panel').querySelector('[data-key="'+key+'"]')
+     if(selected===n.id&&field)field.value=value
+     save(false)
+   }
+   input.replaceWith(label)
+ }
+ input.focus({preventScroll:true});input.select()
+}
+function draw(){
+ refreshCanvasActions()
+ $('nodes').innerHTML=graph.nodes.map(n=>{
+ if(concealed(n))return ''
+ const group=folded(n)
+ if(group){
+   if(group.first!==n)return ''
+   return '<div class="node folded" style="left:'+n.x+'px;top:'+n.y+'px;width:'+width(n)+'px" id="n'+n.id+'"><button class="fold" data-expand="'+n.id+'">'+icon('Layers')+esc(n.foldName)+' · '+group.members.length+'</button><div class="summary">Click to expand</div></div>'
+ }
+ let k=n.type
+ let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(n.value.trim().split(/\n\s*\n/).length):'Add text or files'):k==='memory'?'Whole conversation · compacted to fit':k==='action'?(n.value==='Email'?'Email to '+(n.to||'· add recipients'):n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection'):n.value
+ return `<div id="n${n.id}" data-id="${n.id}" class="node ${k} ${selected===n.id?'selected':''}" style="left:${n.x}px;top:${n.y}px;width:${width(n)}px">`+
+ (k==='note'?esc(n.value):k==='agent'?agentCard(n):`<div class="nodeTop">${badge(k,21)}<strong>${esc(n.name)}</strong></div><div class="summary">${esc(desc)}</div>`)+
+ (selected===n.id&&mode==='edit'&&(flowType(n)||n.type==='input')?'<button class="insertStep" title="Add next step" aria-label="Add next step">'+icon('Plus',16)+'</button>':'')+
+ Object.entries(ports(n)).map(([p,[x,y]])=>`<button class="port ${link?.id===n.id&&link.port===p?'ready':''}" data-port="${p}" style="left:${100*x}%;top:${100*y}%" title="Connect ${p}"></button>`).join('')+'</div>'
+ }).join('')
+ $('nodes').querySelectorAll('.node:not(.agent):not(.folded)').forEach(card=>{
+   card.tabIndex=0
+   card.setAttribute('aria-label','Settings for '+node(card.dataset.id).name)
+   card.onkeydown=e=>{
+     if(e.target!==card||!['Enter',' '].includes(e.key))return
+     e.preventDefault();show(card.dataset.id);$('panel').querySelector('[data-key=name]')?.focus()
+   }
+ })
+ $('nodes').querySelectorAll('.insertStep').forEach(b=>b.onclick=()=>insertStep(node(b.closest('.node').dataset.id)))
+ $('nodes').querySelectorAll('[data-expand]').forEach(b=>b.onclick=()=>expandGroup(node(b.dataset.expand)))
+ $('nodes').querySelectorAll('.node.agent').forEach(card=>{
+   const count=card.querySelector('.resourceCount')
+   if(count)count.onclick=()=>{show(card.dataset.id);$('browseResources')?.scrollIntoView({block:'nearest'})}
+   card.tabIndex=0
+   card.setAttribute('aria-label','Agent settings for '+node(card.dataset.id).name)
+   card.onkeydown=e=>{
+     if(e.target!==card||!['Enter',' '].includes(e.key))return
+     e.preventDefault()
+     show(card.dataset.id)
+     $('panel').querySelector('[data-key=name]').focus()
+   }
+ })
+ $('nodes').querySelectorAll('.quickEdit').forEach(b=>b.onclick=()=>inlineEdit(b))
+ $('nodes').querySelectorAll('.quickModel').forEach(b=>b.onclick=()=>{
+   const agent=node(b.closest('.node').dataset.id)
+   show(agent.id);modelLibrary(agent)
+ })
+ drawLines()
+}
+function connect(a,b){
+ if(a===b)return toast('Choose another component.')
+ let s=node(a),t=node(b)
+ if(s.type==='output'||t.type==='input'||(flowType(s)&&config(t)))[s,t]=[t,s]
+ if(!(t.type==='agent'&&config(s)||flowType(t)&&(s.type==='input'||flowType(s))||flowType(s)&&t.type==='output'))return toast('Connect this component to an agent.')
+ if(graph.edges.some(e=>e[0]===s.id&&e[1]===t.id))return
+ if(config(s)&&!['knowledge','skill','tool'].includes(s.type)&&attached(t.id).some(n=>n.type===s.type))return toast('Disconnect the current '+types[s.type][0]+' first.')
+ checkpoint();graph.edges.push([s.id,t.id]);show(t.id)
+}
+const textSkills=['Word count','Uppercase','Lowercase','Unique lines','Extract links','Format JSON','Markdown instructions']
+// Built-in tools come from the engine's registry, so a new tool appears here without other changes.
+const toolCatalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
+// Studio's own tools come from its plugin catalog, then the blocks that connect to other systems.
+const actions=[...textSkills,...createWorkflow({nodes:[],edges:[]}).firstPartyTools().map(m=>m.name),'MCP tool','HTTP API','Workflow']
+function add(type,p,source,action,definition){
+ if(busy)return
+ if(!source&&!definition&&!action){
+   if(type==='function')return recipeEditor(type,p)
+   if(type==='skill'||type==='tool'){
+     const skill=type==='skill'
+     const names=skill?textSkills.filter(v=>v!=='Markdown instructions'):actions.filter(v=>!textSkills.includes(v))
+     dialog(skill?'Skills':'Tools','<p>'+(skill?'Attach instructions or prepare text before it reaches the model.':'Tools give agents actions they can use during a run.')+'</p><button id="newBlock" class="primary full">'+icon('Plus',16)+(skill?'Write or import a skill':'Create a custom tool')+'</button>'+(skill?'<button id="buildSkill" class="outline full">Create an agent from SKILL.md</button>':toolSources())+names.map((name,i)=>'<button class="choice" data-tool="'+i+'">'+icon(skill?'BookOpen':'Wrench')+'<span>'+esc(name)+'</span></button>').join(''))
+     $('newBlock').onclick=()=>{
+       $('modal').close()
+       if(skill)add('skill',p,null,'Markdown instructions')
+       else recipeEditor('tool',p)
+     }
+     if(skill)$('buildSkill').onclick=importSkill
+     else bindToolSources()
+     $('modal').querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{$('modal').close();add(type,p,null,names[+b.dataset.tool])})
+     return
+   }
+ }
+ if(mobile())$('library').hidden=true
+ let r=rect(),a=node(selected),n=make(type,0,0)
+ if(definition)Object.assign(n,structuredClone(definition))
+ if(action){n.value=action;n.name=action
+   // The sample key | value table belongs to Table lookup. A Table tool with it would ignore tables pasted in messages.
+   if(type==='tool'&&action!=='Table lookup'&&n.table===defaults.tool.table)delete n.table
+   if(action==='Case check')n.table='CASE1 | Units | 8 | >=10 | Order log | Check balance | Two units pending'}
+ if(!source&&type==='agent')applyDefaults(n)
+ if(source)Object.assign(n,structuredClone(source),{bindings:undefined,id:n.id,name:source.name+' copy',foldId:undefined,rules:undefined})
+ n.x=p?p.x-width(n)/2:(r.width/2-view.x)/view.z-width(n)/2;n.y=p?p.y-45:(r.height/2-view.y)/view.z-45
+ if(!p){
+ if(a){n.x=a.x+(config(n)?0:265);n.y=a.y+(config(n)?(below(n)?215:-190):0)}
+ while(graph.nodes.some(m=>Math.abs(m.x-n.x)<235&&Math.abs(m.y-n.y)<145))n.x+=255
+ }
+ checkpoint()
+ if(!source&&['agent','function'].includes(type)&&!graph.nodes.some(m=>flowType(m)||['input','output'].includes(m.type))){
+   const start=make('input',n.x-255,n.y+20),end=make('output',n.x+290,n.y+20)
+   graph.nodes.push(start,end);graph.edges.push([start.id,n.id],[n.id,end.id])
+ }
+ graph.nodes.push(n)
+ if(source?.type==='agent'){
+   for(const resource of attached(source.id)){
+     const copy={...structuredClone(resource),id:crypto.randomUUID(),x:n.x,y:n.y+180}
+     while(graph.nodes.some(m=>Math.abs(m.x-copy.x)<235&&Math.abs(m.y-copy.y)<145))copy.x+=255
+     graph.nodes.push(copy);graph.edges.push([copy.id,n.id])
+   }
+   toast('Copied agent and resources. Connect the new agent to the workflow.')
+ }
+ if(!source&&!p&&a?.type==='agent'&&config(n)&&(!attached(a.id).some(m=>m.type===n.type)||['knowledge','skill','tool'].includes(n.type))){
+ graph.edges.push([n.id,a.id]);toast('Connected to '+a.name+(preferAutomatic(a)?'. With several tools, the model now chooses which to use.':''))
+ }
+ show(n.id);if(!p||type==='agent'||type==='function')fit()
+}
+// An agent with an AI model and several tools lets the model choose among them (Behavior → Lookup tools → Automatic).
+// Running every tool on every message suits a single tool or a fixed pipeline. Tools that change data,
+// POST requests and Case check need fixed selection, and a choice the person made is kept.
+function preferAutomatic(a){
+ const tools=attached(a.id).filter(m=>m.type==='tool')
+ if(a.toolMode!==undefined||provider(modelFor(a))==='Local'||tools.length<2)return false
+ if(tools.some(studioSecurity().fixedSelection))return false
+ a.toolMode='Automatic'
+ return true
+}
+function remove(id){
+ if(!node(id)||busy)return
+ const deleted=node(id).name
+ checkpoint();graph.nodes=graph.nodes.filter(n=>n.id!==id);graph.edges=graph.edges.filter(e=>!e.includes(id));for(const m of graph.nodes){if(m.bindings)m.bindings=m.bindings.filter(b=>b.from!==id);if(m.rules)m.rules=m.rules.filter(r=>r.target!==id)}show();toast(deleted+' removed. Use Undo to restore it.')
+}
+function menu(el,opts){
+ const p=$('popup');p.hidden=false
+ p.innerHTML=opts.map(([k,s])=>'<button>'+icon(k,16)+esc(s)+'</button>').join('')
+ Array.from(p.children).forEach((b,i)=>b.onclick=()=>{p.hidden=true;opts[i][2]()})
+ p.onkeydown=e=>{
+   if(e.key==='Escape'){e.stopPropagation();p.hidden=true;el.focus();return}
+   if(!['ArrowDown','ArrowUp'].includes(e.key))return
+   e.preventDefault()
+   const opts=[...p.querySelectorAll('button:not(:disabled)')]
+   opts[(opts.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)+opts.length)%opts.length]?.focus()
+ }
+ p.querySelector('button:not(:disabled)')?.focus()
+ let r=el.getBoundingClientRect()
+ p.style.left=Math.min(innerWidth-p.offsetWidth-8,r.left)+'px';p.style.top=Math.min(innerHeight-p.offsetHeight-8,r.bottom+4)+'px'
+}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#popup'))$('popup').hidden=true})
+function library(){
+ let q=$('filter').value.toLowerCase()
+ $('items').innerHTML=Object.entries(categories).map(([title,keys])=>{
+ let list=keys.filter(k=>[types[k][0],...k==='tool'?actions.filter(x=>!textSkills.includes(x)):k==='skill'?textSkills:k==='knowledge'?['documents','files','PDF','notes','RAG']:k==='agent'?['AI','model','prompt','role']:k==='function'?['code','scripts','Python','JavaScript']:[]].some(s=>s.toLowerCase().includes(q.trim())))
+ return list.length?`<div class="category"><button class="group">${title}${icon('ChevronDown',15)}</button><div>${list.map(k=>`<button class="item ${!q.trim()&&['skill','function','memory','decision'].includes(k)?'advancedOnly':''}" draggable="true" data-type="${k}">${badge(k)}${types[k][0]}${icon('GripVertical',15)}</button>`).join('')}</div></div>`:''
+ }).join('')||'<p>No matching components.</p>'
+ renderSaved(q)
+ if($('myBlocks'))$('items').querySelector(':scope > p')?.remove()
+ document.querySelectorAll('.group').forEach(b=>b.onclick=()=>{let d=b.nextElementSibling;d.hidden=!d.hidden;b.lastElementChild.style.transform=d.hidden?'rotate(-90deg)':''})
+ document.querySelectorAll('.item').forEach(b=>{
+ b.ondragstart=e=>e.dataTransfer.setData('text/plain',b.dataset.type)
+ b.onclick=()=>add(b.dataset.type)
+ })
+}
+$('filter').oninput=library
+$('canvas').ondragover=e=>e.preventDefault()
+$('canvas').ondrop=e=>{
+ e.preventDefault()
+ const k=e.dataTransfer.getData('text/plain')
+ if(/^saved:\d+$/.test(k))return addSaved(Number(k.slice(6)),point(e))
+ if(k==='note'||Object.values(categories).flat().includes(k))add(k,point(e))
+}
+$('canvas').onwheel=e=>{
+ if(e.target.closest('.roleOptions'))return
+ $('canvas').querySelector('.roleOptions:popover-open')?.hidePopover()
+ e.preventDefault();zoom(view.z*Math.exp(-e.deltaY*.001),e.clientX-rect().x,e.clientY-rect().y)
+}
+$('canvas').onpointerdown=e=>{
+ if(e.target.closest('.bar')||e.button===2)return
+ const el=e.target.closest('.node'),id=el?.dataset.id,n=node(id),btn=e.target.closest('button'),port=btn?.dataset.port
+ if(pan||e.button===1||busy){drag={x:e.clientX-view.x,y:e.clientY-view.y};return}
+ if(link){
+ let l=link;link=null;draw()
+ if(n){connect(...(l.port==='out'?[l.id,id]:[id,l.id]));return}
+ }
+ if(port){link={id,port};btn.classList.add('ready');return}
+ if(btn||e.target.closest('.cardField,.folded'))return
+ if(document.activeElement?.matches('.cardField'))document.activeElement.blur()
+ const line=e.target.closest('.wire')
+ if(line){if(graph.edges[+line.dataset.edge].some(id=>folded(node(id))))return toast('Expand the group to edit connections.');connectionPanel(+line.dataset.edge);return}
+ if(!n){drag={x:e.clientX-view.x,y:e.clientY-view.y,blank:true};return}
+ drag={id,x:e.clientX,y:e.clientY,x0:n.x,y0:n.y,before:snapshot()}
+}
+window.onpointermove=e=>{
+ if(link)drawLines(point(e))
+ if(!drag)return
+ if(!drag.id){manualView=true;view.x=e.clientX-drag.x;view.y=e.clientY-drag.y;drag.moved=true;transform();return}
+ let n=node(drag.id)
+ if(!n)return
+ if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4&&!drag.moved)return
+ drag.moved=true;n.x=drag.x0+(e.clientX-drag.x)/view.z;n.y=drag.y0+(e.clientY-drag.y)/view.z
+ let el=$('n'+drag.id);el.style.left=n.x+'px';el.style.top=n.y+'px';drawLines()
+}
+window.onpointerup=e=>{
+ if(link){
+ let id=e.target.closest('.node')?.dataset.id
+ if(id&&id!==link.id){let l=link;link=null;draw();connect(...(l.port==='out'?[l.id,id]:[id,l.id]))}
+ }
+ if(!drag)return
+ let d=drag;drag=null;lastPanMoved=!!d.moved
+ if(d.id){if(d.moved){checkpoint(d.before);save()}else show(d.id)}
+ else if(d.blank&&!d.moved&&mode==='edit')show()
+}
+const heading=(title,extra='')=>`<div class="heading"><div class="flex">${extra}${title}</div><button title="Close" class="close">${icon('X')}</button></div>`
+const field=(key,label,v,options,rows)=>`<label class="field">${label}${options?`<select data-key="${key}">${options.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')}</select>`:rows?`<textarea data-key="${key}" rows="${rows}">${esc(v)}</textarea>`:`<input data-key="${key}" value="${esc(v)}" maxlength="60">`}</label>`
+function agentFields(n){
+ const roleInput='<div class="field"><label for="detailRole">Role</label>'+rolePicker(n.role.includes('\n')||n.role.length>60?
+   `<textarea id="detailRole" data-key="role" rows="3">${esc(n.role)}</textarea>`:
+   `<input id="detailRole" data-key="role" autocomplete="off" value="${esc(n.role)}" placeholder="Choose or type a role">`)+'</div>'
+ const hasText=!!n.systemPrompt
+ const local=modelFor(n)===models[0]
+ return modelControl(n.model)+
+   '<div class="advancedOnly">'+roleInput+'</div>'+(local?'<p class="modeHint">Search and tools mode uses the role as a label. Choose an AI model to enable instructions and system prompts.</p>':field('instructions','Instructions',n.instructions,null,4)+
+   `<details class="promptSettings advancedOnly"><summary>${icon('FileText',16)}System prompt<span>${hasText?'Set':'Optional'}</span>${icon('ChevronDown',14)}</summary>
+    <p>Set rules for every reply, such as “Only cite the supplied notes.” These follow the role and instructions.</p>
+    ${field('systemPrompt','Agent rules',n.systemPrompt||'',null,4)}</details>`+outputFormat(n))
+}
+function outputFormat(n){
+ const json=n.output==='JSON'
+ return '<details class="advanced advancedOnly" '+(json?'open':'')+'><summary>Output format · '+(json?'Fields':'Text')+'</summary><p>Fields let later steps use parts of this answer and let a Decision route on a value.</p>'+field('output','Reply as',json?'JSON':'Text',['Text','JSON'])+
+   (json?'<label class="field">Fields · one per line: name (text, list, number or yes/no): description<textarea data-key="schema" rows="5" placeholder="need_clarification (yes/no): true if the request is ambiguous&#10;topics (list): subtopics to research">'+esc(n.schema||'')+'</textarea></label>':'')+'</details>'
+}
+// Lets an agent call another project as a tool.
+function workflowToolFields(n){
+ const options=[...workspace.projects,...workspace.closed].filter(p=>p!==graph&&!p.placeholder&&typeof p.id==='string')
+ const open=workspace.projects.findIndex(p=>p.id===n.flow&&p!==graph)
+ return '<p>Runs another project as a tool. The agent sends it one task and receives its final answer. That project uses its own models and tools. Its calls count toward this run’s limits.</p><label class="field">Workflow<select data-key="flow"><option value="">Choose a project</option>'+
+   options.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===n.flow?'selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+
+   field('description','When should the agent use it?',n.description||'',null,2)+(open>=0?'<button class="outline full" id="openFlow">Open '+esc(workspace.projects[open].name)+'</button>':'')+
+   (options.length?'':'<p>Create another project first. A workflow tool runs another project of yours as one step.</p>')
+}
+function show(id,details=true){
+ const previousWidth=rect().width
+ const previous=mode==='edit'&&selected===id&&$('panel').querySelector('.scroll')
+ const scrollTop=previous?.scrollTop||0
+ const expanded=previous?Array.from(previous.querySelectorAll('details[open]>summary'),s=>s.textContent):[]
+ selected=id;mode='edit';link=null
+ const n=node(id),agent=n?.type==='agent'
+ const p=$('panel')
+ p.replaceChildren()
+ p.hidden=!n||!details;$('inspect').hidden=!p.hidden;p.className=''
+ $('openLibrary').hidden=!$('library').hidden
+ draw();save()
+ if(previousWidth!==rect().width)fit()
+ if(p.hidden)return
+ let a=attached(id),k=n.type
+ let html=field('name',(k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' name',n.name)
+ if(k==='agent'){
+ if(n.behavior==='Supervisor'&&modelFor(n)!==models[0]&&!n.noMemory)html+='<label class="check"><input type="checkbox" data-block="teamMemory" '+(n.teamMemory?'checked':'')+'>Share recent findings between specialists across turns</label>'
+ html+=agentFields(n)+(modelFor(n)!==models[0]&&a.some(c=>c.type==='knowledge')&&n.output!=='JSON'?'<label class="check"><input type="checkbox" data-block="requireEvidence" '+(n.requireEvidence?'checked':'')+'>Require a citation for document answers. Show matching passages if the answer lacks a valid citation.</label>':'')+resourcePanel(n)+'<div class="advancedOnly">'+orchestrationOptions(n)+agentOptions(n)+'</div>'+
+   '<p class="simpleOnly modeHint">Role, system prompt, output format, tool loop, model controls and permissions are in Advanced view. <button class="link" id="showAdvanced">Show advanced settings</button></p>'
+ }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p>'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="primary full">Edit and test steps</button>'
+ else if(k==='decision'||k==='tool'||k==='skill'||k==='approval')html+=workflowFields(n)
+ else if(k==='action')html+=actionFields(n)
+ else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents<input id="upload" type="file" multiple accept=".txt,.md,.pdf,.docx"></label><div id="sourceBox"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
+ else if(k==='memory')html+='<p>Keeps the whole conversation in model requests for this session. When it nears the model\'s context window, the older turns are summarised automatically and the recent ones are kept word for word.</p><div id="memorySettings"></div>'
+ else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)
+ let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
+ p.innerHTML=heading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
+ (agent||k==='note'?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')||'<p>Drag between connection points to attach a component.</p>'}</div>`)+
+ '</div>'+
+ '<footer class="componentActions">'+(agent?'<button id="tryAgent">Test agent</button>':'')+'<button id="duplicateNode">'+icon('Copy',16)+'Duplicate</button><button class="danger" id="deleteNode">'+icon('Trash2',16)+'Delete</button>'+'</footer>'
+ $('duplicateNode').onclick=()=>add(n.type,null,n)
+ $('deleteNode').onclick=()=>remove(n.id)
+ p.querySelector('.close').onclick=()=>show()
+ if(isRecipe(n))$('editRecipe').onclick=()=>recipeEditor(k,null,n)
+ if($('openFlow'))$('openFlow').onclick=()=>{const i=workspace.projects.findIndex(p=>p.id===n.flow);if(i>=0){stash();activate(i)}}
+ if($('sourceBox'))renderSources(n)
+ if(['skill','tool','function','knowledge'].includes(k)&&n.value!=='Plugin'){
+   const b=document.createElement('button')
+   b.className='outline full';b.id='saveBlock';b.textContent='Save to My blocks'
+   b.onclick=()=>saveBlock(n)
+   if(k==='knowledge')b.textContent='Save a reusable copy of these notes'
+   p.querySelector('.section').append(b)
+ }
+ bindWorkflowFields(n,p)
+ bindCasePanel(n,p)
+ if(agent){
+   bindResources(n,p)
+   if(p.querySelector('.rolePicker'))bindRolePicker(p.querySelector('.rolePicker'))
+
+ }
+ panelTabs('Configure',id);bindOptions(n,p)
+ if($('setModel'))$('setModel').onclick=()=>modelLibrary(n)
+ p.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>show(b.dataset.ref,true))
+ p.querySelectorAll('[data-key]').forEach(el=>{
+ let initial=true
+ el.oninput=()=>{
+   if(initial)checkpoint()
+   initial=false
+   n[el.dataset.key]=el.value
+   if(el.dataset.key==='value'&&['skill','tool'].includes(n.type)){
+     if(n.value==='Case check'&&n.table===defaults.tool.table)n.table='CASE1 | Units | 8 | >=10 | Order log | Check balance | Two units pending'
+     n.type=textSkills.includes(n.value)?'skill':'tool'
+     if(n.type==='tool'&&n.table===undefined)n.table=defaults.tool.table
+     if([...Object.keys(toolCatalog),'Tool','Tools','Skill','Uppercase','Lowercase','Weather','News search','Wikipedia','Table lookup','Word count','Workflow','Web research','Paper search'].includes(n.name))n.name=n.value
+   }
+   const details=el.closest('.promptSettings')
+   if(details)details.querySelector('summary span').textContent=Array.from(details.querySelectorAll('textarea')).some(t=>t.value.trim())?'Set':'Optional'
+   draw();save()
+   if(n.type==='action'&&el.dataset.key==='value'){if(n.name==='Action'||['Slack message','Teams message','Email','Webhook'].includes(n.name))n.name=n.value;show(n.id)}
+ }
+ el.onblur=()=>initial=true
+ if(el.tagName==='SELECT')el.onchange=()=>show(id)
+ })
+ if(k==='memory')memorySettings(n)
+ if(n.behavior==='Supervisor')teamSettings(n,p)
+ if(n.toolMode==='Autonomous'&&$('sandboxState'))sandboxSettings($('sandboxState'))
+ expandTextFields(p)
+ for(const summary of p.querySelectorAll('details>summary'))if(expanded.includes(summary.textContent))summary.parentElement.open=true
+ if(scrollTop)p.querySelector('.scroll').scrollTop=scrollTop
+ if($('pluginSettings'))pluginSettings(n)
+ if($('openConnections'))$('openConnections').onclick=()=>connections(null,'api')
+ if($('showAdvanced'))$('showAdvanced').onclick=()=>setView(false)
+ if($('listMcp'))$('listMcp').onclick=async()=>{
+   const box=$('mcpOptions')
+   if(graph.offline){box.textContent='Local-only mode is enabled.';return}
+   box.textContent='Checking approved tools…'
+   try{
+     const {tools,host}=await requestMcp()
+     box.textContent=tools.length?host:'No approved tools with text, number or yes/no inputs are available.'
+     for(const t of tools){
+       const b=document.createElement('button')
+       b.textContent=t.name+' · '+t.params.map(p=>p.name).join(', ');b.className='outline full'
+       b.onclick=()=>{
+         checkpoint();n.mcpName=t.name;n.name=t.name
+         // Tools with several inputs list them so an agent's tool loop can fill each one.
+         if(t.params.length>1)n.params=t.params.map(p=>p.name+': '+p.description+(p.type!=='string'?' ('+(p.type==='boolean'?'true or false':p.type==='integer'?'whole number':'number')+')':'')+(p.required?'':' (optional)')).join('\n');else delete n.params
+         if(t.description&&!n.description)n.description=t.description
+         show(n.id)
+       }
+       box.append(b)
+     }
+   }catch(e){box.textContent=e.message}
+ }
+ if($('skillFile'))$('skillFile').onchange=async e=>{
+   const f=e.target.files[0]
+   if(!f)return
+   if(f.size>96000)return toast('Use up to 24,000 characters.')
+   const area=p.querySelector('[data-key="guide"]')
+   try{
+     const body=await readSkillText(f)
+     if(!area.isConnected||busy)return
+     if(!body||body.length>24000)return toast('Choose a nonempty skill up to 24,000 characters.')
+     area.value=body;area.dispatchEvent(new Event('input'));area.focus()
+   }catch{toast('Could not read this skill file.')}
+ }
+ if($('tableFile'))$('tableFile').onchange=async e=>{
+   const f=e.target.files[0]
+   if(!f)return
+   try{
+     if(f.size>40e6)throw Error('Choose a file up to 40 MB.')
+     let text
+     if(/\.xlsx$/i.test(f.name)){try{text=await sheetText(await f.arrayBuffer())}catch{throw Error('Use an unlocked .xlsx file. Only the first sheet is read.')}}
+     else text=await f.text()
+     if(!text.trim())throw Error('No rows found in '+f.name+'.')
+     if(text.length>500000)throw Error('Use a table up to 500,000 characters, like knowledge notes. Remove columns or rows the agent does not need.')
+     if(node(id)!==n||busy)return;checkpoint();n.table=text;if(selected===id)show(id);else save()
+   }catch(err){toast(err.message)}
+ }
+ if($('upload'))$('upload').onchange=async e=>{
+ const files=Array.from(e.target.files)
+ if(!files.length)return
+ try{
+   const parts=[]
+   for(const f of files){
+     const text=await readNotes(f)
+     parts.push(text.split(/\n\s*\n/).map(part=>'['+f.name+'] '+part).join('\n\n'))
+   }
+   const content=parts.join('\n\n')
+   if(content.length+n.value.length>500000)throw Error('Use up to 500,000 characters per knowledge base.')
+   if(node(id)!==n||busy)return;checkpoint();n.value+=(n.value?'\n\n':'')+content;if(selected===id)show(id);else save()}catch(err){toast(err.message)}
+ }
+}
+function dialog(title,content,ok,fn){
+ let d=$('modal')
+ d.innerHTML=heading(title)+content+(ok?'<div class="actions"><button id="cancel">Cancel</button><button class="primary" id="confirm">'+ok+'</button></div>':'')
+ d.querySelector('.close').onclick=()=>d.close()
+ if(ok){$('cancel').onclick=()=>d.close();$('confirm').onclick=()=>{if(fn()!==false)d.close()}}
+ d.scrollTop=0
+ d.showModal()
+}
+function security(){
+ dialog('Permissions','<h3>Workspace storage</h3><p>'+(teamSession?'Projects and notes are saved to this team server. Search and text skills run in your browser.':diskSession?'Projects and notes are saved in the Studio data folder on this computer. Local search and skills run on this device.':'Projects and notes are stored in this browser. Local search and skills run on this device.')+'</p><h3>External model access</h3><p>Cloud requests require confirmation for each run. Disable them here for this project.</p><label class="check"><input id="offline" type="checkbox" '+(graph.offline?'checked':'')+'> Allow local runs only (also disables deployment)</label><p>File access is limited to files you choose. Online tools send incoming text to Google News, Wikipedia, Tavily, OpenAlex, Crossref, Open-Meteo or Frankfurter (currency), and Read web page opens the addresses in messages. Autonomous agents also search DuckDuckGo or Tavily, open public web addresses, and, when you allow it, download Python packages from PyPI and skills from GitHub. Local-only mode blocks all of these.</p>','Save permissions',()=>{
+ checkpoint();graph.offline=$('offline').checked;save()
+ })
+}
+function exportGraph(){
+  download(graph.name+'.json',createWorkflow.canonical(graph))
+}
+$('importFile').onchange=async e=>{
+ let file=e.target.files[0];if(!file)return;e.target.value=''
+ try{
+ let g=JSON.parse(await file.text()),ids=new Map()
+ if(typeof g.name!=='string'||!Array.isArray(g.nodes)||g.nodes.length>300)throw Error()
+ for(let n of g.nodes){
+ if(n.type==='skill'&&n.name==='Skill')n.name='Tools'
+ if(n.model!==undefined&&typeof n.model!=='string')throw Error()
+ if(n.systemPrompt!==undefined&&typeof n.systemPrompt!=='string')throw Error()
+ if(typeof n.type!=='string'||!Object.hasOwn(types,n.type)||typeof n.name!=='string'||!Number.isFinite(n.x)||!Number.isFinite(n.y)||typeof n.id!=='string'||!/^[\da-f-]+$/i.test(n.id)||ids.has(n.id)||Object.keys(defaults[n.type]).some(k=>k!=='steps'&&typeof n[k]!=='string'))throw Error()
+ if(isRecipe(n))createWorkflow(g).validateSteps(n.steps)
+ if(n.bindings!==undefined&&(!Array.isArray(n.bindings)||n.bindings.some(b=>typeof b?.from!=='string'||typeof b.field!=='string'||typeof b.label!=='string')))throw Error()
+ if(n.rules!==undefined&&(!Array.isArray(n.rules)||n.rules.some(r=>typeof r?.target!=='string'||typeof r.topic!=='string')))throw Error()
+ ids.set(n.id,n)
+ }
+ for(let [a,b] of g.edges)if(a===b||!ids.has(a)||!ids.has(b)||!ports(ids.get(a)).out||!ports(ids.get(b)).in||(config(ids.get(a))&&ids.get(b).type!=='agent'))throw Error()
+ if(!Array.isArray(g.edges)||g.edges.some(e=>!Array.isArray(e)||e.length!==2))throw Error()
+ delete g.placeholder
+ newProject(inlineSettings(g))
+ hideHome()
+ }catch{dialog('Cannot open file','<p>Choose a project JSON file exported from Studio. Extract ZIP backups before importing.</p>')}
+}
+function tool(p){pan=p;$('canvas').classList.toggle('panning',p);$('selectTool').classList.toggle('on',!p);$('panTool').classList.toggle('on',p);$('canvas').style.cursor=p?'grab':''}
+function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
+for(let [id,k,fn,label] of [
+ ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Run workflow'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['selectTool','MousePointer2',()=>tool(false)],['panTool','Hand',()=>tool(true)],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','PanelRight',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
+]){
+ $(id).innerHTML=icon(k,id==='run'?16:18)+(label?'<span>'+label+'</span>':'');$(id).onclick=fn
+}
+$('scale').onclick=()=>focusBlock(node(selected))
+window.onkeydown=e=>{
+ if(!$('home').hidden)return
+ if($('modal').open||busy||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return
+ if(e.key==='Escape'){if(!$('popup').hidden){$('popup').hidden=true;return}if(!link&&!$('panel').hidden){show();fit();return}link=null;$('popup').hidden=true;tool(false);draw()}
+ if(e.ctrlKey||e.metaKey){
+ if(e.key.toLowerCase()==='s'){e.preventDefault();saveAs();return}
+ if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();if(e.shiftKey||e.key==='y')restore(redo,undo);else restore(undo,redo)}
+ return
+ }
+ if(e.key==='/'&&!e.altKey){e.preventDefault();findBlock();return}
+ if(e.key==='Delete'&&mode==='edit')remove(selected)
+ if(e.key==='h'||e.key==='v')tool(e.key==='h')
+}
+
+
+
+// Actions send the incoming text to a saved destination. Secrets stay in Keys & connections; the project keeps only the connection name.
+function actionFields(n){
+ const help={'Slack message':'In Slack, create an app with an incoming webhook for the channel, then save its https://hooks.slack.com/… URL as a secret in Keys & connections.',
+   'Teams message':'In the Teams channel, add the Workflows template “Post to a channel when a webhook request is received”, then save its URL as a secret in Keys & connections.',
+   Email:'Save an SMTP address as a secret in Keys & connections, such as smtps://you%40example.com:app-password@smtp.example.com:465. Recipients are fixed here; the model cannot change them.',
+   Webhook:'Sends JSON with the message (and its fields when the reply is JSON) to a Zapier, Make, n8n or Power Automate webhook. Save the webhook URL as a secret in Keys & connections.'}[n.value]||''
+ return field('value','Send',n.value,['Slack message','Teams message','Email','Webhook'])+
+  '<label class="field">Connection name · as saved in Keys & connections<input data-key="credential" maxlength="40" placeholder="SUPPORT_SLACK" list="connectionNames" value="'+esc(n.credential||'')+'"></label><datalist id="connectionNames"></datalist>'+
+  (n.value==='Email'?'<label class="field">To · up to 10 addresses, separated by commas<input data-key="to" maxlength="1000" value="'+esc(n.to||'')+'"></label><label class="field">Subject<input data-key="subject" maxlength="200" value="'+esc(n.subject||'')+'"></label>':'')+
+  '<label class="check"><input type="checkbox" data-block="confirm" '+(n.confirm===false?'':'checked')+'> Ask before sending (recommended)</label>'+
+  '<p>'+esc(help)+'</p><p>The incoming text is sent as written. '+(n.confirm===false?'Every run sends without review.':'The chat user sees the message, can edit it and must choose Send.')+' Test runs never send.</p>'+
+  (diskSession&&!teamSession?'<button class="outline full" id="openConnections">Open Keys & connections</button>':'')
+}
+function workflowFields(n){
+ if(n.type==='approval')return field('value','Instructions for the reviewer',n.value,null,3)+'<p>The chat user can edit, approve or decline. Declining stops this run.</p>'
+ if(n.type==='tool'&&n.value==='Plugin')return pluginFields(n)
+ if(n.type==='tool'||n.type==='skill')return field('value','Action',n.value,actions)+(n.value==='Markdown instructions'?'<p>Import the text of a trusted SKILL.md or write your own. Review it before running. Attached instructions go to the model. Scripts and linked files are never loaded.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Search Google News for a public topic. Returns up to five English headlines from the last seven days with publisher, time and link. No API key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Automatic uses Tavily if connected. Otherwise it searches the web with DuckDuckGo and reads the top pages, keeping the passages that match the query; news questions get recent Google News headlines. Public sources work without a key.</p><p>Searches without a key are rate limited. For steady results, add a Tavily key under Settings → Web research.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search · 1 to 10<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page · 200 to 20,000<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
+ '<label class="field">Method<select data-key="method">'+['GET','POST'].map(m=>'<option '+((n.method||'GET')===m?'selected':'')+'>'+m+'</option>').join('')+'</select></label>'+
+ '<label class="field">Address · {{input}} is replaced by the incoming text<input data-key="url" maxlength="2000" placeholder="https://api.example.com/orders?q={{input}}" value="'+esc(n.url||'')+'"></label>'+
+ (n.method==='POST'?'<label class="field">JSON body<textarea data-key="body" rows="4" maxlength="4000" placeholder="{&quot;query&quot;:&quot;{{input}}&quot;}">'+esc(n.body||'')+'</textarea></label><p>POST can change data. Studio requires a Human approval step before this agent and fixed tool selection.</p>':'')+
+ '<label class="field">Response field · optional, such as data.status<input data-key="field" maxlength="200" value="'+esc(n.field||'')+'"></label>'+
+ '<label class="field">Credential name · optional<input data-key="credential" maxlength="40" placeholder="CRM" value="'+esc(n.credential||'')+'"></label>'+
+ '<label class="field">Parameters · optional, one “name: description” per line. Use {{name}} in the address or body.<textarea data-key="params" rows="3" maxlength="2000" placeholder="city: City name&#10;day: Day of the week">'+esc(n.params||'')+'</textarea></label>'+
+ '<label class="field">Description for the agent<textarea data-key="description" rows="2" maxlength="500">'+esc(n.description||'')+'</textarea></label>'+
+ (diskSession&&!teamSession?'<p>Approve this API’s host and save its credential in Keys & connections. Studio keeps the secret encrypted on this computer and out of the project.</p><button class="outline full" id="openConnections">Open Keys & connections</button>':'')+
+ '<details class="advanced"><summary>Server settings</summary><p>STUDIO_HTTP_HOSTS lists approved host names separated by commas. Use *.example.com to include subdomains. For a credential named CRM, set STUDIO_HTTP_KEY_CRM. Studio sends it as a Bearer token unless STUDIO_HTTP_HEADER_CRM names another header. Restart the server after changes.</p></details>'
+ :n.value==='MCP tool'?'<p>Connect one approved read-only tool. Its inputs are sent to the configured server.'+(n.params?' The agent fills these inputs in a tool loop · '+esc(n.params.split('\n').map(l=>l.split(':')[0]).join(', '))+'.':'')+'</p><button class="outline full" id="listMcp">'+esc(n.mcpName||'Choose MCP tool')+'</button><div id="mcpOptions"></div>':n.value==='CSV profile'?'<p>Paste CSV with column headers into chat. Counts missing values and duplicate rows, and calculates numeric ranges and averages locally.</p>':toolCatalog[n.value]?(n.value==='Table'?field('table','Table · copy it from a spreadsheet, or CSV with the column names on the first line',n.table||'',null,8)+'<label class="field">Or load a CSV or Excel file<input id="tableFile" type="file" accept=".csv,.tsv,.txt,.xlsx"></label>':'')+'<p>'+esc(toolCatalog[n.value].summary)+' When this agent uses an AI model, the model first turns each message into the tool input.</p>':n.value==='Table lookup'?field('table','One key | value per line',n.table,null,6)+'<p>Finds the longest matching key in the incoming message. Runs offline.</p>':'<p>'+(n.value==='Weather'?'Finds the city, day and units in the message and asks Open-Meteo for current conditions or a forecast up to 16 days ahead, for example "Will it rain in Bristol, UK on Saturday?" Add the country or state to choose between places with the same name.':'Sends a short topic to Wikipedia to find article links.')+' When this agent uses an AI model, the model first turns the message into the lookup, so other languages and follow-up questions also work.</p>'))
+ const w=createWorkflow(graph),paths=w.children(n)
+ const incomingFields=[...new Set(w.parents(n).flatMap(p=>w.fieldsFor(p)))].filter(f=>f!=='answer')
+ const byField=!!n.routeField
+ return '<p>Connect to two or more agents. Each matching path runs. Use * for an optional fallback.</p>'+(incomingFields.length||byField?'<label class="field">Route by<select data-key="routeField"><option value="">Message topic</option>'+[...new Set([...incomingFields,...(byField?[n.routeField]:[])])].map(f=>'<option '+(f===n.routeField?'selected':'')+'>'+esc(f)+'</option>').join('')+'</select></label>':'')+
+ (byField?'<p>Enter the value that sends the message down each path, such as yes or no. Separate several values with commas.</p>':'<button class="outline full" id="setModel">'+esc(modelFor(n)==='Local search'?'Match keywords · Change':modelLabel(n.model))+'</button><p>'+(modelFor(n)==='Local search'?'Separate words or phrases with commas. Choose a model above for AI classification.':'Describe the topic for each destination.')+'</p>')+paths.map(m=>'<label class="field">Send to '+esc(m.name)+'<textarea rows="2" data-topic="'+m.id+'">'+esc(w.topic(n,m))+'</textarea></label>').join('')+field('value','When no path matches',n.value,null,2)
+}
+function bindWorkflowFields(n,p){
+ p.querySelectorAll('[data-topic]').forEach(el=>{
+   el.onfocus=()=>checkpoint()
+   el.oninput=()=>{
+     n.rules=[...(n.rules||[]).filter(r=>r.target!==el.dataset.topic),{target:el.dataset.topic,topic:el.value}]
+     draw();save()
+   }
+ })
+}
+function smartMuseum(){
+ const g=team(),[input,visit,ticket,combine,output]=g.nodes
+ g.name='Smart museum'
+ g.sample='How much is an adult ticket?'
+ const route=make('decision',246,182,{name:'Route by topic',value:'Are you asking about opening hours or tickets?',rules:[
+   {target:visit.id,topic:'hours, time, times, open, opening, close, when, entrance, accessible, visit'},
+   {target:ticket.id,topic:'price, prices, ticket, tickets, admission, cost, adult, adults, child, children, free, fee, how much'}]})
+ const review=make('approval',1110,182,{name:'Review answer'})
+ for(const n of g.nodes.slice(1))n.x+=246
+ output.x=1360
+ g.nodes.push(route,review)
+ g.edges=g.edges.map(([a,b])=>[a===input.id?route.id:a,b===output.id?review.id:b])
+ g.edges.push([input.id,route.id],[review.id,output.id])
+ return g
+}
+function groupAgents(){
+ const agents=graph.nodes.filter(n=>n.type==='agent')
+ dialog('Group agents','<p>Choose at least two agents. Their private attachments fold with them. Click a group to expand it.</p><label class="field">Group name<input id="foldName" maxlength="50" value="Agent team"></label>'+agents.map(n=>'<label class="check"><input type="checkbox" data-fold="'+n.id+'" '+(n.id===selected?'checked':'')+'>'+esc(n.name)+'</label>').join('')+'<p id="foldError" role="alert"></p>','Group',()=>{
+   const members=Array.from(document.querySelectorAll('[data-fold]:checked'),e=>node(e.dataset.fold))
+   if(members.length<2){$('foldError').textContent='Select at least two agents.';return false}
+   checkpoint()
+   const foldId=crypto.randomUUID(),foldName=$('foldName').value.trim()||'Agent team'
+   members.forEach(n=>Object.assign(n,{foldId,foldName,expanded:false}))
+   show();fit()
+ })
+}
+function folded(n){
+ if(mode==='run'||!n)return
+ const destinations=config(n)?graph.edges.filter(([a])=>a===n.id).map(([,b])=>node(b)):[n]
+ const id=destinations[0]?.foldId
+ if(!id||destinations.some(m=>m.type!=='agent'||m.foldId!==id))return
+ const members=graph.nodes.filter(m=>m.type==='agent'&&m.foldId===id)
+ if(members.length>1&&!members.some(m=>m.expanded))return {first:members[0],members}
+}
+function expandGroup(n){
+ checkpoint()
+ for(const m of folded(n).members)m.expanded=true
+ show(n.id);fit()
+}
+function panelTabs(active,id){
+ if(active==='Configure')session().settingsId=id
+ const root=$('panel'),target=node(id)||node(session().settingsId)
+ const tabs=document.createElement('div')
+ const testAgent=target?.type==='agent'&&target.behavior!=='Supervisor'&&session().testTarget===target.id
+ tabs.className='panelTabs'
+ for(const name of ['Configure','Test','Inspect']){
+   const b=document.createElement('button')
+   b.textContent=name
+   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Inspect'?'Inspect run history':'Return to settings'
+   b.setAttribute('aria-pressed',String(name===active))
+   b.onclick=()=>{
+     if(busy||name===active)return
+     if(name==='Inspect')traceDialog(target?.id)
+     else if(name==='Test')run(testAgent?target:undefined)
+     else show(target?.id||graph.nodes.find(n=>n.type==='agent')?.id||graph.nodes[0]?.id)
+   }
+   tabs.append(b)
+ }
+ root.querySelector('.heading').after(tabs)
+}
+function isolatedGraph(agent){
+ const a={...agent,field:'',bindings:[]}
+ const input=make('input',0,0,{value:'Enter the text this agent would receive'})
+ const output=make('output',0,0)
+ return {name:a.name,budget:graph.budget,offline:graph.offline,nodes:[input,a,...attached(a.id),output],edges:[[input.id,a.id],[a.id,output.id],...attached(a.id).map(c=>[c.id,a.id])]}
+}
+function agentOptions(n){
+ const ai=modelFor(n)!==models[0]
+ const check=(key,label)=>'<label class="check"><input type="checkbox" data-block="'+key+'" '+(n[key]?'checked':'')+'>'+label+'</label>'
+ return (ai?'<details class="advanced"><summary>Model controls</summary><p>Leave blank for provider defaults. Some models require default settings.</p><label class="field">Temperature · 0 to 2<input type="number" min="0" max="2" step="0.1" data-key="temperature" value="'+esc(n.temperature)+'"></label><label class="field">Max output tokens · 1 to 16384<input type="number" min="1" max="16384" data-key="limit" value="'+esc(n.limit)+'"></label><button id="promptPreview" class="outline full">Preview combined instructions</button><button class="full" id="savePreset">Save model preset</button></details>':'')+
+ '<details class="advanced"><summary>Agent permissions</summary><p>'+(graph.offline?'Project is local only.':'Project allows online runs with confirmation in Studio.')+' Restrictions also apply on newly deployed servers.</p>'+check('noCloud','Block cloud models')+check('noOnline','Block online tools')+check('noMemory','Disable chat memory')+'</details>'+
+ (n.foldId?'<div class="groupActions"><button class="outline" id="refold">Collapse team</button><button id="ungroup">Ungroup</button></div>':'')
+}
+function bindOptions(n,p){
+ if($('records')){
+   $('records').onclick=()=>editRecords(n)
+   const control=document.createElement('label')
+   control.className='check'
+   control.innerHTML='<input type="checkbox">Flag only if both numeric limits fail (two checks per case)'
+   control.firstChild.checked=!!n.combineLimits
+   control.firstChild.onchange=e=>{checkpoint();n.combineLimits=e.target.checked;save()}
+   $('records').after(control)
+ }
+ p.querySelectorAll('[data-block]').forEach(b=>b.onchange=()=>{
+   checkpoint();n[b.dataset.block]=b.checked;save()
+   if(b.dataset.block==='teamMemory'){
+     if(!b.checked)try{localStorage.removeItem(teamKey(graph,n))}catch{}
+     show(n.id)
+   }
+   if(n.type==='action'){draw();show(n.id)}
+ })
+ if($('connectionNames')&&diskSession&&!teamSession)fetch('/connections',{method:'POST',headers:studioHeaders(),body:'{"action":"list"}'}).then(r=>r.json()).then(d=>{
+   if($('connectionNames'))$('connectionNames').innerHTML=(d.credentials||[]).map(c=>'<option value="'+esc(c.name)+'">').join('')
+ }).catch(()=>{})
+ if($('savePreset'))$('savePreset').onclick=()=>saveProfile(n)
+ if($('promptPreview'))$('promptPreview').onclick=()=>dialog('Combined instructions','<pre class="previewText">'+esc([n.role,n.instructions,n.systemPrompt].filter(Boolean).join('\n'))+'</pre><p>Retrieved content, conversation history and provider-specific reference guidance are added when you run.</p>')
+ if($('refold')){
+   const members=graph.nodes.filter(m=>m.foldId===n.foldId)
+   $('refold').onclick=()=>{checkpoint();members.forEach(m=>delete m.expanded);show();fit()}
+   $('ungroup').onclick=()=>{checkpoint();members.forEach(m=>{delete m.foldName;delete m.foldId;delete m.expanded});show(n.id);fit()}
+ }
+ if($('searchTest'))$('searchTest').onclick=()=>{
+   const q=$('searchTerms').value.trim()
+   if(!q)return $('searchTerms').focus()
+   const hits=createWorkflow(graph).retrieve([n],q)
+   $('searchHits').innerHTML=hits.map(hit=>'<p><b>'+esc(hit.source)+'</b></p><pre class="previewText">'+esc(hit.text)+'</pre>').join('')||'<p>No matches. Try another phrase.</p>'
+ }
+}
+function connectionPanel(index){
+ const [from,to]=graph.edges[index],a=node(from),b=node(to)
+ const p=$('panel')
+ show()
+ selected=undefined;p.hidden=false;$('inspect').hidden=true
+ const mapping=b.bindings?.find(m=>m.from===from)
+ const options=createWorkflow(graph).availableFields(b,[a])
+ const last=traces[0]?.steps.find(s=>s.id===from)?.fields
+ const configOnly=config(a)
+ p.innerHTML=heading('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
+ (configOnly?'<p>This resource is attached to the agent.</p>':'<label class="field">Pass this field<select id="mapField">'+options.map(k=>'<option value="'+k+'" '+(k===(mapping?.field||b.field)?'selected':'')+'>'+esc(k==='answer'?'Full answer':k)+'</option>').join('')+'</select></label><label class="field">Label when combining inputs<input id="mapLabel" maxlength="60" placeholder="'+esc(a.name)+'" value="'+esc(mapping?.label)+'"></label><button class="primary full" id="applyMap">Apply mapping</button><p>Last recorded output</p><pre class="previewText" id="mapExample"></pre>')+
+ '</div><footer><button class="danger" id="disconnect">'+icon('Trash2',16)+'Disconnect</button></footer>'
+ draw();fit()
+ document.querySelector('.wire[data-edge="'+index+'"]')?.classList.add('picked')
+ p.querySelector('.close').onclick=()=>show()
+ const clear=()=>{b.bindings=(b.bindings||[]).filter(m=>m.from!==from)}
+ $('disconnect').onclick=()=>{
+   checkpoint();clear();graph.edges.splice(index,1)
+   if(a.rules)a.rules=a.rules.filter(r=>r.target!==to)
+   show();fit()
+ }
+ if(configOnly)return
+ const update=()=>{$('mapExample').textContent=last?.[$('mapField').value]??'Run with tracking on to preview this field.'}
+ $('mapField').onchange=update;update()
+ $('applyMap').onclick=()=>{
+   checkpoint();clear()
+   b.bindings.push({from,field:$('mapField').value,label:$('mapLabel').value.trim()})
+   show(b.id);toast('Connection updated')
+ }
+}
+
+function insertStep(n){
+ const choices=['agent','decision','approval','function','action']
+ if(!graph.nodes.some(m=>m.type==='output')&&n.type!=='input')choices.push('output')
+ const next=createWorkflow(graph).children(n)
+ const split=next.length>1||n.type==='decision'
+ dialog(split?'Add a branch':'Add next step','<p>'+esc(split?'Connect a new branch from '+n.name:next.length?'Insert between '+n.name+' and '+next[0].name:'Continue from '+n.name)+'</p>'+choices.map(k=>'<button class="choice" data-insert="'+k+'">'+badge(k)+'<span>'+types[k][0]+'</span></button>').join(''))
+ $('modal').querySelectorAll('[data-insert]').forEach(b=>b.onclick=()=>{
+   const type=b.dataset.insert
+   const m=make(type,n.x+280,n.y)
+   if(type==='agent')applyDefaults(m)
+   $('modal').close()
+   checkpoint()
+   graph.nodes.push(m)
+   if(next.length===1&&!split){
+     const dest=next[0]
+     const edge=graph.edges.find(e=>e[0]===n.id&&e[1]===dest.id)
+     edge[0]=m.id
+     if(dest.bindings)dest.bindings=dest.bindings.filter(r=>r.from!==n.id)
+   }
+   graph.edges.push([n.id,m.id])
+   show(m.id);arrange(false)
+ })
+}
+function applyDefaults(n){
+ if(workspace.defaultModel)n.model=workspace.defaultModel
+ if(workspace.defaultOptions?.model===n.model)Object.assign(n,workspace.defaultOptions)
+}
+function isRecipe(n){return n.type==='function'||n.type==='tool'&&n.value==='Custom tool'}
+function blockData(n){
+ const result={}
+ for(const key of ['type','name','value','description','guide','steps','mcpName','focus','table','combineLimits'])if(n[key]!==undefined)result[key]=structuredClone(n[key])
+ return result
+}
+function reviseBlock(saved,item){
+ const version=saved.version||1
+ dialog('Update '+esc(item.name)+'?','<p>Save version '+(version+1)+' for future use or create a separate copy. Existing workflows keep their current blocks. The library retains the latest ten versions.</p><button id="forkBlock" class="outline full">Save as a separate copy</button>','Save version '+(version+1),()=>{
+   const previous=[...(saved.previous||[]),{version,data:blockData(saved)}].slice(-9)
+   workspace.blocks[workspace.blocks.indexOf(saved)]={...item,version:version+1,previous}
+   save();library();toast('Updated '+item.name)
+ })
+ $('forkBlock').onclick=()=>{
+   let i=2
+   while(workspace.blocks.some(b=>b.name===item.name+' '+i))i++
+   workspace.blocks.push({...item,name:item.name+' '+i,version:1})
+   save();library();$('modal').close()
+ }
+}
+function manageBlock(b,i){
+ const versions=[{version:b.version||1,data:blockData(b)},...[...(b.previous||[])].reverse()]
+ dialog('Manage saved block',field('blockName','Name',b.name)+'<p>Placed blocks keep their own settings. Choose a version to inspect or place a copy.</p><label class="field">Version<select id="blockVersion">'+versions.map((v,j)=>'<option value="'+j+'">v'+v.version+(j===0?' · Latest':'')+'</option>').join('')+'</select></label><p id="needsBlock"></p><pre id="blockPreview"></pre><button id="placeBlock" class="outline full">Add this version to canvas</button><button id="forgetBlock" class="danger">Remove all versions from My blocks</button>','Rename',()=>{
+   const name=$('modal').querySelector('[data-key=blockName]').value.trim()
+   if(!name||workspace.blocks.some(t=>t!==b&&t.name===name)){toast('Choose a unique name');return false}
+   b.name=name;save();library()
+ })
+ const current=()=>versions[Number($('blockVersion').value)].data
+ const display=()=>{
+   const block=current()
+   $('needsBlock').textContent=block.value==='Plugin'?pluginLabel(block):block.value==='Markdown instructions'?'Requires an agent with a model. Review all instructions before use.':block.mcpName?'Requires approved MCP tool '+block.mcpName:block.type==='tool'&&!isRecipe(block)&&!['Case check','Table lookup','CSV profile'].includes(block.value)&&!toolCatalog[block.value]?.offline?'Requires an online service.':'Runs locally.'
+   $('blockPreview').textContent=block.guide||block.table||JSON.stringify(block.steps||block.value,null,2)
+ }
+ $('blockVersion').onchange=display;display()
+ $('placeBlock').onclick=()=>{const data=blockData(current());data.name=b.name;$('modal').close();add(data.type,null,null,null,data)}
+ $('forgetBlock').onclick=e=>{
+   if(!e.target.dataset.confirm){e.target.dataset.confirm='1';e.target.textContent='Confirm removal of all versions';return}
+   workspace.blocks.splice(i,1);save();library();$('modal').close()
+ }
+}
+function saveBlock(n){
+ try{
+   if(!['skill','function','tool','knowledge'].includes(n.type)||!n.name?.trim())throw Error('Name your block first.')
+   if(n.type==='knowledge'&&!n.value.trim())throw Error('Add notes before saving this knowledge base.')
+   if(isRecipe(n))createWorkflow(graph).validateSteps(n.steps)
+   if(n.value==='Markdown instructions'&&!n.guide?.trim())throw Error('Write instructions or import a skill file first.')
+   if(n.value==='MCP tool'&&!n.mcpName)throw Error('Choose an approved MCP tool first.')
+   const list=workspace.blocks??=[]
+   const item=blockData(n)
+   const same=list.find(b=>b.name===item.name&&b.type===item.type)
+   if(same){queueMicrotask(()=>reviseBlock(same,item));return}
+   let i=2
+   while(list.some(b=>b.name===item.name))item.name=n.name+' '+i++
+   list.push({...item,version:1});save();$('filter').value='';library()
+   toast('Saved '+item.name+' to My blocks')
+ }catch(e){toast(e.message)}
+}
+function addSaved(i,p){
+ const source=workspace.blocks?.[i]
+ if(!source||!['tool','skill','function','knowledge'].includes(source.type))return
+ add(source.type,p,null,null,blockData(source))
+}
+function renderSaved(q){
+ const list=$('items')
+ for(const [i,b] of (workspace.blocks||[]).entries()){
+   if(!['function','tool','skill','knowledge'].includes(b.type)||!String(b.name).toLowerCase().includes(q))continue
+   let group=$('myBlocks')
+   if(!group){group=document.createElement('div');group.id='myBlocks';group.innerHTML='<b>My blocks</b>';list.prepend(group)}
+   const row=document.createElement('div')
+   row.className='savedBlock'
+   row.innerHTML='<button draggable="true" title="'+esc(b.name)+'">'+badge(b.type)+'<span>'+esc(b.name)+(b.version>1?' · v'+b.version:'')+'</span></button><button title="Manage block" aria-label="Manage '+esc(b.name)+'">'+icon('SlidersHorizontal',15)+'</button>'
+   row.firstChild.onclick=()=>addSaved(i)
+   row.firstChild.ondragstart=e=>e.dataTransfer.setData('text/plain','saved:'+i)
+   row.lastChild.onclick=()=>manageBlock(b,i)
+   group.append(row)
+ }
+ if($('myBlocks'))list.querySelector(':scope > p')?.remove()
+}
+function usesCode(project){
+ return project.nodes.some(n=>isRecipe(n)&&Array.isArray(n.steps)&&n.steps.some(s=>s.op==='Python'||s.op==='JavaScript'))
+}
+async function codeService(data,signal){
+ const res=await fetch('/functions',{method:'POST',headers:studioHeaders(),body:JSON.stringify(data),signal})
+ const value=await res.json()
+ if(!res.ok)throw Error(value.error||'Cannot run scripts in this edition.')
+ return value
+}
+async function runScript(op,source,input,signal){
+ return (await codeService({op,source,input},signal)).output
+}
+function recipeEditor(type,point,n){
+ const engine=createWorkflow(graph)
+ const steps=structuredClone(n?.steps||[{op:'Trim'}])
+ const label=type==='function'?'function':'tool'
+ dialog((n?'Edit ':'Create ')+label,'<div id="recipe"><p>'+(type==='function'?'Connect this step between two blocks.':'Attach this tool to an agent. It uses the incoming text or the query chosen by the agent.')+' Each step uses the previous result. Runs locally. Review any code you import before running it.</p><label class="field">Name<input id="recipeName" maxlength="60" value="'+esc(n?.name||'')+'" placeholder="e.g. Format invoice number"></label><div id="operations"></div><button id="appendOp" class="outline">'+icon('Plus',15)+'Add step</button><div id="codeSetup" hidden><p>Desktop WebAssembly · Get the current value from <code>text</code>. Print the result with <code>print(...)</code>. No packages, network or shared folders. 3 seconds and 64 MiB guest memory per step.</p><button id="prepareCode" class="outline">Install runtimes from GitHub</button><button id="tryCode" class="primary">Run preview</button><p role="status" id="codeState"></p></div><div class="recipePreview"><label class="field">Test input<textarea rows="3" id="recipeInput">  INV-103  </textarea></label><label class="field">Output<textarea rows="3" readonly id="recipeOutput"></textarea></label></div><label class="check"><input type="checkbox" id="storeRecipe" '+(n?'':'checked')+'> Save a copy in My blocks</label><p id="recipeError" class="danger" role="alert"></p></div>',n?'Apply changes':'Add to canvas',()=>{
+   const name=$('recipeName').value.trim()
+   try{
+     if(!name)throw Error('Enter a name for this '+label+'.')
+     engine.validateSteps(steps)
+     const data={name,type,steps,value:type==='tool'?'Custom tool':steps.map(t=>t.op).join(' → ')}
+     if(n){checkpoint();Object.assign(n,data);show(n.id)}
+     else add(type,point,null,null,data)
+     if($('storeRecipe').checked)saveBlock(data)
+   }catch(e){$('recipeError').textContent=e.message;return false}
+ })
+ const codeSetup=$('codeSetup'),tryCode=$('tryCode'),prepareCode=$('prepareCode'),codeState=$('codeState')
+ const cancel=new AbortController()
+ $('modal').addEventListener('close',()=>cancel.abort(),{once:true})
+ let checkId=0,previewId=0,runningPreview=false
+ async function checkCode(action){
+   const id=++checkId
+   prepareCode.disabled=tryCode.disabled=true;codeState.textContent=action==='install'?'Downloading and verifying runtime files…':'Checking installation…'
+   try{
+     const data=await codeService({action},cancel.signal)
+     if(id!==checkId)return
+     prepareCode.hidden=data.ready;tryCode.disabled=!data.ready;codeState.textContent=data.ready?'Runtimes verified.':'Install once to run code on this computer.'
+   }catch(e){if(id===checkId)codeState.textContent=e.message}
+   finally{if(id===checkId)prepareCode.disabled=false}
+ }
+ prepareCode.onclick=()=>checkCode('install')
+ tryCode.onclick=async()=>{
+   const out=$('recipeOutput')
+   const id=++previewId
+   runningPreview=true
+   tryCode.disabled=true;codeState.textContent='Running preview…'
+   try{
+     engine.validateSteps(steps)
+     const value=await engine.runSteps(structuredClone(steps),$('recipeInput').value,null,{script:runScript,signal:cancel.signal})
+     if(id!==previewId)return
+     out.value=value;out.classList.remove('danger');codeState.textContent='Preview finished.'
+   }catch(e){if(id!==previewId)return;out.value=e.message;out.classList.add('danger');codeState.textContent='Preview failed.'}
+   finally{runningPreview=false;tryCode.disabled=false;if(id!==previewId)codeState.textContent="Steps or input changed. Run preview again."}
+ }
+ function preview(){
+   previewId++
+   if(!codeSetup.hidden&&!tryCode.disabled)codeState.textContent='Run preview to see your changes.'
+   const out=$('recipeOutput')
+   try{out.value=engine.applySteps(steps,$('recipeInput').value);out.classList.remove('danger')}
+   catch(e){out.value=e.message;out.classList.add('danger')}
+ }
+ function drawSteps(){
+   const root=$('operations')
+   root.replaceChildren()
+   codeSetup.hidden=!steps.some(s=>['JavaScript','Python'].includes(s.op))
+   if(!codeSetup.hidden&&!runningPreview)checkCode('status')
+   steps.forEach((s,i)=>{
+     const line=document.createElement('div')
+     line.className='opRow'
+     const hint={'JSON field':'Path, e.g. invoice.total','Template':'Use {{input}} or {{original}}','Replace':'Find text','Round':'Decimal places','Add':'Number','Multiply':'Factor'}[s.op]
+     line.innerHTML='<b>'+(i+1)+'</b><select aria-label="Operation '+(i+1)+'">'+engine.operations.filter(op=>!['JavaScript','Python'].includes(op)||desktopPublishing()||op===s.op).map(op=>'<option '+(op===s.op?'selected':'')+'>'+op+'</option>').join('')+'</select><div class="opArgs">'+(hint?'<input aria-label="'+hint+'" placeholder="'+hint+'" value="'+esc(s.a)+'">':'')+(s.op==='Replace'?'<input placeholder="Replace with" aria-label="Replace with" value="'+esc(s.b)+'">':'')+'</div><button title="Move up" '+(!i?'disabled':'')+'>↑</button><button title="Remove step" '+(steps.length===1?'disabled':'')+'>×</button>'
+     if(['JavaScript','Python'].includes(s.op)){
+       const code=document.createElement('textarea')
+       code.setAttribute('aria-label',s.op+' code');code.maxLength=4000;code.rows=5;code.spellcheck=false;code.value=s.a||''
+       code.oninput=()=>{s.a=code.value;preview()}
+       line.querySelector('.opArgs').append(code)
+     }
+     line.querySelector('select').onchange=e=>{
+       const op=e.target.value
+       steps[i]={op,a:op==='Python'?'print(text.strip())':op==='JavaScript'?'print(text.trim())':''}
+       drawSteps()
+     }
+     line.querySelectorAll('input').forEach((el,j)=>el.oninput=()=>{s[j?'b':'a']=el.value;preview()})
+     line.querySelector('button').onclick=()=>{steps.splice(i-1,0,...steps.splice(i,1));drawSteps()}
+     line.lastChild.onclick=()=>{steps.splice(i,1);drawSteps()}
+     root.append(line)
+   })
+   $('appendOp').disabled=steps.length>=16
+   preview()
+ }
+ $('appendOp').onclick=()=>{steps.push({op:'Template',a:'{{input}}'});drawSteps()}
+ $('recipeInput').oninput=preview
+ drawSteps()
+ $('recipeName').focus()
+}
+
+function concealed(n){
+ return $('compactView').getAttribute('aria-pressed')==='true'&&mode==='edit'&&config(n)&&n.id!==selected&&graph.edges.some(([id])=>id===n.id)
+}
+function resourcePanel(n){
+ const links=attached(n.id)
+ const canChoose=modelFor(n)!==models[0]&&n.behavior!=='Supervisor'&&!links.filter(t=>t.type==='tool').some(studioSecurity().fixedSelection)
+ const canAct=modelFor(n)!==models[0]&&!['Supervisor','Report'].includes(n.behavior)&&n.output!=='JSON'
+ const label={knowledge:'Knowledge',tool:'Tools',skill:'Skills',memory:'Memory'}
+ return '<section class="agentResources"><div><h3>Resources</h3><button id="browseResources">Browse library</button></div>'+
+ (canAct?'<label class="check autonomy"><input type="checkbox" id="autonomyToggle" '+(n.toolMode==='Autonomous'?'checked':'')+'><span><b>Work autonomously</b><small>Plans, searches the web, downloads data, runs code in a sandbox and creates files such as Excel reports.</small></span></label>':'')+
+ (canAct&&n.toolMode==='Autonomous'?'<button class="outline full" id="editExtensions">Specialists, packages &amp; skills</button>':'')+
+ (canChoose&&n.toolMode!=='Autonomous'?'<button class="outline full" id="chooseCapabilities">'+icon('Wrench',15)+(n.toolMode==='Automatic'?'Automatic tools &middot; Add more':'Set up automatic tools')+'</button>':'')+
+ Object.entries(label).map(([type,name])=>{
+   const items=links.filter(m=>m.type===type)
+   return '<div class="resourceLine">'+badge(type)+'<b>'+name+'</b><span>'+items.length+'</span>'+
+   (type==='memory'&&items.length?'':'<button data-create="'+type+'" aria-label="Add '+name+'">+ Add</button>')+'</div>'+
+   items.map(m=>'<div class="resourceLine attachedRow"><button data-ref="'+m.id+'">'+esc(m.name)+'</button><button data-detach="'+m.id+'" title="Disconnect from this agent" aria-label="Disconnect '+esc(m.name)+'">'+icon('X',14)+'</button></div>').join('')
+ }).join('')+'</section>'
+}
+function bindResources(n,p){
+ if($('chooseCapabilities'))$('chooseCapabilities').onclick=()=>chooseCapabilities(n)
+ if($('editExtensions'))$('editExtensions').onclick=()=>extensionDialog(n)
+ if($('autonomyToggle'))$('autonomyToggle').onchange=e=>{
+   checkpoint()
+   n.toolMode=e.target.checked?'Autonomous':attached(n.id).some(t=>t.type==='tool')?'Automatic':undefined
+   if(!n.toolMode)delete n.toolMode
+   save();show(n.id)
+ }
+ $('browseResources').onclick=()=>resourceBrowser(n)
+ p.querySelectorAll('[data-create]').forEach(b=>b.onclick=()=>add(b.dataset.create))
+ p.querySelectorAll('[data-detach]').forEach(b=>b.onclick=()=>{
+   const m=node(b.dataset.detach)
+   checkpoint()
+   graph.edges=graph.edges.filter(([a,z])=>a!==m.id||z!==n.id)
+   show(n.id);fit();toast('Disconnected. The resource stays in this project.')
+ })
+ $('tryAgent').textContent=n.behavior==='Supervisor'?'Test team':'Test agent'
+ $('tryAgent').onclick=()=>run(n)
+}
+function resourceBrowser(target){
+ const agents=graph.nodes.filter(n=>n.type==='agent')
+ dialog('Resource library','<div id="resourceHub"><label class="field">Connect to<select id="resourceTarget"><option value="">Browse only</option>'+
+ agents.map(n=>'<option value="'+n.id+'" '+(target===n?'selected':'')+'>'+esc(n.name)+'</option>').join('')+
+ '</select></label><label class="field">Find a resource<input id="resourceSearch" placeholder="Name, tool or resource type"></label><div id="resourceResults"></div></div>')
+ const root=$('resourceResults')
+ function render(){
+   root.replaceChildren()
+   const agent=node($('resourceTarget').value)
+   const q=$('resourceSearch').value.trim().toLowerCase()
+   const linked=agent?attached(agent.id):[]
+   function group(title,items,renderItem){
+     const matched=items.filter(m=>[m.name,m.type,types[m.type][0],...(['tool','skill'].includes(m.type)?[m.value]:[])].join(' ').toLowerCase().includes(q))
+     if(!matched.length)return
+     const head=document.createElement('h3')
+     head.textContent=title;root.append(head)
+     matched.forEach(m=>{
+       const row=document.createElement('div')
+       row.className='resourceLine'
+       row.innerHTML=badge(m.type)+'<b>'+esc(m.name)+'</b>'
+       function action(label,fn){
+         const b=document.createElement('button')
+         b.textContent=label
+         b.onclick=()=>{$('modal').close();fn()}
+         row.append(b)
+       }
+       renderItem(m,action,row)
+       root.append(row)
+     })
+   }
+   function selectAgent(){
+     if(agent&&folded(agent))expandGroup(agent)
+     show(agent?.id)
+   }
+   group('In this project',graph.nodes.filter(config),(m,action,row)=>{
+     const count=graph.edges.filter(([a])=>a===m.id).length
+     const hint=document.createElement('small')
+     hint.textContent=linked.includes(m)?'Connected':count?'Used by '+count:'Unused'
+     row.append(hint)
+     action('Edit',()=>{if(folded(m))expandGroup(folded(m).first);show(m.id);fit()})
+     if(agent&&!linked.includes(m)&&!(m.type==='memory'&&linked.some(l=>l.type==='memory')))action('Connect',()=>{selectAgent();connect(m.id,agent.id);fit()})
+   })
+   group('My blocks · add a copy',(workspace.blocks||[]).filter(m=>['tool','function','skill','knowledge'].includes(m.type)),(m,action)=>{
+     action(m.type==='function'?'Add step':agent?'Attach copy':'Add copy',()=>{selectAgent();addSaved(workspace.blocks.indexOf(m))})
+   })
+   group('New resources',['knowledge','tool','skill','memory'].map(type=>({type,name:types[type][0]})).filter(m=>m.type!=='memory'||!linked.some(l=>l.type==='memory')),(m,action)=>{
+     action(agent?'Add to agent':'Create',()=>{selectAgent();add(m.type)})
+   })
+   if(!root.children.length)root.textContent='No matches. Search by name or try Tools or Skills.'
+ }
+ $('resourceTarget').onchange=render
+ $('resourceSearch').oninput=render
+ render()
+}
+$('resources').onclick=()=>{if(!busy)resourceBrowser(node(selected))}
+$('compactView').onclick=()=>{
+ if(busy)return
+ const b=$('compactView')
+ const compact=b.getAttribute('aria-pressed')!=='true'
+ b.setAttribute('aria-pressed',String(compact))
+ if(mode==='edit'&&compact&&selected&&node(selected)&&config(node(selected)))show()
+ draw();fit()
+}

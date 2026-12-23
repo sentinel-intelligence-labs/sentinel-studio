@@ -1,0 +1,84 @@
+[
+ {
+  "files": [
+   "titanic.csv"
+  ],
+  "question": "What share of passengers survived, by passenger class? Give percentages.",
+  "answer": "class 1: 63.0%; class 2: 47.3%; class 3: 24.2%",
+  "chart": false
+ },
+ {
+  "files": [
+   "titanic.csv"
+  ],
+  "question": "What was the median age of female passengers who survived?",
+  "answer": "28 years",
+  "chart": false
+ },
+ {
+  "files": [
+   "titanic.csv"
+  ],
+  "question": "Which port of embarkation had the highest average fare, and what was it?",
+  "answer": "C (Cherbourg), average fare 59.95",
+  "chart": false
+ },
+ {
+  "files": [
+   "titanic.csv"
+  ],
+  "question": "How many passengers travelled alone (no siblings, spouses, parents or children aboard), and what was their survival rate?",
+  "answer": "537 passengers, survival rate 30.4%",
+  "chart": false
+ },
+ {
+  "files": [
+   "titanic.csv"
+  ],
+  "question": "Make a bar chart of survival rate by sex and class.",
+  "answer": "A chart of survival rate for each sex and class combination (female 1st ~96.8%, male 3rd ~13.5%).",
+  "chart": true
+ },
+ {
+  "files": [
+   "orders.csv"
+  ],
+  "question": "What was the total revenue of delivered orders in 2025? Revenue is quantity × unit price × (1 − discount); treat a missing discount as no discount.",
+  "answer": "875,502.61 or 875,502.62 (the exact sum is 875,502.615, so either rounding is correct)",
+  "chart": false
+ },
+ {
+  "files": [
+   "orders.csv"
+  ],
+  "question": "Which product had the highest return rate (returned orders as a share of all its orders), and what was the rate?",
+  "answer": "Mouse, 18.9%",
+  "chart": false
+ },
+ {
+  "files": [
+   "orders.csv",
+   "customers.csv"
+  ],
+  "question": "Which country generated the most revenue from delivered orders by Business customers, and how much? Revenue is quantity × unit price × (1 − discount), missing discount = 0.",
+  "answer": "Germany, 161,274.09",
+  "chart": false
+ },
+ {
+  "files": [
+   "orders.csv"
+  ],
+  "question": "In which month (year and month) was the number of delivered orders highest, and how many were there?",
+  "answer": "2024-03, 161 orders",
+  "chart": false
+ },
+ {
+  "files": [
+   "orders.csv",
+   "customers.csv"
+  ],
+  "question": "Plot monthly revenue from delivered orders for each customer segment as a line chart (revenue = quantity × unit price × (1 − discount), missing discount = 0).",
+  "answer": "A line chart with one line per segment (Consumer, Business) over the 24 months of 2024–2025.",
+  "chart": true
+ }
+]

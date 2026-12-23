@@ -1,0 +1,278 @@
+[
+ {
+  "pair": "gptr vs studio",
+  "q": 1,
+  "question": "Compare the origins and design goals of the Rust and Go programming languages.",
+  "wins": {
+   "gptr": 0,
+   "studio": 2
+  },
+  "avg": {
+   "gptr": "7.8",
+   "studio": "9.4"
+  },
+  "score": {
+   "gptr": {
+    "comprehensiveness": 6.5,
+    "depth": 7,
+    "instruction_following": 9,
+    "readability": 8.5
+   },
+   "studio": {
+    "comprehensiveness": 9.5,
+    "depth": 9,
+    "instruction_following": 10,
+    "readability": 9
+   }
+  },
+  "words": {
+   "gptr": 1608,
+   "studio": 2414
+  },
+  "seconds": {
+   "gptr": 202,
+   "studio": 249
+  },
+  "links": {
+   "gptr": {
+    "cited": 3,
+    "open": 3
+   },
+   "studio": {
+    "cited": 13,
+    "open": 11
+   }
+  }
+ },
+ {
+  "pair": "gptr vs studio",
+  "q": 2,
+  "question": "What are the main technologies for grid-scale energy storage today, and how do their costs, durations and maturity compare?",
+  "wins": {
+   "gptr": 1,
+   "studio": 1
+  },
+  "avg": {
+   "gptr": "8.6",
+   "studio": "9.0"
+  },
+  "score": {
+   "gptr": {
+    "comprehensiveness": 9,
+    "depth": 8.5,
+    "instruction_following": 8.5,
+    "readability": 8.5
+   },
+   "studio": {
+    "comprehensiveness": 9,
+    "depth": 8.5,
+    "instruction_following": 9.5,
+    "readability": 9
+   }
+  },
+  "words": {
+   "gptr": 2477,
+   "studio": 2159
+  },
+  "seconds": {
+   "gptr": 236,
+   "studio": 302
+  },
+  "links": {
+   "gptr": {
+    "cited": 9,
+    "open": 9
+   },
+   "studio": {
+    "cited": 21,
+    "open": 19
+   }
+  }
+ },
+ {
+  "pair": "gptr vs studio",
+  "q": 3,
+  "question": "What obligations does the EU AI Act place on providers of general-purpose AI models, and when do they apply?",
+  "wins": {
+   "gptr": 0,
+   "studio": 2
+  },
+  "avg": {
+   "gptr": "8.4",
+   "studio": "9.0"
+  },
+  "score": {
+   "gptr": {
+    "comprehensiveness": 8,
+    "depth": 8.5,
+    "instruction_following": 8.5,
+    "readability": 8.5
+   },
+   "studio": {
+    "comprehensiveness": 9,
+    "depth": 8.5,
+    "instruction_following": 9.5,
+    "readability": 9
+   }
+  },
+  "words": {
+   "gptr": 3272,
+   "studio": 2494
+  },
+  "seconds": {
+   "gptr": 228,
+   "studio": 323
+  },
+  "links": {
+   "gptr": {
+    "cited": 8,
+    "open": 8
+   },
+   "studio": {
+    "cited": 14,
+    "open": 14
+   }
+  }
+ },
+ {
+  "pair": "storm vs wiki",
+  "q": 1,
+  "question": "Solid-state battery",
+  "wins": {
+   "storm": 0,
+   "wiki": 2
+  },
+  "avg": {
+   "storm": "7.5",
+   "wiki": "8.4"
+  },
+  "score": {
+   "storm": {
+    "interest": 7.5,
+    "organization": 7.5,
+    "relevance": 8.5,
+    "coverage": 7.5,
+    "verifiability": 6.5
+   },
+   "wiki": {
+    "interest": 8.5,
+    "organization": 8.5,
+    "relevance": 9,
+    "coverage": 9,
+    "verifiability": 7
+   }
+  },
+  "words": {
+   "storm": 3353,
+   "wiki": 2755
+  },
+  "seconds": {
+   "storm": 1082,
+   "wiki": 493
+  },
+  "links": {
+   "storm": {
+    "cited": 57,
+    "open": 57
+   },
+   "wiki": {
+    "cited": 27,
+    "open": 27
+   }
+  }
+ },
+ {
+  "pair": "storm vs wiki",
+  "q": 2,
+  "question": "CRISPR gene editing in agriculture",
+  "wins": {
+   "storm": 0,
+   "wiki": 2
+  },
+  "avg": {
+   "storm": "5.6",
+   "wiki": "8.7"
+  },
+  "score": {
+   "storm": {
+    "interest": 5,
+    "organization": 6.5,
+    "relevance": 6,
+    "coverage": 6.5,
+    "verifiability": 4
+   },
+   "wiki": {
+    "interest": 8.5,
+    "organization": 9,
+    "relevance": 9,
+    "coverage": 9,
+    "verifiability": 8
+   }
+  },
+  "words": {
+   "storm": 4240,
+   "wiki": 2772
+  },
+  "seconds": {
+   "storm": 604,
+   "wiki": 592
+  },
+  "links": {
+   "storm": {
+    "cited": 64,
+    "open": 64
+   },
+   "wiki": {
+    "cited": 28,
+    "open": 28
+   }
+  }
+ },
+ {
+  "pair": "storm vs wiki",
+  "q": 3,
+  "question": "2024 CrowdStrike outage",
+  "wins": {
+   "storm": 0,
+   "wiki": 2
+  },
+  "avg": {
+   "storm": "6.6",
+   "wiki": "8.4"
+  },
+  "score": {
+   "storm": {
+    "interest": 6.5,
+    "organization": 6,
+    "relevance": 7,
+    "coverage": 7,
+    "verifiability": 6.5
+   },
+   "wiki": {
+    "interest": 8.5,
+    "organization": 8.5,
+    "relevance": 8.5,
+    "coverage": 9,
+    "verifiability": 7.5
+   }
+  },
+  "words": {
+   "storm": 2017,
+   "wiki": 1460
+  },
+  "seconds": {
+   "storm": 583,
+   "wiki": 397
+  },
+  "links": {
+   "storm": {
+    "cited": 37,
+    "open": 33
+   },
+   "wiki": {
+    "cited": 12,
+    "open": 12
+   }
+  }
+ }
+]

@@ -1,0 +1,28 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The product has no runtime dependencies. Playwright is only needed for the optional browser smoke checks.
+      - run: node --test
+      - name: Check every script parses
+        shell: bash
+        run: for f in server.js backend/*.js backend/*.cjs web/*.js web/runtime/*.js; do node --check "$f"; done
+      - name: Run isolated Chrome customer and deployment checks
+        if: runner.os == 'Windows'
+        run: |
+          npm install --no-audit --no-fund
+          npm run check:browser

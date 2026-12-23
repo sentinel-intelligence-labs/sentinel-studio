@@ -1,0 +1,197 @@
+# Sentinel Studio developer guide
+
+How Studio is put together, and where to change it. Studio needs only Node.js 24: there is no build step and no package to install. `npm install` is needed only for the optional browser checks (Playwright).
+
+```
+node server.js          # Studio on http://127.0.0.1:4180
+node --test             # unit and integration tests
+npm run check:browser   # browser journeys in Chrome, each with a fresh data folder
+```
+
+## Settings
+
+Ports, folders and time limits are in [backend/config.js](../backend/config.js). Copy [studio.config.example.json](../studio.config.example.json) to `studio.config.json` beside server.js and keep only what you change. An environment variable overrides the file.
+
+| Setting | Variable | Default |
+|---|---|---|
+| `port` | `PORT` | 4180 |
+| `sharePort` | `SHARE_PORT` | port + 1 |
+| `dataFolder` | `STUDIO_DATA` | `%LOCALAPPDATA%\Sentinel Studio` on Windows, `studio-data` elsewhere |
+| `localFolder` | `STUDIO_LOCAL_FOLDER` | `.studio-local` beside server.js |
+| `localIdleMinutes` | `STUDIO_LOCAL_IDLE_MINUTES` | 10 |
+| `localAnswerSeconds` | `STUDIO_LOCAL_ANSWER_SECONDS` | 600 |
+| `cloudAnswerSeconds` | `STUDIO_CLOUD_ANSWER_SECONDS` | 120 |
+
+Studio refuses to start with an unknown setting or an out-of-range value, and says which one. Provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `HF_TOKEN`, `TAVILY_API_KEY`) and deployment settings (`STUDIO_*`, listed in the [user guide](Studio-guide.md#deploy-on-a-server-you-control)) stay environment variables, because they are secrets or belong to a server.
+
+## Layout
+
+```
+server.js                 Desktop server: serves web/, answers the editor's requests, runs model calls
+studio.config.example.json
+backend/                  Node only
+  config.js               Settings (above)
+  security.js             The server's guards: local access, same-origin requests, served files (below)
+  local.js                On-device models: download, setups, llama.cpp process, generation
+  local-models.json       Built-in on-device models and the pinned llama.cpp runtime (data)
+  gguf.js                 Reads GGUF model metadata for memory estimates
+  storage.js, keys.js     Projects file and encrypted key store (desktop)
+  connections.js          Approved API hosts, headers and MCP servers (desktop)
+  releases.js             Local deployments under /apps and network sharing (desktop)
+  sources.js              Connected folders and web pages (desktop)
+  functions.cjs           Optional Python and JavaScript steps
+  sandbox.js              Installs the desktop code sandbox for autonomous agents and opens their workspaces
+pro/                      Not in this repository: Sentinel Studio Pro, the commercial team edition (see Editions.md)
+web/                      Browser editor, plain scripts that share one global scope
+  index.html              Loads the scripts below, in order
+  home.js                 My projects
+  app.js                  Canvas, blocks and their settings
+  tools.js                Tool plugins: My tools, MCP and tool-file import
+  workspace.js            Tabs, saving, model and on-device setup dialogs
+  templates.js            Everyday agents: the template list and how each becomes a project
+  navigation.js, sources.js, enterprise.js, runner.js (test runs and traces), deploy.js (packages)
+  runtime/                Runs in the browser, on the Studio server and inside deployed agents
+    security.js           Security rules shared by all three runtimes (below)
+    engine.js             createWorkflow(graph): checks a project, plans and runs it
+    autonomy.js           runAutonomous (the autonomous agent loop and its tools) and agentTask (one task in a workspace)
+    workspace.js          Task workspaces and the Python sandbox (wasmtime + WASI CPython), with pinned downloads per platform
+    remote.js             Provider calls, MCP, HTTP tools, search, the deployed agent server
+    tools/                Built-in tools, one module per tool (below)
+scripts/                  Browser checks, packaging, the studio-cli for CI
+tests/                    node --test suites
+```
+
+### Three rules that are easy to miss
+
+1. **Scripts in `web/` share one global scope.** A top-level function in one file is visible to the files loaded after it in [index.html](../web/index.html). Choose distinct names. The server serves any `.html`, `.js`, `.mjs` or `.css` file in `web/`, so a new file only needs its `<script>` tag.
+2. **The runtime must run in three places**: the browser, Node (`require`) and a deployed agent. A deployed agent's `runtime.cjs` is built in [deploy.js](../web/deploy.js) `packageFiles` from the functions' own source text (`fn.toString()`). Code in `web/runtime` must therefore avoid the DOM and closures over browser globals. A new top-level runtime function must also be added to that bundle list. Tests in [tests/package.test.js](../tests/package.test.js) build and run a bundle.
+3. **Never trust the project file.** Projects are shared and imported. URLs, hosts, MCP servers and keys come from the server settings or from Connections, not from a project.
+
+## Security
+
+Studio's security checks are in two files. Change a rule there, and every place that uses it follows. [tests/security.test.js](../tests/security.test.js) lists what each rule must accept and refuse; add a case when you change one.
+
+**[web/runtime/security.js](../web/runtime/security.js)**, `studioSecurity()`, runs in the browser, on the Studio server and in deployed agents (deploy.js copies it into runtime.cjs):
+
+| Rule | What it does | Used by |
+|---|---|---|
+| `checkAddress` | Outgoing addresses must be https, or http to this computer, with no user name or password | MCP servers, HTTP tools, Slack, Teams and webhook actions, saving an MCP server |
+| `isLoopback` | Is the address on this computer | Plain-http exceptions, the deployed agent's local model |
+| `hostList`, `hostApproved`, `hostPattern` | Approved API hosts: exact names or `*.example.com`, from server settings only | HTTP tools, Keys & connections |
+| `privateAddress`, `internalName` | Addresses on this computer or a private network, also written as IPv6 | Read web page, checked again after each redirect |
+| `sameSecret` | Constant-time comparison of tokens and share codes | Deployed agent access keys, network share links |
+| `approvalNeeded`, `fixedSelection` | Tools that change data need a Human approval step and fixed tool selection | Project checks in the engine; the switch to Automatic tool use |
+
+**[backend/security.js](../backend/security.js)** holds the Studio server's own guards, and re-exports the shared rules:
+
+| Guard | What it does |
+|---|---|
+| `localOnly` | The desktop editor answers only requests addressed to 127.0.0.1 or localhost |
+| `sameOrigin` | Requests that spend or change something come from Studio's own page, as a JSON POST |
+| `webFile` | Only files in `web/` with a page, script or style type are served; `../` and encoded paths are refused |
+| `pagePolicy` | The page's Content-Security-Policy |
+
+Three protections stay with the code they protect:
+- **Key encryption**, in [backend/keys.js](../backend/keys.js), uses Windows DPAPI.
+- **Team sign-in** is in Sentinel Studio Pro, which wraps `server.js` (see [Editions](Editions.md)).
+- **The deployed agent's access tokens and single sign-on** are in `createAgentServer` in [remote.js](../web/runtime/remote.js). Token checks use `sameSecret`.
+
+The "Allow online requests?" prompt, which also covers MCP and API tools, is product behaviour in `runner.js`, not a rule in these files.
+
+## Add a built-in tool
+
+Built-in tools are modules in [web/runtime/tools](../web/runtime/tools). [calculator.js](../web/runtime/tools/calculator.js) is a small example. A module is one function that receives `kit`, the helpers shared by the modules before it, and returns `{shared, tools}`:
+
+```js
+function toolWordCount(kit){
+ const count=text=>String(text).trim().split(/\s+/).filter(Boolean).length
+ return {
+  shared:{},                       // helpers for later modules and the engine
+  tools:{
+   'Word count':{
+     offline:true,                 // runs anywhere without the network; or server:true to run on the Studio/agent server
+     fields:['result'],            // outputs later blocks can use
+     description:'counting the words in a text',          // what the model reads when choosing tools
+     summary:'Counts the words in the text it is given.', // what people read in Studio
+     schema:{text:{type:'string'}},                       // the inputs a model fills
+     instruction:()=>'text: the text to count, copied exactly.',   // optional: how a model fills the inputs
+     rules:text=>({text}),         // inputs read from the message when no model fills them
+     label:i=>i.text?.slice(0,40)||'no text',                       // optional: shown in the trace
+     run:i=>({answer:count(i.text)+' words',result:count(i.text)})
+   }
+  }
+ }
+}
+if(typeof module!=='undefined')module.exports=toolWordCount
+```
+
+Then list the module in [tools/index.js](../web/runtime/tools/index.js) and add its `<script>` tag before `runtime/engine.js` in index.html. The tool then appears in the tool palette and in `firstPartyTools()` as a plugin manifest. Deployed agents carry it automatically. `instruction`, `label`, `fields` and `fromModel` are optional. Other hooks you can use:
+- `fromModel(values, text, recent)` checks the inputs a model wrote against the user's words.
+- `run(input, ctx)` receives `ctx.get(url)`, a JSON fetch that names the tool on failure.
+- `ctx.server(input)` is available for tools with `server:true`.
+- `userFirst:true` reads the inputs from the user's message with `rules` before asking a model. Use it when models tend to drop a value the user wrote.
+- `plannerRules:true` with `plannerReady(inputs, request)`: in an Automatic tool loop, the agent's request is read with `rules`, and the result is used as is when `plannerReady` accepts it. Date and time uses this so "90 days before 2027-02-01" is calculated as written. Currency accepts only a request that names an amount, so a total the agent calculated is converted rather than the message's first amount.
+- `usage` lists example requests. The tool loop shows them to the model, and repeats them when the tool can't read a request.
+- `numbersFromSources:true` (Calculator) refuses an expression with figures that appear in neither the message nor earlier tool results, apart from small integers and common constants. After the answer is written, a figure that comes from neither source makes the writer try once more.
+
+Test the tool with `createWorkflow(graph).tryTool(...)`, as [tests/builtin-tools.test.js](../tests/builtin-tools.test.js) does.
+
+Tools that call other services usually do not need code. A tool plugin file (HTTP or MCP) is described in [Tool plugins](Studio-guide.md#tool-plugins).
+
+## Autonomous agents
+
+An agent with `toolMode:'Autonomous'` does not use the engine's tool loop. The engine passes its task to `hooks.autonomous`. In the editor, [runner.js](../web/runner.js) `requestAutonomous` posts it to `/agent` on the Studio server and streams the events back.
+
+- **The loop** is `runAutonomous` in [autonomy.js](../web/runtime/autonomy.js). Each turn sends the whole conversation with native tool definitions and runs the tools the model calls. The results go back as tool results. The loop stops when the model replies without calling a tool, or at the step or time limit, which ends with one summary turn. A third identical call is refused, and the refusal repeats the earlier result. After three turns of only refused calls, the run stops with the same summary turn (`stopped:'repeats'`). When the conversation passes `limits.context` characters, old tool results and the long code or file contents of old calls are shortened, in `calls` and in the provider's raw copy. It is pure and capability-based: `turn` makes the model call, and `caps` provides search, downloads, files, code, Studio's tools and skills. A tool is offered only when its capability is given. [tests/autonomy.test.js](../tests/autonomy.test.js) drives it with a scripted model.
+- **Model calls** go through `agentTurn` in [remote.js](../web/runtime/remote.js), which speaks Anthropic Messages and the OpenAI-compatible format (OpenAI, Gemini, DeepSeek, Hugging Face). On-device models use `local.generate` with `options.tools`. Assistant messages keep the provider's raw form, so Claude's thinking blocks and Gemini's thought signatures go back unchanged. Anthropic requests mark the instructions and the latest message for prompt caching.
+- **The sandbox** is `agentWorkspaces` in [workspace.js](../web/runtime/workspace.js). It runs the pinned wasmtime and CPython WASI build with a 120 s time limit, 1 GB of memory and sockets disabled. Each run mounts only the task's `work` folder (as `/work`), `tmp` and a fresh copy of the hash-checked pure-Python wheels in `pkgs`. A short prelude replaces network calls and missing libraries with clear errors. The desktop installs the files through [backend/sandbox.js](../backend/sandbox.js), sharing wasmtime and python.wasm with code steps. Packages use `installSandbox` and `sandboxRuntime`; `sandboxPins` lists every download and its SHA-256 for each platform.
+- **The data engine** (`dataEngine`, `installDataEngine`, `dataEngineRunner` in workspace.js) runs Pyodide 314 under Deno 2.9. Pyodide supplies Python 3.14 with NumPy, pandas, matplotlib and their dependencies, as WebAssembly wheels. `dataEnginePins` pins Deno's zip and the binary inside it for each platform, plus each Pyodide file on jsDelivr. The files are identical to the GitHub release. `unzipEntry` extracts Deno without an unzip tool. `runPython` sends a program to `runData` when it imports numpy, pandas, matplotlib or PIL and the engine is ready. Each task has one Deno process, started with `--allow-read` for the Pyodide folder and the task folder and `--allow-write` for the task's work and tmp folders. It gets no net, env, run, ffi or sys permissions, and `--wasm-max-mem-pages` limits it to 1 GB. The runner copies `work` into Pyodide's file system and copies changes back. Each line on stdin runs `tmp/main.py`, and the result goes to `tmp/result.json`. At most two engines stay running, stopped when idle for 10 minutes, at the time limit, after a fatal Pyodide error, or when the task is removed. Pyodide is treated as escapable. [tests/data-engine.test.js](../tests/data-engine.test.js) tries the known routes out of Pyodide (JavaScript objects, the Function constructor, ctypes into Emscripten) and checks that Deno refuses each one, including network access. Desktop installs go to `install-functions` root `/data`. Packages install with `installSandbox(dir)` into `sandbox/data`; pass `{data:false}` to skip.
+- **Downloads** use `readWebPage(url, signal, '', {limit})`, the page reader's private-address checks with raw bytes. Search without a Tavily key reads DuckDuckGo's HTML results (`searchWeb`).
+- **Studio's tools** come from `agentToolCatalog(blocks)` and run through `runAgentTool` in the engine. Tools that need approval (`fixedSelection`) are left out.
+- **One task** is `agentTask(job, options)` in autonomy.js. It makes the workspace, copies knowledge into it, builds the capabilities and runs the loop. Studio's `/agent` route and deployed agents both use it.
+- **Extensions** come from the agent's `extensions` setting: `{specialists, depth, packages, sources, github}`. `agentTask` turns them into capabilities, and the loop offers a tool only when its capability is given. `spawn_agent` (`caps.delegate`) runs `work()` again for a child workspace with a role. The parent copies in only the files it names, and the child's shared files come back under `worker-N/`. The child's workspace is removed afterwards. Specialists run inside the parent's tool call, so they are sequential. `depth` (1 or 2) limits nesting. `install_package` (`caps.install`) checks the allow list (`*` means any) and calls `installPackage` in workspace.js. That reads PyPI's JSON API, picks a `py3-none-any` wheel, refuses redirects, checks size and SHA-256, and keeps the wheel in the task's `extra` folder. `runPython` copies `extra` into `pkgs` on each run. It resolves dependencies greedily, with no backtracking. For each requirement it takes the newest stable release that meets every specifier and has a `py3-none-any` wheel whose `requires_python` allows 3.12. It evaluates `requires_dist` markers for CPython 3.12 on WASI, with no extras. A package already present must match later constraints, otherwise the install is refused. All wheels are checked before any is written. `pythonVersion`, `versionMatches` and `markerMatches` implement just enough of PEP 440 and PEP 508. Skill sources are single files (`registry`) or registries (`registries`): a GitHub repository or folder, listed through the GitHub API `git/trees` endpoint (unauthenticated, 60 requests an hour), or a JSON index. `find_skills` (`caps.findSkills`) lists every source, plus GitHub through `searchWeb('site:github.com SKILL.md …')` when `github` is on. It ranks the results by matching words. `fetch_skill` (`caps.acquire`) loads a listed file, a skill from a configured registry, or with `github` any `raw.githubusercontent.com/…/SKILL.md`. Every read uses `noRedirect` and needs front matter with `name`. A task loads at most 5 skills, and each one goes to `proposals` for review. On a deployed server, `runConversation` passes each step to `overrides.step`, which the `/chat` stream writes as `{step}` lines for the chat page. One budget object in `agentTask` covers the parent and every specialist: model turns (`steps + 1`, so the summary always has a turn) and tools (`job.toolLimit`, the workflow's remaining tool calls). Every executed call also calls `options.beforeTool`, which is the engine's `lookupStarted` in deployments. Events from a specialist carry `branch`, and `result.steps` is the trace. [tests/extensions.test.js](../tests/extensions.test.js) covers this.
+- **Service keys.** `serviceInfo` in [workspace.js](../web/workspace.js) lists optional keys: name, environment variable, link and what happens without the key. `servicesFor(graph)` names the services a workflow uses. `askForServices` runs before a test-panel run and before Tests & limits, and asks only for services with no key that are not in `workspace.withoutKeys`. Keys entered for the session go to `/agent` as `serviceKeys`. The server prefers them, then keys saved on this computer (the `/keys` store accepts `Tavily` and `GitHub`), then `TAVILY_API_KEY` or `GITHUB_TOKEN`. To add a service, add it to `serviceInfo`, `servicesFor`, `backend/keys.js` and the environment mapping in `backend/connections.js`. The GitHub token reaches only `api.github.com`, through `readWebPage`'s `headers` option, which applies to the first request only.
+- **Files** a task shares are served from `/agent-files/<run id>/<path>` in Studio, including local deployments, and from `/files/<run id>/<path>` on a deployed agent server. The run id is 128 random bits. Workspaces older than 24 hours are deleted when a new one is created.
+- **Deployed agents.** `deploymentSpec` marks a workflow with autonomous agents (`spec.autonomous`). `agentRunSpace` gives the spec its workspaces (`data/runs`) and sandbox (`SANDBOX_DIR`, by default `sandbox/` next to the package). Both the server and `createAgent` refuse to start when an agent needs code and the sandbox is missing. `runConversation` adds an `autonomous` hook whose model turns go through `generate`. On a server that is `meteredGenerate`, so spending caps, reservations and the fallback model apply to every step. `generateForServer` sends a request with `conversation` to `agentTurn` and returns the whole reply. The package bundle lists these functions in `packageFiles`. Public chat (`PUBLIC_ORIGINS`) refuses autonomous agents.
+
+## Add an everyday agent template
+
+Templates are entries in `everydayAgents` in [web/templates.js](../web/templates.js). A template is plain data:
+
+```js
+{area:'Finance and administration',name:'Invoice and receipt extractor',icon:'Files',
+ description:'What people read on the card.',
+ instructions:'The agent instructions.',
+ tools:['Calculator'],            // built-in tool names; optional
+ notes:{name:'Store policies',value:'...'},   // a knowledge block with sample notes; optional
+ fields:'total (number): the amount due',     // JSON output fields; optional
+ calls:6,requireEvidence:true,hideEvidence:true,   // agent settings; optional
+ sample:'The request shown in the Test panel.',
+ tests:[{input:'...',match:'Contains',expected:'...'}]}
+```
+
+`everydayGraph` turns an entry into a project with input, agent, tools, knowledge and output, and `openEveryday` opens it in a new tab. [scripts/browser-smoke.cjs](../scripts/browser-smoke.cjs) opens every template. Run the sample and tests with a real model before adding one: small models often look fine in a quick try but invent figures, dates or policies.
+
+## Add an on-device model
+
+Add an entry to [backend/local-models.json](../backend/local-models.json) with its files' URLs, sizes and SHA-256 hashes. Hugging Face lists them at `https://huggingface.co/api/models/<repo>/tree/<commit>`. Pin the commit, not `main`. `facts` drives the memory estimate before download: layers, trained context and KV cache bytes per token. [backend/gguf.js](../backend/gguf.js) computes them from a model file:
+
+```
+node -e "const g=require('./backend/gguf');console.log(g.describe(g.readMeta(process.argv[1])))" model.gguf
+```
+
+To move to a newer llama.cpp, change `runtime` in the same file: folder, zip name, URL, size and hash.
+
+## Add a server request
+
+Requests from the editor are `POST` with JSON, same origin, to a path listed in the allow list in [server.js](../server.js) `handle`. Add the path to that list and a branch below it. Return `json(status, object)`, and use an `AbortController` tied to `res.on('close')` for anything slow. Desktop-only features check `desktop&&!teamOrigin`.
+
+## Tests and checks
+
+- `node --test` runs everything in `tests/`. A test that needs Python is skipped when Python is missing.
+- `npm run check:browser` starts its own Studio with a temporary data folder for each journey. Run it from PowerShell on Windows. Never point the browser checks at your own Studio: they create projects.
+- `npm run package` builds the Windows and Team pilot ZIPs in `dist/`. It copies the `web/` and `backend/` folders whole, so new files are included.
+
+## Reviewing Everyday agent answers
+
+Run `node benchmarks/everyday.cjs` with Qwen3.5-2B installed, or pass an installed local model ID as the first argument. This runs synthetic requests from `benchmarks/everyday.json` through the template graphs. The market brief uses public search. Keep these inputs free of private data. Each output line contains the request, activity and answer or error as JSON. Exit status checks execution only. Compare answers against the original requests and sources for accuracy, missing details and unsupported claims. Repeat runs to check consistency.

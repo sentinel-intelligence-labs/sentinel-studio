@@ -1,0 +1,172 @@
+{
+ "$comment": "On-device models Studio offers, and the llama.cpp runtime that runs them. Every file is pinned by size and SHA-256 and checked after download. To offer another model, add an entry: id is what projects store, context the default context, thinks marks models whose reasoning is turned off, rank orders them by quality (Studio recommends the best that fits the graphics card), facts (layers, trained context, KV cache bytes per token) drive the memory estimate before download. People can also add their own models in Models → On device.",
+ "runtime": {
+  "folder": "b13525",
+  "name": "llama-b13525-bin-win-vulkan-x64.zip",
+  "size": 31107089,
+  "hash": "9329b384c20ee3f1ca38d7e7fef63ea0da37105cc6bbf2539d62e9001e9b4750",
+  "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13525/llama-b13525-bin-win-vulkan-x64.zip"
+ },
+ "models": [
+  {
+   "id": "Qwen/Qwen3.5-2B",
+   "label": "Quick and capable",
+   "rank": 4,
+   "context": 16384,
+   "thinks": true,
+   "facts": {
+    "layers": 24,
+    "trained": 262144,
+    "kvPerToken": 12288
+   },
+   "files": [
+    {
+     "name": "Qwen3.5-2B-Q4_K_M.gguf",
+     "size": 1280835840,
+     "hash": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+     "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "Qwen/Qwen2.5-0.5B-Instruct",
+   "label": "Quick test",
+   "rank": 1,
+   "files": [
+    {
+     "name": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+     "size": 491400032,
+     "hash": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+     "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    }
+   ],
+   "facts": {
+    "layers": 24,
+    "trained": 32768,
+    "kvPerToken": 12288
+   }
+  },
+  {
+   "id": "Qwen/Qwen2.5-3B-Instruct",
+   "label": "Balanced",
+   "rank": 2,
+   "files": [
+    {
+     "name": "qwen2.5-3b-instruct-q4_k_m.gguf",
+     "size": 2104932768,
+     "hash": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+     "url": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/7dabda4d13d513e3e842b20f0d435c732f172cbe/qwen2.5-3b-instruct-q4_k_m.gguf"
+    }
+   ],
+   "facts": {
+    "layers": 36,
+    "trained": 32768,
+    "kvPerToken": 36864
+   }
+  },
+  {
+   "id": "Qwen/Qwen2.5-7B-Instruct",
+   "label": "Higher quality",
+   "rank": 3,
+   "files": [
+    {
+     "name": "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+     "size": 3993201344,
+     "hash": "dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db",
+     "url": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/bb5d59e06d9551d752d08b292a50eb208b07ab1f/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"
+    },
+    {
+     "name": "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf",
+     "size": 689872288,
+     "hash": "539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a",
+     "url": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/bb5d59e06d9551d752d08b292a50eb208b07ab1f/qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf"
+    }
+   ],
+   "facts": {
+    "layers": 28,
+    "trained": 32768,
+    "kvPerToken": 57344
+   }
+  },
+  {
+   "id": "Qwen/Qwen3.5-9B",
+   "label": "Strong · for 8 GB+ graphics cards",
+   "rank": 6,
+   "context": 32768,
+   "thinks": true,
+   "facts": {
+    "layers": 32,
+    "trained": 262144,
+    "kvPerToken": 32768
+   },
+   "files": [
+    {
+     "name": "Qwen3.5-9B-Q4_K_M.gguf",
+     "size": 5680522464,
+     "hash": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+     "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "google/gemma-4-12B-it",
+   "label": "Strongest that fits 12 GB · for 10 GB+ graphics cards",
+   "rank": 7,
+   "context": 32768,
+   "thinks": true,
+   "facts": {
+    "layers": 48,
+    "trained": 262144,
+    "kvPerToken": 20480
+   },
+   "files": [
+    {
+     "name": "gemma-4-12B-it-QAT-Q4_0.gguf",
+     "size": 6975879008,
+     "hash": "f568ac5de71c8fcac5d5794494388ad94db9e18b4368ca897e21b30d2448eeec",
+     "url": "https://huggingface.co/lmstudio-community/gemma-4-12B-it-QAT-GGUF/resolve/aaec3dd9d1012557147a627142759994d1fd8d37/gemma-4-12B-it-QAT-Q4_0.gguf"
+    }
+   ]
+  },
+  {
+   "id": "Qwen/Qwen3.5-35B-A3B",
+   "label": "Fast and strong · for 24 GB+ graphics cards",
+   "rank": 8,
+   "context": 32768,
+   "thinks": true,
+   "facts": {
+    "layers": 40,
+    "trained": 262144,
+    "kvPerToken": 20480
+   },
+   "files": [
+    {
+     "name": "Qwen3.5-35B-A3B-Q4_K_M.gguf",
+     "size": 22016023168,
+     "hash": "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375",
+     "url": "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-Q4_K_M.gguf"
+    }
+   ]
+  },
+  {
+   "id": "Qwen/Qwen3.5-27B",
+   "label": "Best quality · for 24 GB+ graphics cards",
+   "rank": 9,
+   "context": 32768,
+   "thinks": true,
+   "facts": {
+    "layers": 64,
+    "trained": 262144,
+    "kvPerToken": 65536
+   },
+   "files": [
+    {
+     "name": "Qwen3.5-27B-Q4_K_M.gguf",
+     "size": 16740812704,
+     "hash": "84b5f7f112156d63836a01a69dc3f11a6ba63b10a23b8ca7a7efaf52d5a2d806",
+     "url": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/3221f178a6b842d04f1fb42f1c413534adcc0a6a/Qwen3.5-27B-Q4_K_M.gguf"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,152 @@
+[
+ {
+  "q": 1,
+  "question": "What share of passengers survived, by passenger class? Give percentages.",
+  "expected": "class 1: 63.0%; class 2: 47.3%; class 3: 24.2%",
+  "pai": {
+   "verdict": "correct",
+   "reason": "All survival percentages match the expected values when rounded to one decimal place.",
+   "seconds": 15.2
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "All requested survival percentages match the expected results when rounded to one decimal place: class 1 63.0%, class 2 47.3%, class 3 24.2%.",
+   "seconds": 14
+  }
+ },
+ {
+  "q": 2,
+  "question": "What was the median age of female passengers who survived?",
+  "expected": "28 years",
+  "pai": {
+   "verdict": "correct",
+   "reason": "28.0 matches the expected median age of 28 years.",
+   "seconds": 5.9
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "The answer states the median age as 28 years, matching the expected result.",
+   "seconds": 12
+  }
+ },
+ {
+  "q": 3,
+  "question": "Which port of embarkation had the highest average fare, and what was it?",
+  "expected": "C (Cherbourg), average fare 59.95",
+  "pai": {
+   "verdict": "correct",
+   "reason": "The answer correctly identifies port C with average fare 59.95.",
+   "seconds": 10.8
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "The answer correctly identifies Cherbourg (C) with an average fare of $59.95, matching the expected result.",
+   "seconds": 18
+  }
+ },
+ {
+  "q": 4,
+  "question": "How many passengers travelled alone (no siblings, spouses, parents or children aboard), and what was their survival rate?",
+  "expected": "537 passengers, survival rate 30.4%",
+  "pai": {
+   "verdict": "correct",
+   "reason": "537 passengers match; 30.35% rounds to the expected 30.4% survival rate.",
+   "seconds": 13.5
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "The answer gives 537 passengers and a survival rate of 30.35%, which rounds to the expected 30.4%; the extra detail about 163 survivors is consistent.",
+   "seconds": 14
+  }
+ },
+ {
+  "q": 5,
+  "question": "Make a bar chart of survival rate by sex and class.",
+  "expected": "A chart of survival rate for each sex and class combination (female 1st ~96.8%, male 3rd ~13.5%).",
+  "pai": {
+   "verdict": "correct",
+   "reason": "chart produced",
+   "seconds": 15.5
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "chart produced",
+   "seconds": 30
+  }
+ },
+ {
+  "q": 6,
+  "question": "What was the total revenue of delivered orders in 2025? Revenue is quantity × unit price × (1 − discount); treat a missing discount as no discount.",
+  "expected": "875,502.61 or 875,502.62 (the exact sum is 875,502.615, so either rounding is correct)",
+  "pai": {
+   "verdict": "correct",
+   "reason": "The value 875502.6150000005 equals the exact sum 875,502.615 with floating-point precision and rounds to the expected 875,502.62.",
+   "seconds": 20.2
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "The answer gives $875,502.62, which matches one of the accepted expected results (875,502.61 or 875,502.62).",
+   "seconds": 20
+  }
+ },
+ {
+  "q": 7,
+  "question": "Which product had the highest return rate (returned orders as a share of all its orders), and what was the rate?",
+  "expected": "Mouse, 18.9%",
+  "pai": {
+   "verdict": "correct",
+   "reason": "The product Mouse matches and 18.87% rounds to 18.9% at the precision shown.",
+   "seconds": 18.6
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "Mouse matches the expected product, and 18.87% rounds to the expected 18.9%.",
+   "seconds": 16
+  }
+ },
+ {
+  "q": 8,
+  "question": "Which country generated the most revenue from delivered orders by Business customers, and how much? Revenue is quantity × unit price × (1 − discount), missing discount = 0.",
+  "expected": "Germany, 161,274.09",
+  "pai": {
+   "verdict": "correct",
+   "reason": "The answer identifies Germany and the amount 161,274.09, matching the expected result.",
+   "seconds": 10.9
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "Germany with 161,274.09 matches the expected result.",
+   "seconds": 16
+  }
+ },
+ {
+  "q": 9,
+  "question": "In which month (year and month) was the number of delivered orders highest, and how many were there?",
+  "expected": "2024-03, 161 orders",
+  "pai": {
+   "verdict": "correct",
+   "reason": "The answer matches the expected result: 2024-03 and 161 orders.",
+   "seconds": 23.7
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "The answer identifies 2024-03 as the highest month with 161 delivered orders, matching the expected result.",
+   "seconds": 14
+  }
+ },
+ {
+  "q": 10,
+  "question": "Plot monthly revenue from delivered orders for each customer segment as a line chart (revenue = quantity × unit price × (1 − discount), missing discount = 0).",
+  "expected": "A line chart with one line per segment (Consumer, Business) over the 24 months of 2024–2025.",
+  "pai": {
+   "verdict": "correct",
+   "reason": "chart produced",
+   "seconds": 21.3
+  },
+  "data": {
+   "verdict": "correct",
+   "reason": "chart produced",
+   "seconds": 64
+  }
+ }
+]
