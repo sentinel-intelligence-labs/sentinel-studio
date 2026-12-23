@@ -6,8 +6,12 @@ async function checkStudio(){
  try{
  const p=await browser.newPage({viewport:{width:1440,height:900}})
  p.setDefaultTimeout(6000)
- const c=selector=>p.click(selector)
- const f=(selector,text)=>p.fill(selector,text)
+ // Block settings replace the component list, so go back to it before using a component.
+ const toLibrary=async selector=>{
+   if(await p.evaluate(s=>{let el;try{el=document.querySelector(s)}catch{return false}return !!el?.closest('#library')&&!!document.querySelector('#panel.docked:not([hidden])')},selector))await p.click('#panel .back')
+ }
+ const c=async selector=>{await toLibrary(selector);return p.click(selector)}
+ const f=async(selector,text)=>{await toLibrary(selector);return p.fill(selector,text)}
  const txt=selector=>p.innerText(selector)
  const errors=[]
  p.on('pageerror',e=>errors.push(e.message))
@@ -33,7 +37,13 @@ await c('#modal .close')
 await p.setViewportSize({width:1440,height:900})
 await modal('#homeConnections');await modal('#describeAgent');await modal('#chooseKit');await c('#blankProject')
 await modal('#startTemplate');await modal('#startTask');await c('#startAgent')
-for(const id of ['#models','#security','#resources','#openHarness','#templates','#help','#browseResources','#setModel'])await modal(id)
+// Block settings replace the component list; the back button brings it back.
+if(await p.locator('#library').isVisible()||!await p.locator('#panel.docked').isVisible())throw Error('Agent settings should take the place of the components')
+await c('#panel .back')
+if(!await p.locator('#library').isVisible()||await p.locator('#panel').isVisible())throw Error('Back should return to the components')
+for(const id of ['#models','#security','#resources','#openHarness','#templates','#help'])await modal(id)
+await c('#inspect')
+for(const id of ['#browseResources','#setModel'])await modal(id)
 // Exercise layout and editing in a disposable tab without running the model.
 {
  await p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');a.model='device:Qwen/Qwen3.5-9B';show(a.id)})
@@ -43,14 +53,18 @@ for(const id of ['#models','#security','#resources','#openHarness','#templates',
    await p.mouse.move(x+width/2,y+height/2);await p.mouse.down()
    await p.mouse.move(x+width/2+dx,y+height/2,{steps:5});await p.mouse.up()
  }
- const original=await width('#panel'),left=await width('#library')
+ await c('#panel .back')
+ const left=await width('#library')
  await dragEdge('#leftResize',42)
  assert.equal(await width('#library'),left+42)
  await p.locator('#leftResize').press('Enter')
  assert.equal(await width('#library'),left)
- await dragEdge('#rightResize',-180)
+ await c('#inspect')
+ const original=await width('#panel')
+ // Docked on the left, the settings panel widens to the right.
+ await dragEdge('#rightResize',180)
  assert.equal(await width('#panel'),original+180)
- await p.locator('#rightResize').press('ArrowRight')
+ await p.locator('#rightResize').press('ArrowLeft')
  assert.equal(await width('#panel'),original+164)
  const expand='button[aria-label="Expand Instructions"]'
  await c(expand);await f('#expandedText','Use the attached handbook.');await c('#confirm')

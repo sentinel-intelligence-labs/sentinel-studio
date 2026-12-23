@@ -51,7 +51,8 @@ function setupSidebars(){
  const narrow=matchMedia('(max-width:1000px)')
  const sync=[]
  function separator(side,pane,label,min,maxWidth){
-   const right=side==='right',direction=right?-1:1
+   // Docked block settings sit on the left, so their edge moves the other way.
+   const right=side==='right',direction=()=>right&&!pane.classList.contains('docked')?-1:1
    const key='studio-'+side+'-width',prop='--'+side+'-width'
    const bar=document.createElement('div')
    bar.id=side+'Resize';bar.className='paneResize';bar.tabIndex=0
@@ -99,7 +100,7 @@ function setupSidebars(){
      bar.classList.add('resizing')
    }
    bar.onpointermove=e=>{
-     if(dragStart&&bar.hasPointerCapture(e.pointerId))change(dragStart.width+direction*(e.clientX-dragStart.x))
+     if(dragStart&&bar.hasPointerCapture(e.pointerId))change(dragStart.width+direction()*(e.clientX-dragStart.x))
    }
    bar.onlostpointercapture=()=>{
      dragStart=null;bar.classList.remove('resizing');storeWidth()
@@ -110,7 +111,7 @@ function setupSidebars(){
      if(e.key==='Enter')change()
      else if(e.key==='Home')change(min)
      else if(e.key==='End')change(maxWidth())
-     else if(['ArrowLeft','ArrowRight'].includes(e.key))change(pane.offsetWidth+direction*(e.key==='ArrowLeft'?-step:step))
+     else if(['ArrowLeft','ArrowRight'].includes(e.key))change(pane.offsetWidth+direction()*(e.key==='ArrowLeft'?-step:step))
      else return
      e.preventDefault();e.stopPropagation();storeWidth()
    }

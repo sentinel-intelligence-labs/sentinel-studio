@@ -231,7 +231,7 @@ When an agent picks its own tools, Claude, OpenAI, Gemini and DeepSeek models ch
 
 ## Build a workflow
 
-Click an agent to open its right-hand settings. Drag the card by its name, role or model label. Use the small pencils to edit inline, or the model arrow to change models. Enter saves and Escape cancels an inline edit.
+Click an agent to open its settings. They take the place of the component list on the left, and the back arrow at the top returns to the components. Drag the card by its name, role or model label. Use the small pencils to edit inline, or the model arrow to change models. Enter saves and Escape cancels an inline edit.
 
 The settings panel includes instructions, system prompt, connected components and permissions. Changes in this panel save automatically. For generative models, Studio sends the role, instructions and system prompt in that order. Search-only mode skips these fields.
 

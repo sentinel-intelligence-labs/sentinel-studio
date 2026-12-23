@@ -439,6 +439,8 @@ window.onpointerup=e=>{
  else if(d.blank&&!d.moved&&mode==='edit')show()
 }
 const heading=(title,extra='')=>`<div class="heading"><div class="flex">${extra}${title}</div><button title="Close" class="close">${icon('X')}</button></div>`
+// Block settings replace the component list; the back button returns to it.
+const dockedHeading=(title,extra='')=>`<div class="heading"><button title="Back to components" aria-label="Back to components" class="close back">${icon('ArrowLeft',18)}</button><div class="flex">${extra}${title}</div></div>`
 const field=(key,label,v,options,rows)=>`<label class="field">${label}${options?`<select data-key="${key}">${options.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')}</select>`:rows?`<textarea data-key="${key}" rows="${rows}">${esc(v)}</textarea>`:`<input data-key="${key}" value="${esc(v)}" maxlength="60">`}</label>`
 function agentFields(n){
  const roleInput='<div class="field"><label for="detailRole">Role</label>'+rolePicker(n.role.includes('\n')||n.role.length>60?
@@ -475,7 +477,7 @@ function show(id,details=true){
  const n=node(id),agent=n?.type==='agent'
  const p=$('panel')
  p.replaceChildren()
- p.hidden=!n||!details;$('inspect').hidden=!p.hidden;p.className=''
+ p.hidden=!n||!details;$('inspect').hidden=!p.hidden;p.className=p.hidden?'':'docked'
  $('openLibrary').hidden=!$('library').hidden
  draw();save()
  if(previousWidth!==rect().width)fit()
@@ -493,7 +495,7 @@ function show(id,details=true){
  else if(k==='memory')html+='<p>Keeps the whole conversation in model requests for this session. When it nears the model\'s context window, the older turns are summarised automatically and the recent ones are kept word for word.</p><div id="memorySettings"></div>'
  else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
- p.innerHTML=heading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
+ p.innerHTML=dockedHeading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
  (agent||k==='note'?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')||'<p>Drag between connection points to attach a component.</p>'}</div>`)+
  '</div>'+
  '<footer class="componentActions">'+(agent?'<button id="tryAgent">Test agent</button>':'')+'<button id="duplicateNode">'+icon('Copy',16)+'Duplicate</button><button class="danger" id="deleteNode">'+icon('Trash2',16)+'Delete</button>'+'</footer>'
@@ -666,7 +668,7 @@ $('importFile').onchange=async e=>{
 function tool(p){pan=p;$('canvas').classList.toggle('panning',p);$('selectTool').classList.toggle('on',!p);$('panTool').classList.toggle('on',p);$('canvas').style.cursor=p?'grab':''}
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
 for(let [id,k,fn,label] of [
- ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Run workflow'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['selectTool','MousePointer2',()=>tool(false)],['panTool','Hand',()=>tool(true)],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','PanelRight',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
+ ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Run workflow'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['selectTool','MousePointer2',()=>tool(false)],['panTool','Hand',()=>tool(true)],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
 ]){
  $(id).innerHTML=icon(k,id==='run'?16:18)+(label?'<span>'+label+'</span>':'');$(id).onclick=fn
 }
@@ -841,12 +843,12 @@ function connectionPanel(index){
  const [from,to]=graph.edges[index],a=node(from),b=node(to)
  const p=$('panel')
  show()
- selected=undefined;p.hidden=false;$('inspect').hidden=true
+ selected=undefined;p.hidden=false;p.className='docked';$('inspect').hidden=true
  const mapping=b.bindings?.find(m=>m.from===from)
  const options=createWorkflow(graph).availableFields(b,[a])
  const last=traces[0]?.steps.find(s=>s.id===from)?.fields
  const configOnly=config(a)
- p.innerHTML=heading('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
+ p.innerHTML=dockedHeading('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
  (configOnly?'<p>This resource is attached to the agent.</p>':'<label class="field">Pass this field<select id="mapField">'+options.map(k=>'<option value="'+k+'" '+(k===(mapping?.field||b.field)?'selected':'')+'>'+esc(k==='answer'?'Full answer':k)+'</option>').join('')+'</select></label><label class="field">Label when combining inputs<input id="mapLabel" maxlength="60" placeholder="'+esc(a.name)+'" value="'+esc(mapping?.label)+'"></label><button class="primary full" id="applyMap">Apply mapping</button><p>Last recorded output</p><pre class="previewText" id="mapExample"></pre>')+
  '</div><footer><button class="danger" id="disconnect">'+icon('Trash2',16)+'Disconnect</button></footer>'
  draw();fit()

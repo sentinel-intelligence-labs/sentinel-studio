@@ -466,6 +466,14 @@ main{
 main:has(#library[hidden]){--occupied:0px}
 #library{width:var(--components);flex:none;top:0}
 #panel:not(.researchDesk){width:var(--inspector);position:relative;top:0;flex:none;min-width:0}
+/* Block settings take the place of the component list, leaving the right side to code and tests. */
+#panel.docked{order:-1;border-left:0;border-right:1px solid var(--line)}
+main:has(#panel.docked:not([hidden])) #library{display:none}
+main:has(#panel.docked:not([hidden])){--occupied:0px}
+main:has(#panel.docked:not([hidden])) #leftResize{display:none}
+main:has(#panel.docked:not([hidden])) #rightResize{right:auto;left:calc(var(--inspector) - 6px)}
+#panel .heading .back{margin:0 4px 0 -8px;flex:none}
+#panel .heading:has(.back){justify-content:flex-start}
 .paneResize{position:absolute;top:0;bottom:0;z-index:4;width:12px;cursor:col-resize;touch-action:none;outline:none;user-select:none}
 #leftResize{left:calc(var(--components) - 6px)}
 #rightResize{right:calc(var(--inspector) - 6px)}
@@ -484,6 +492,7 @@ main:has(.researchDesk) .paneResize{display:none}
 @media(max-width:720px){
  #rightResize{display:none}
  #panel:not(.researchDesk){position:absolute;right:0;width:min(420px,94vw);max-width:94vw;box-shadow:-6px 0 22px #172c5014}
+ #panel.docked{left:0;right:auto;box-shadow:6px 0 22px #172c5014}
 }
 #panel .componentActions{padding:10px 8px}
 #panel .componentActions button{padding:8px 6px}
