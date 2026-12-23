@@ -125,7 +125,7 @@ Use **Compare with reference** after a completed run to open the reference repos
 
 A local supervisor sends the case ID to all three specialists. Each Case check compares values to the editable demo criteria. Specialists with exceptions run again to retrieve the supplied follow-up notes. The default two rounds include the initial pass. An unresolved exception stays flagged. Click a Case records card → Edit records. Add the same case ID in every specialist's records. The two example buttons still refer to the original cases. For other IDs, enter the ID directly.
 
-Use Pause to wait between tasks or calls. It does not cancel in-flight operations. Stop cancels the run. Inspect shows per-run task assignments, tool results and call counts when tracking is on. The chat user edits and approves a draft or stops the run. Download report saves the resulting Markdown. This is a single-user review checkpoint, without independent reviewer identity or a durable approval audit. No real-world action is triggered.
+Use Pause to wait between tasks or calls. It does not cancel in-flight operations. Stop cancels the run. Each run's activity in the test chat shows task assignments, tool results and call counts. The chat user edits and approves a draft or stops the run. Download report saves the resulting Markdown. This is a single-user review checkpoint, without independent reviewer identity or a durable approval audit. No real-world action is triggered.
 
 ### Build a research team
 
@@ -161,7 +161,7 @@ Quick draft uses English keyword and phrase rules. Try “Review supplier delive
 
 Choose Edit → Check workflow for suggestions. Selecting a connection suggestion adds that link, which you can undo. Other suggestions open the relevant component or place a missing one. The check covers structure and basic settings. Live credentials and services are checked when used.
 
-Select Step through this run before sending a test message to pause between stages. Parallel branches execute together. Inspect the outputs and choose Next step, Run to end or Stop. Step inspection works with tracking off and does not save a trace. Actual services run during testing.
+Select Step through this run before sending a test message to pause between stages. Parallel branches execute together. Inspect the outputs and choose Next step, Run to end or Stop. Step inspection does not change the run's recorded activity. Actual services run during testing.
 
 ## Running from source
 
@@ -171,7 +171,7 @@ Run `node server.js` with Node.js 24. Open [Sentinel Studio](http://127.0.0.1:41
 
 1. Open **Help → Quick start → Try a team**. Studio opens a new tab with a sample question.
 2. Press **Send**. Two agents look up fictional museum information in parallel. The third combines their results.
-3. Choose **View flow trace** and expand **Combine** to inspect the two inputs and the message passed on to Chat output.
+3. Open the run's activity above the answer and expand **Combine** to inspect the two inputs and the message passed on to Chat output.
 4. Close the run panel. Select **Visitor notes**, change the opening hours and repeat the question.
 
 For a single agent, use **Templates → Research Assistant**. Edit **Knowledge base** or append text or Markdown files. Leave a blank line between passages. Local search returns up to three passages ranked by matching words. Local tools transform text. Generative models are needed for written responses, role instructions and conversational memory.
@@ -193,7 +193,7 @@ Open the [on-device assistant](http://127.0.0.1:4180/#local) or choose **Templat
 1. Studio checks the graphics card and marks the strongest model that fits it as **Best fit for this computer**: Qwen3.5-2B (1.28 GB) below 8 GB of graphics memory, Qwen3.5-9B (5.68 GB) with 8 GB, Gemma 4 12B (6.98 GB, Google's QAT Q4_0 build) with 10 to 16 GB, and Qwen3.5-27B (16.7 GB, the strongest) with 24 GB or more. Without a graphics card it marks Qwen3.5-2B. The 0.5B, 3B and 7B Qwen2.5 models (491 MB, 2.10 GB and 4.68 GB) and Qwen3.5-35B-A3B (22.0 GB, fast because only 3B parameters are active per token) are also listed. The Qwen models use the Q4_K_M GGUF format. Templates that run on this computer use the best fitting model you have installed.
 2. Choose **Download and set up** on first use. Studio downloads public files from Unsloth’s Qwen3.5 GGUF repositories, official Qwen2.5 repositories and LM Studio's Gemma 4 repository on Hugging Face and a 31 MB portable llama.cpp Vulkan runtime from GitHub. It verifies pinned SHA-256 hashes before installation. No Hugging Face token is used. Cancelling discards an unfinished file and retains completed files.
 3. Choose **Apply model**. If already installed, you can also choose **Load and check device** to verify acceleration and see how many layers run on the GPU. Click **Run workflow**, choose the example and send it.
-4. **View flow trace** shows the device used. Turn on **Security → Allow local runs only** to prevent cloud requests from other agents in this project.
+4. The run's activity above the answer shows the device used: open the agent's step. Turn on **Security → Allow local runs only** to prevent cloud requests from other agents in this project.
 
 ### Choose how a model runs
 
@@ -249,13 +249,13 @@ Studio opens in **Simple view**: the component list shows agents, tools, knowled
 
 ### Settings on the left, runs on the right
 
-Block settings open in the left column. **Test & deploy** in the header opens the run panel on the right with three tabs: **Test** to chat with the workflow (its **Tests & limits** section holds the test questions and call caps), **Inspect** for run history, and **Deploy** to publish the workflow and set where it runs. Both sides can stay open, so you can change an agent's instructions and test again without switching. The code view uses the right side too: opening it closes the run panel, and running closes the code.
+Block settings open in the left column. **Test & deploy** in the header opens the run panel on the right with two tabs: **Test** to chat with the workflow and **Deploy** to publish it and set where it runs. While a test runs, its activity appears in the chat above the answer, one line per step or tool call, like a coding agent. When the answer arrives it folds to a summary of steps, calls, cost and time. Open it again to expand any step and see what it received, the model request, tool inputs and results; opening a step also outlines its block on the canvas. **Export run** saves the run as JSON. The settings icon next to Send opens **Tests & limits** (test questions and call caps), and the paperclip attaches files. Both sides can stay open, so you can change an agent's instructions and test again without switching. The code view uses the right side too: opening it closes the run panel, and running closes the code.
 
 Drag a sidebar divider to resize it. Double-click to reset it. You can also focus a divider with Tab, use the arrow keys to resize and press Enter to reset. Studio remembers the widths in this browser. On smaller screens, the panels adapt to leave space for the canvas.
 
 Press **/** on the canvas to find a block by name, type, role or model. Select a result to center it. Click the zoom percentage to center the selected block again or use **Fit to view** for the whole workflow. Choose **Expand** beside a long text field to edit it in a larger window.
 
-Select **Test agent** in an agent's settings to run it with just its attached resources. Use **Test & deploy** in the header to test the full flow. The Test tab returns to the workflow unless you are resuming a test of that agent. Both modes use configured services. Their unsent drafts stay separate in this tab until you reload or close it. Changes to the flow clear previous test chats. Inspect shows recorded runs from both modes. Use **Copy** beside an answer to copy the original text and source links.
+Select **Test agent** in an agent's settings to run it with just its attached resources. Use **Test & deploy** in the header to test the full flow. The Test tab returns to the workflow unless you are resuming a test of that agent. Both modes use configured services. Their unsent drafts stay separate in this tab until you reload or close it. Changes to the flow clear previous test chats. Both modes show each run's activity in the chat. Use **Copy** beside an answer to copy the original text and source links.
 
 **Show the agent images and PDFs.** Press **Attach** under the message box in the Test panel, the desktop chat or a deployed chat page to add up to four images (PNG, JPEG, WebP, GIF) or PDF files, 10 MB in all. They go with that message to the agent's model. Claude and OpenAI models read both. Gemini reads images only. DeepSeek and on-device models can't read them yet and say so. Autonomous agents still take any file and also copy it into their sandbox.
 
@@ -333,7 +333,7 @@ In the desktop edition a knowledge base can stay in sync with a folder or a webs
 
 The desktop edition saves projects in workspace.json in your Studio data folder: %LOCALAPPDATA%\Sentinel Studio on Windows, studio-data next to server.js elsewhere, or the folder named by STUDIO_DATA. **Settings → Storage & exports** shows the exact path. The folder stays in place when you install a new version. The previous save is kept as workspace.previous.json. On first start, projects saved in the browser by earlier versions are copied there automatically. Back up the data folder like any other documents folder. Hosted projects are saved on the team server. **File → Export project** lets you choose a file where supported. Other browsers download a JSON snapshot. **File → Open JSON** imports a snapshot in a new tab. Closing a tab moves it to My projects. Use the trash icon there for permanent deletion. Project JSON includes notes and instructions but excludes the API key fields, chat and traces.
 
-Studio always records how information flows through a run. The last 10 runs per tab stay in memory until reload or tab closure. **Inspect** in the run panel lets you view and export a run. Chat and connected memory are kept separately. A trace captures workflow inputs, outputs, skill results, matched notes, model request data and step status. It does not expose provider internals. Exported files may contain sensitive data.
+Studio always records how information flows through a run. The last 10 runs per tab stay in memory until reload or tab closure. Each run's activity in the test chat lets you view and export it. Chat and connected memory are kept separately. A trace captures workflow inputs, outputs, skill results, matched notes, model request data and step status. It does not expose provider internals. Exported files may contain sensitive data.
 
 The desktop edition uses loopback only. Workspace files and exported files are unencrypted at the application layer. The permission dialog is a user interface control. The prototype has no enterprise policy service or Sentinel Verify, Live or Guard integration. Use sample data.
 
@@ -533,7 +533,7 @@ This importer supports scalar URL parameters, flat text fields in JSON bodies an
 
 ### Harness
 
-The quickest place is **Tests & limits** at the top of **Test & deploy → Test**, which shows the model and tool call caps and the test questions, with **More test configurations** for the full harness. Studio fills in a cap of 100 model calls per run for workflows with an AI model, and uses the workflow's sample questions as tests, so **Deploy** works without extra setup. Change both before publishing if you need tighter control. The full harness is also under **Settings → Tests & limits**. The harness uses the same engine as normal runs. Set a model call and tool call budget per run. Zero disables the corresponding calls. Blank keeps the existing workflow controls. A call budget counts invocations, not network requests, tokens or spending. Each autonomous tool invocation counts, including planning, file listings, and failed executions. When a budget is set, autonomous agents at the same stage run one at a time so they share the remaining allowance. Standalone local functions do not consume tool calls. Save settings to apply budgets to workflow runs and future deployments.
+The quickest place is the settings icon next to Send in **Test & deploy → Test**, which opens **Tests & limits** with the model and tool call caps and the test questions, with **More test configurations** for the full harness. Studio fills in a cap of 100 model calls per run for workflows with an AI model, and uses the workflow's sample questions as tests, so **Deploy** works without extra setup. Change both before publishing if you need tighter control. The full harness is also under **Settings → Tests & limits**. The harness uses the same engine as normal runs. Set a model call and tool call budget per run. Zero disables the corresponding calls. Blank keeps the existing workflow controls. A call budget counts invocations, not network requests, tokens or spending. Each autonomous tool invocation counts, including planning, file listings, and failed executions. When a budget is set, autonomous agents at the same stage run one at a time so they share the remaining allowance. Standalone local functions do not consume tool calls. Save settings to apply budgets to workflow runs and future deployments.
 
 Use up to 200 test inputs. Type them, choose **Import chats**, or **Import CSV** with the columns input, expected and check (the check names a type below; Contains if blank). **Export CSV** saves them for editing in a spreadsheet. Cloud models run four cases at a time; on-device models run one at a time. Results show tokens and estimated cost per case, and the summary shows average time and cost per chat.
 

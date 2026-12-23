@@ -7,47 +7,99 @@ function webExample(g){
 }
 const sample=()=>webExample(graph)||graph.sample||(graph.nodes.some(n=>n.type==='knowledge'&&n.value.includes('Sentinel Studio'))?'How do I build an agent?':'What can you help me with?')
 const plan=()=>createWorkflow(graph).plan()
-function traceDialog(id=selected){
- if(busy)return
- if(!node(id))id=undefined
- mode='inspect';selected=id;link=null
- const p=$('panel')
- if(!$('codePane').hidden)toggleCode(false)
- p.hidden=false;p.className='chat'
- p.innerHTML=heading('Run history',icon('Workflow',16))+'<div class="scroll section">'+`<p>Traces include prompts, notes, memory and answers. Each tab keeps its last 10 runs until reload. Chat and connected memory work separately.</p>
- <div id="traceBody"></div></div>`
- p.querySelector(".close").onclick=closeRun
- panelTabs("Inspect",id);draw();fit()
- renderTrace()
-}
-function traceStep(e,index){
+// Each test run shows its activity in the chat, like a coding agent: one line per workflow step or tool call,
+// filled in live and folded to a summary when the answer arrives. Details load only when a line is opened.
+function traceDetail(e){
  const section=(title,content)=>'<b>'+esc(title)+'</b><pre>'+esc(content)+'</pre>'
- if(e.status==='Skipped')return '<details><summary>'+esc(e.name)+' · Skipped</summary><p>No active incoming path.</p></details>'
+ if(e.status==='Skipped')return '<p>No active incoming path.</p>'
  const detail=(e.revision?section('Evidence ledger',e.revision.ledger)+section('Report instructions',e.revision.request.instructions):'')+(e.routing?section(e.routing.method,e.routing.topics.join(' · ')||'No match')+section('Skipped paths',e.routing.skipped.join(', ')||'None'):'')+
    (e.tools||[]).map(t=>section(t.name+' · '+t.query,t.result.answer)).join('')+(e.assignments?section('Task history',e.assignments.map(r=>'Round '+r.round+' · '+r.worker+' · '+r.task).join('\n')):'')+(e.review?section('Review',e.review):'')+(e.memory?section('Memory',e.memory):'')
- const inputs=e.incoming.length?e.incoming.map(m=>section('From '+m.from,m.value)).join(''):section('Your question',e.input)
+ const inputs=e.incoming?.length?e.incoming.map(m=>section('From '+m.from,m.value)).join(''):section('Your question',e.input||'')
  const skills=(e.skills||[]).map(s=>section(s.name+' · '+s.action,s.result)).join('')
  const notes=e.sources?.length?section('Matching notes',e.matches):''
  const model=e.request?section(e.request.provider+' · '+e.request.model+(e.device?' · '+e.device:''),e.request.instructions)+
-   (e.request.history.length?section('Memory',e.request.history.map(([q,a])=>'You · '+q+'\\nAgent · '+a).join('\\n\\n')):''):''
- const output=e.output===undefined?section('Problem',e.error):section(e.to.length?'Sent to '+e.to.join(', '):e.routing?'No matching path':'Result',e.output)
- return `<details ${index===0?'open':''}><summary>${index+1}. ${esc(e.name)} · ${esc(e.status)} · ${e.ms} ms</summary>
-   ${inputs+detail+skills+notes+model+(e.autonomous?.steps||[]).map(s=>section([s.branch,s.name,s.status||s.type].filter(Boolean).join(' / '),s.detail)).join('')+output}
-   <details><summary>Technical details</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
- </details>`
+   (e.request.history?.length?section('Memory',e.request.history.map(([q,a])=>'You · '+q+'\nAgent · '+a).join('\n\n')):''):''
+ const output=e.status===undefined?'<p>Still running…</p>':e.output===undefined?section('Problem',e.error||''):section(e.to?.length?'Sent to '+e.to.join(', '):e.routing?'No matching path':'Result',e.output)
+ return inputs+detail+skills+notes+model+output+'<details><summary>Technical details</summary><pre>'+esc(JSON.stringify(e,null,2))+'</pre></details>'
 }
-function renderTrace(){
- const el=$('traceBody')
- if(!tracking()||!traces.length){el.innerHTML='<p>'+(tracking()?'Run an agent to see the steps here.':'Tracking is off.')+'</p>';return}
- el.innerHTML='<select aria-label="Run" id="traceRun">'+traces.map(t=>'<option>'+esc(new Date(t.started).toLocaleTimeString()+' · '+t.project+' · '+t.question.slice(0,36))+'</option>').join('')+'</select><div id="events"></div><div class="actions"><button id="clearTrace">Clear this tab</button><button class="outline" id="exportTrace">Export run</button></div>'
- const current=()=>traces[$('traceRun').selectedIndex]
- function details(){
-   const c=current().counts
-   $('events').innerHTML=(c?'<p>'+c.tasks+' tasks · '+c.models+' model calls · '+c.tools+' lookups'+(c.cost?' · '+esc(c.cost):'')+'</p>':'')+current().steps.map(traceStep).join('')
+const activitySeconds=ms=>ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s'
+function activityRows(trace){
+ const feed=trace.feed||trace.steps.map((e,i)=>({step:i}))
+ return feed.map((item,k)=>{
+   if(item.step!=null){
+     const e=trace.steps[item.step],state=e.status===undefined?'running':['Done','Skipped'].includes(e.status)?e.status.toLowerCase():'failed'
+     const glyph=state==='running'?'LoaderCircle':state==='failed'?'CircleX':'CircleCheck'
+     return '<details class="actRow actStep '+state+'" data-k="'+k+'"><summary>'+icon(glyph,14)+'<b>'+esc(e.name)+'</b><small>'+esc(state==='running'?'Running':e.status)+(e.ms!=null&&state!=='running'?' · '+activitySeconds(e.ms):'')+'</small></summary><div class="actBody"></div></details>'
+   }
+   if(item.tool){
+     const t=item.tool
+     return '<details class="actRow actTool '+t.status+'" data-k="'+k+'"><summary>'+icon(t.status==='running'?'LoaderCircle':t.status==='failed'?'CircleX':'Wrench',13)+'<span>'+esc(t.name)+(t.detail?' · '+esc(String(t.detail).slice(0,90)):'')+'</span>'+(t.branch?'<small>'+esc(t.branch)+'</small>':'')+'</summary><div class="actBody"></div></details>'
+   }
+   return '<div class="actRow actLine"><small>'+esc(item.line.name)+'</small><span>'+esc(item.line.text)+'</span></div>'
+ }).join('')
+}
+function activitySummary(trace){
+ const steps=trace.steps.length
+ if(!trace.finished){
+   const running=trace.steps.filter(e=>e.status===undefined).map(e=>e.name)
+   return icon('LoaderCircle',14)+'<b>'+(running.length?'Running '+esc(running.join(' + ')):'Working')+'…</b>'
  }
- $('traceRun').onchange=details;details()
- $('clearTrace').onclick=()=>{traces=[];session().traces=[];renderTrace()}
- $('exportTrace').onclick=()=>download('flow-trace.json',JSON.stringify(current(),null,2))
+ const c=trace.counts||{}
+ return icon('Workflow',14)+'<b>'+steps+' step'+(steps===1?'':'s')+'</b><small>'+[c.tasks?c.tasks+' tasks':'',c.models?c.models+' model call'+(c.models===1?'':'s'):'',c.tools?c.tools+' tool call'+(c.tools===1?'':'s'):'',c.cost||'',activitySeconds(Date.parse(trace.finished)-Date.parse(trace.started))].filter(Boolean).join(' · ')+'</small>'
+}
+function activityBlock(trace,index){
+ return '<details class="runActivity" data-log="'+index+'"'+(trace.finished?'':' open data-live')+'><summary>'+activitySummary(trace)+'</summary><div class="actList">'+activityRows(trace)+'</div>'+
+   (trace.finished?'<button class="link actExport">'+icon('Download',13)+'Export run</button>':'')+'</details>'
+}
+function fillActivity(row,trace){
+ const item=(trace.feed||trace.steps.map((e,i)=>({step:i})))[+row.dataset.k],body=row.querySelector('.actBody')
+ if(!item||!body)return
+ if(item.step!=null){
+   const e=trace.steps[item.step]
+   body.innerHTML=traceDetail(e)
+   // Opening a step points at its block on the canvas.
+   document.querySelectorAll('.node.traced').forEach(el=>el.classList.remove('traced'))
+   $('n'+e.id)?.classList.add('traced')
+ }else if(item.tool){
+   const t=item.tool
+   body.innerHTML='<b>Input</b><pre>'+esc(JSON.stringify(t.input??{},null,2))+'</pre>'+(t.result!=null?'<b>'+(t.status==='failed'?'Problem':'Result')+'</b><pre>'+esc(t.result.slice(0,20000))+'</pre>':'<p>Still running…</p>')
+ }
+}
+function bindActivity(chat,log){
+ chat._log=log
+ if(chat._bound)return
+ chat._bound=true
+ chat.addEventListener('toggle',e=>{
+   const row=e.target
+   if(!row.matches?.('.actRow[open]'))return
+   const block=row.closest('.runActivity'),trace=chat._log[+block.dataset.log]?.[1]
+   if(trace)fillActivity(row,trace)
+ },true)
+ chat.addEventListener('click',e=>{
+   const button=e.target.closest('.actExport')
+   if(!button)return
+   const trace=chat._log[+button.closest('.runActivity').dataset.log]?.[1]
+   if(trace)download('run-'+trace.started.replace(/[:.]/g,'-')+'.json',JSON.stringify({...trace,feed:undefined},null,2))
+ })
+}
+// Redraws the live block without touching the rest of the chat, keeping opened lines open.
+let activityFrame=0
+function refreshActivity(){
+ if(activityFrame)return
+ activityFrame=requestAnimationFrame(()=>{
+   activityFrame=0
+   const chat=$('chat'),block=chat?.querySelector('.runActivity[data-live]')
+   if(!block)return
+   const trace=chat._log[+block.dataset.log]?.[1]
+   if(!trace)return
+   const near=chat.scrollHeight-chat.scrollTop-chat.clientHeight<60
+   const open=[...block.querySelectorAll('.actRow[open]')].map(row=>row.dataset.k)
+   block.querySelector('summary').innerHTML=activitySummary(trace)
+   const list=block.querySelector('.actList')
+   list.innerHTML=activityRows(trace)
+   for(const k of open){const row=list.querySelector('[data-k="'+k+'"]');if(row){row.open=true;fillActivity(row,trace)}}
+   if(near)chat.scrollTop=chat.scrollHeight
+ })
 }
 function researchAnswer(answer){
  const split=answer.lastIndexOf('\n\n## Sources\n\n')
@@ -93,7 +145,8 @@ function chatLines(s){
 }
 function renderChat(log=messages){
  const desk=$('panel').classList.contains('researchDesk'),chat=$('chat')
- chat.innerHTML=log.map(([k,s])=>'<div class="'+k+'">'+(desk&&k==='msg'?researchAnswer(s):k==='msg'?chatText(s):esc(s))+'</div>').join('')
+ chat.innerHTML=log.map(([k,s],i)=>k==='steps'?activityBlock(s,i):'<div class="'+k+'">'+(desk&&k==='msg'?researchAnswer(s):k==='msg'?chatText(s):esc(s))+'</div>').join('')
+ bindActivity(chat,log)
  // Copy the original response, including Markdown and unshortened source links.
  const labels=chat.querySelectorAll('.small')
  let index=0
@@ -189,10 +242,13 @@ function run(target){
  if(online.length)names.push(...new Set(online.map(t=>t.value==='Web research'?(t.searchProvider==='Tavily'||t.searchProvider!=='Public sources'&&hasKey('Tavily')?'Web research · Tavily':'Web research · DuckDuckGo and the pages it finds') :t.value==='Plugin'?t.name+' · '+pluginLabel(t)+' receives the tool inputs':t.value==='MCP tool'?'MCP · '+t.mcpName+' receives the input or generated query':t.value==='HTTP API'?t.name+' · '+(t.method==='POST'?'POST':'GET')+' '+((t.url||'').match(/^https?:\/\/([^/?#]+)/)?.[1]||'API')+' receives the input':t.value+' · online tool')))
   const localAuto=agents.length===1&&agents[0].allowDirect&&agents[0].toolMode==='Automatic'&&provider(modelFor(agents[0]))==='On device'&&online.length&&
     project.nodes.every(n=>['agent','tool','input','output','memory','knowledge','note'].includes(n.type))&&online.every(t=>assistantCapabilities().some(m=>m.name===t.value))
- p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'<details class="testLimits"><summary>Tests &amp; limits</summary></details>')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions">'+(project.nodes.some(n=>n.toolMode==='Autonomous')?'<button class="outline" id="attachData" title="Attach images, PDF files or data files such as CSV, Excel and JSON, 25 MB in all">'+icon('FileUp',16)+'Attach</button><input type="file" id="dataInput" multiple hidden>':'<button class="outline" id="attachData" title="Attach images or PDF files for models that can read them: up to four, 10 MB in all">'+icon('FileUp',16)+'Attach</button><input type="file" id="dataInput" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden>')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
+ p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="testSettingsBox" hidden></div><div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions"><button class="outline iconOnly" id="testSettings" title="Tests & limits" aria-label="Tests & limits" aria-expanded="false">'+icon('Settings2',16)+'</button>'+(project.nodes.some(n=>n.toolMode==='Autonomous')?'<button class="outline iconOnly" id="attachData" aria-label="Attach files" title="Attach images, PDF files or data files such as CSV, Excel and JSON, 25 MB in all">'+icon('Paperclip',16)+'</button><input type="file" id="dataInput" multiple hidden>':'<button class="outline iconOnly" id="attachData" aria-label="Attach files" title="Attach images or PDF files for models that can read them: up to four, 10 MB in all">'+icon('Paperclip',16)+'</button><input type="file" id="dataInput" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden>')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
  panelTabs('Test',selected)
- // The test questions and call caps used by tests and deployments sit with the test chat.
- p.querySelector('.testLimits')?.append(releaseSettings())
+ // The test questions and call caps used by tests and deployments open from the settings icon by Send.
+ if($('testSettings')){
+   $('testSettingsBox').append(releaseSettings())
+   $('testSettings').onclick=()=>{const box=$('testSettingsBox');box.hidden=!box.hidden;$('testSettings').setAttribute('aria-expanded',String(!box.hidden))}
+ }
  if($('attachData'))dataAttachments(project)
  if(!warning&&!teamSession&&location.protocol!=='file:')connectNotice(p,agents)
  const writer=agents.find(n=>n.behavior==='Report')
@@ -305,7 +361,7 @@ function dataAttachments(project){
  }
 }
 // An autonomous agent works on the Studio server. Its steps stream in as they happen; the answer comes at the end.
-async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,updateCounts=()=>{},run,testing=false}){
+async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,updateCounts=()=>{},run,testing=false,toolCall}){
  const model=modelFor(n),request={provider:provider(model),model:modelId(model)}
  // Skills saved in My blocks and read-only tools from My tools are available too, besides what is attached.
  const skills=[...payload.skills]
@@ -323,6 +379,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  const names={spawn_agent:'Delegating',install_package:'Installing package',find_skills:'Finding skills',fetch_skill:'Fetching skill',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',run_python:'Running code',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
  let buffer='',final
+ const calls=new Map()
  for(;;){
    const {done,value}=await reader.read()
    if(done)break
@@ -337,7 +394,15 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      else if(e.type==='tool'){
        run.lookupStarted()
        const i=e.input||{},detail=i.role||i.package||i.source||i.query||i.url||i.path||i.name||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')||''
-       say((e.branch?e.branch+' / ':'')+(names[e.name]||e.name)+(detail?' · '+String(detail).slice(0,90):''))
+       if(toolCall){
+         const item={name:n.name+' · '+(names[e.name]||e.name),detail,input:e.input,branch:e.branch||'',status:'running'},key=e.name+'|'+(e.branch||'')
+         if(!calls.has(key))calls.set(key,[])
+         calls.get(key).push(item);toolCall(item)
+       }else say((e.branch?e.branch+' / ':'')+(names[e.name]||e.name)+(detail?' · '+String(detail).slice(0,90):''))
+     }
+     else if(e.type==='result'&&toolCall&&calls.get(e.name+'|'+(e.branch||''))?.length){
+       const item=calls.get(e.name+'|'+(e.branch||'')).shift()
+       item.status=e.error?'failed':'done';item.result=String(e.text||'');toolCall(null)
      }
      else if(e.type==='result'&&e.error)say('Problem · '+e.text.split('\n').find(l=>l.trim()&&!/^(Failed|Errors:)/.test(l))?.slice(0,120))
      else if(e.type==='plan')say('Plan · '+e.steps.map(s=>(s.status==='done'?'✓ ':s.status==='in_progress'?'→ ':'')+s.title).join(' · ').slice(0,300))
@@ -615,7 +680,8 @@ async function execute(levels,q,project,log,memory,cache,permission){
  for(const el of [$('library'),document.querySelector('header'),$('workspace')])el.inert=true
  document.body.classList.add('running');clearActivity()
  $('panel').querySelector('.close').disabled=true
- $('query').value='';$('query').dispatchEvent(new Event('input'));$('send').textContent='Stop';log.push(['msg user',q]);renderChat(log);draw()
+ if(trace)trace.feed=[]
+ $('query').value='';$('query').dispatchEvent(new Event('input'));$('send').textContent='Stop';log.push(['msg user',q]);if(trace)log.push(['steps',trace]);renderChat(log);draw()
  $('panel').querySelectorAll('.panelTabs button,#fullTest,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=true)
  $('debugMode').disabled=true
  const board=$('taskBoard'),pause=$('pauseRun')
@@ -642,15 +708,9 @@ async function execute(levels,q,project,log,memory,cache,permission){
    signal.throwIfAborted()
  }
  const counts={models:0,tools:0,tasks:0},spend=costMeter()
- const counter=document.createElement('small')
- board.before(counter)
- counter.className='totals'
- const updateCounts=()=>{counter.textContent=(counts.tasks?counts.tasks+' tasks · ':'')+counts.models+' model calls · '+counts.tools+' tool calls'+(costLabel(spend)?' · '+costLabel(spend):'')}
- const activity=(n,detail)=>{
-   const entry=document.createElement('div')
-   entry.innerHTML='<b>'+esc(n.name)+'</b><small>'+esc(detail)+'</small>'
-   board.append(entry);board.scrollTop=board.scrollHeight
- }
+ const updateCounts=()=>{if(trace)trace.counts={...counts,cost:costLabel(spend)}}
+ const activity=(n,detail)=>{if(trace){trace.feed.push({line:{name:n.name,text:detail}});refreshActivity()}}
+ const toolCall=item=>{if(trace&&item)trace.feed.push({tool:item});refreshActivity()}
  const running=new Set()
  let declined=false
  const askOnline=permission&&confirmToolUse(permission.names,signal)
@@ -683,7 +743,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
    lookupStarted(){counts.tools++;updateCounts()},
    async autonomous(n,payload,event,run){
      await gate()
-     return requestAutonomous(n,payload,signal,{activity,spend,counts,updateCounts,run})
+     return requestAutonomous(n,payload,signal,{activity,spend,counts,updateCounts,run,toolCall})
    },
    afterStage:(level,results,paths)=>$('debugMode').checked?inspectStage(level,results,paths,signal):undefined,
    delay:()=>new Promise(resolve=>setTimeout(resolve,260)),
@@ -691,7 +751,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      if(job){counts.tasks++;updateCounts()}
      if(job)$('n'+n.id)?.classList.remove('skipped','done')
      if(job)activity(n,'Round '+job.round+' · '+job.task.slice(0,100))
-     if(event)trace.steps.push(event)
+     if(event&&trace){trace.steps.push(event);trace.feed.push({step:trace.steps.length-1});refreshActivity()}
      if(!active)return
      running.add(n.name)
      $('progress').textContent='Running '+[...running].join(' + ')+'…'
@@ -703,6 +763,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
    },
    finish(n,status){
      running.delete(n.name)
+     refreshActivity()
      const el=$('n'+n.id)
      if(!el)return
      el.classList.remove('active')
@@ -713,7 +774,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
    },
    rejected(n,draft){
      $('n'+n.id).classList.add('failed')
-     if(trace)trace.steps.push({name:n.name,id:n.id,status:'Declined',input:draft,incoming:[],to:[],error:'Stopped by reviewer',ms:0})
+     if(trace){trace.steps.push({name:n.name,id:n.id,status:'Declined',input:draft,incoming:[],to:[],error:'Stopped by reviewer',ms:0});trace.feed.push({step:trace.steps.length-1});refreshActivity()}
    }
  }
  try{
@@ -741,26 +802,16 @@ async function execute(levels,q,project,log,memory,cache,permission){
  finally{
    if(cache)$('reusePapers').disabled=false
    if($('planSearches'))$('planSearches').disabled=!!reuse
-   // The run's steps stay available, folded, until the next message; skill offers stay open.
- const steps=[...board.children].filter(el=>el.tagName==='DIV'&&!el.classList.contains('proposal'))
- const proposals=[...board.querySelectorAll('.proposal')]
- pause.hidden=true
- if(steps.length){const fold=document.createElement('details');fold.className='runSteps';updateCounts();fold.innerHTML='<summary>Steps · '+steps.length+' <small class="runTotals">'+esc(counter.textContent)+'</small></summary>';fold.append(...steps);board.replaceChildren(fold,...proposals)}
- else if(counts.models){updateCounts();const line=document.createElement('small');line.className='runTotals';line.textContent=counter.textContent;board.replaceChildren(line,...proposals)}
- else board.replaceChildren(...proposals)
- counter.remove()
-   if(trace)trace.counts={...counts,cost:costLabel(spend)}
+   // The activity block folds to a summary in the chat; skill offers stay open below it.
+   pause.hidden=true
+   if(trace){trace.counts={...counts,cost:costLabel(spend)};trace.finished=new Date().toISOString()}
    busy=false;$('panel').querySelectorAll('.panelTabs button,#fullTest,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=false);$('debugMode').disabled=false
    document.querySelectorAll('.flowing').forEach(l=>l.classList.remove('flowing'))
    for(const el of [$('library'),document.querySelector('header'),$('workspace')])el.inert=false
  document.body.classList.remove('running')
    $('panel').querySelector('.close').disabled=false
    $('progress').replaceChildren()
-   if(trace){
-     traces.unshift(trace);traces.length=Math.min(traces.length,10)
-     $('progress').innerHTML='<button data-trace>'+icon('Workflow',16)+'View flow trace · '+trace.steps.length+' steps</button>'
-     $('progress').firstChild.onclick=()=>traceDialog(selected)
-   }
+   if(trace){traces.unshift(trace);traces.length=Math.min(traces.length,10)}
    if(reportText){
      const saveReport=document.createElement('button')
      saveReport.className='outline';saveReport.id='saveReport'

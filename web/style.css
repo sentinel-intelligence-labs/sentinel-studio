@@ -668,3 +668,31 @@ body.running :is(#panel,#settings) #compose .example,body.running :is(#panel,#se
 .testLimits{font-size:13px}.testLimits>summary{cursor:pointer;color:#2052a4;font-weight:600}
 .testLimits .releaseSettings{margin-top:8px}.testLimits .releaseSettings>p{margin:4px 0 8px}
 .deployPanel>.scroll{padding:16px}
+/* Run activity in the test chat: one line per step or tool call, expandable for details */
+.runActivity{margin:8px 0;border:1px solid var(--line);border-radius:9px;background:#fafbfe;font-size:12.5px}
+.runActivity>summary{display:flex;align-items:center;gap:7px;padding:7px 10px;cursor:pointer;color:#3c4a63;list-style:none}
+.runActivity>summary::-webkit-details-marker{display:none}
+.runActivity>summary small{color:var(--muted);margin-left:auto;text-align:right}
+.runActivity[data-live]>summary svg{animation:spin 1s linear infinite;color:var(--blue)}
+.actList{border-top:1px solid var(--line);padding:4px 0;max-height:46dvh;overflow:auto}
+.actRow{padding:0 10px}
+.actRow>summary{display:flex;align-items:center;gap:7px;padding:4px 0;cursor:pointer;list-style:none;min-width:0}
+.actRow>summary::-webkit-details-marker{display:none}
+.actRow>summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.actRow>summary small{color:var(--muted);margin-left:auto;white-space:nowrap}
+.actStep.done>summary svg,.actTool.done>summary svg{color:#208773}
+.actRow.failed>summary svg{color:#c2410c}
+.actRow.running>summary svg{animation:spin 1s linear infinite;color:var(--blue)}
+.actRow.skipped{opacity:.6}
+.actTool{padding-left:28px}
+.actLine{display:flex;gap:7px;padding:3px 10px 3px 31px;color:#4a5872}
+.actLine small{color:var(--muted);white-space:nowrap}
+.actBody{padding:4px 0 8px 21px;font-size:12px}
+.actBody pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:white;border:1px solid var(--line);border-radius:6px;padding:7px;margin:3px 0 8px}
+.actExport{margin:0 10px 8px;font-size:12px;gap:5px;padding:2px 0}
+@keyframes spin{to{transform:rotate(360deg)}}
+.node.traced{outline:3px solid #93b1ff;outline-offset:3px}
+#panel .runActions .iconOnly{flex:none;padding:9px}
+#testSettingsBox{flex:none;margin:6px 14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;max-height:45dvh;overflow:auto;background:#fafbfe}
+#testSettingsBox .releaseSettings>p:first-child{margin-top:0}
+#panel .section:empty{display:none}

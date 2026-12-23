@@ -780,21 +780,20 @@ function expandGroup(n){
  for(const m of folded(n).members)m.expanded=true
  show(n.id);fit()
 }
-// The run panel's tabs: chat with the workflow, look back at runs, and set what tests and deployments check.
+// The run panel's tabs: test the workflow, with each run's activity in the chat, and deploy it.
 function panelTabs(active,id){
  const root=$('panel'),target=node(id)||node(session().testTarget)
  const tabs=document.createElement('div')
  const testAgent=target?.type==='agent'&&target.behavior!=='Supervisor'&&session().testTarget===target.id
  tabs.className='panelTabs'
- for(const name of ['Test','Inspect','Deploy']){
+ for(const name of ['Test','Deploy']){
    const b=document.createElement('button')
    b.textContent=name
-   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Inspect'?'Inspect run history':'Publish this workflow and set up where it runs'
+   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):'Publish this workflow and set up where it runs'
    b.setAttribute('aria-pressed',String(name===active))
    b.onclick=()=>{
      if(busy||name===active)return
-     if(name==='Inspect')traceDialog(target?.id)
-     else if(name==='Test')run(testAgent?target:undefined)
+     if(name==='Test')run(testAgent?target:undefined)
      else deploy()
    }
    tabs.append(b)

@@ -80,11 +80,11 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  assert.equal(await width('#panel'),original+180)
  await p.locator('#rightResize').press('ArrowRight')
  assert.equal(await width('#panel'),original+164)
- // The Test tab carries the test questions and call caps that deployments check.
- await c('.testLimits summary')
+ // The settings icon by Send opens the test questions and call caps that deployments check.
+ await c('#testSettings')
  assert.ok(await p.isVisible('#panel [data-cap=models]'))
  await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#deploySetup')
- await c('.panelTabs button:has-text("Inspect")');await c('.panelTabs button:has-text("Test")')
+ await c('.panelTabs button:has-text("Test")')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
  await c('#findBlock');await f('#blockSearch','9B');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
@@ -249,7 +249,10 @@ await c('#newTab');await c('#startAgent');await c('#browseResources');await c('#
 await c('#run');await f('#query','Refunds');await c('#send')
 await p.waitForFunction(()=>document.querySelector('#chat')?.innerText.includes('30 days'))
 assert.ok(await p.isVisible('button[aria-label="Copy response"]'))
-await c('.panelTabs button:has-text("Inspect")');console.log('advanced and local run OK')
+// Each run's activity sits in the chat, folded to a summary; steps open to show their details.
+assert.match(await txt('.runActivity>summary'),/step/)
+await c('.runActivity>summary');await c('.actStep>summary');await p.waitForSelector('.actStep .actBody pre')
+console.log('advanced and local run OK')
 await c('#panel .close')
 await c('#run');await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#releaseTarget')
 // Schedules: add one, save it with the project, then remove it again.
