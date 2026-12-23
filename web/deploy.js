@@ -828,7 +828,7 @@ function releaseSettings(){
  box.innerHTML='<p>Used when you test and deploy this workflow.</p><div class="hLimits">'+
    ['models','tools'].map(k=>'<label class="field">'+(k==='models'?'Model calls':'Tool calls')+' per run<input type="number" min="0" max="500" data-cap="'+k+'" value="'+esc(graph.budget?.[k]??'')+'" placeholder="No limit"></label>').join('')+'</div>'+
    '<p>'+cases.length+' test question'+(cases.length===1?'':'s')+(cases.length?' · '+esc(cases[0].input.slice(0,80))+(cases.length>1?' …':''):'')+'</p>'+
-   '<button class="outline full" id="editTests">Edit tests &amp; limits</button>'
+   '<button class="outline full" id="editTests">More test configurations</button>'
  for(const input of box.querySelectorAll('[data-cap]'))input.onchange=()=>{
    const v=input.value.trim(),k=input.dataset.cap
    if(v&&!(Number.isInteger(+v)&&+v>=0&&+v<=500)){input.value=graph.budget?.[k]??'';toast('Use a whole number from 0 to 500.');return}
