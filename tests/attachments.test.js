@@ -1,0 +1,98 @@
+// Images and PDF files attached to a chat message reach models that can read them, in each provider's format.
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
+const {checkAttachments,chatCompletion,agentTurn,deploymentSpec,createAgentServer}=require('../web/runtime/remote')
+
+const png={name:'chart.png',type:'image/png',data:'iVBORw0KGgo='}
+const pdf={name:'report.pdf',type:'application/pdf',data:'JVBERi0xLjQ='}
+
+function capture(t,reply){
+  const sent=[],real=global.fetch
+  global.fetch=async(url,init)=>{sent.push({url:String(url),body:JSON.parse(init.body)});return new Response(JSON.stringify(reply(String(url))),{status:200,headers:{'Content-Type':'application/json'}})}
+  t.after(()=>{global.fetch=real})
+  return sent
+}
+const claudeReply={content:[{type:'text',text:'A bar chart'}],stop_reason:'end_turn',usage:{input_tokens:5,output_tokens:3}}
+const openaiReply={choices:[{message:{role:'assistant',content:'A bar chart'},finish_reason:'stop'}],usage:{prompt_tokens:5,completion_tokens:3}}
+
+test('attachments are checked: images and PDF files only, up to four and 10 MB in all',()=>{
+  assert.deepEqual(checkAttachments([{...png,extra:1}]),[png])
+  assert.equal(checkAttachments([]),undefined)
+  assert.equal(checkAttachments(undefined),undefined)
+  assert.throws(()=>checkAttachments([png,png,png,png,png]),/up to four/)
+  assert.throws(()=>checkAttachments([{...png,type:'text/html'}]),/images or PDF/)
+  assert.throws(()=>checkAttachments([{...png,data:'not base64!'}]),/images or PDF/)
+  assert.throws(()=>checkAttachments([{...png,data:'A'.repeat(15e6)}]),/10 MB/)
+})
+
+test('each provider gets the files in its own format, and models that cannot read them say so',async t=>{
+  const sent=capture(t,url=>url.includes('anthropic')?claudeReply:openaiReply)
+  const base={instructions:'Describe it.',input:'What does this show?',passages:'',limit:200,images:[png,pdf]}
+  let reserved
+  assert.equal((await chatCompletion({...base,provider:'Anthropic',model:'claude-sonnet-5-5'},'k',undefined,undefined,undefined,text=>reserved=text)).answer,'A bar chart')
+  const claude=sent.at(-1).body.messages.at(-1).content
+  assert.deepEqual(claude.map(p=>p.type),['image','document','text'])
+  assert.equal(claude[0].source.media_type,'image/png')
+  assert.ok(reserved.length<20000,'an attachment counts as a fixed amount toward spending limits')
+  await chatCompletion({...base,provider:'OpenAI',model:'gpt-5'},'k')
+  const openai=sent.at(-1).body.messages.at(-1).content
+  assert.deepEqual(openai.map(p=>p.type),['text','image_url','file'])
+  assert.match(openai[1].image_url.url,/^data:image\/png;base64,/)
+  assert.equal(openai[2].file.filename,'report.pdf')
+  await chatCompletion({...base,images:[png],provider:'Gemini',model:'gemini-3-flash'},'k')
+  assert.deepEqual(sent.at(-1).body.messages.at(-1).content.map(p=>p.type),['text','image_url'])
+  await assert.rejects(chatCompletion({...base,provider:'Gemini',model:'gemini-3-flash'},'k'),/Gemini can't read PDF/)
+  await assert.rejects(chatCompletion({...base,provider:'DeepSeek',model:'deepseek-v4'},'k'),/DeepSeek models can't read/)
+  const count=sent.length
+  await chatCompletion({...base,images:undefined,provider:'OpenAI',model:'gpt-5'},'k')
+  assert.equal(typeof sent.at(-1).body.messages.at(-1).content,'string')
+  assert.equal(sent.length,count+1)
+})
+
+test('an autonomous agent gets the files with its task message only',async t=>{
+  const sent=capture(t,url=>url.includes('anthropic')?claudeReply:openaiReply)
+  const conversation=[{role:'user',content:'Earlier question'},{role:'assistant',text:'Earlier answer'},{role:'user',attach:true,content:'Read the chart'},{role:'user',content:'Continue'}]
+  await agentTurn({provider:'OpenAI',model:'gpt-5',instructions:'Help.',conversation,images:[png]},'k')
+  const users=sent.at(-1).body.messages.filter(m=>m.role==='user')
+  assert.deepEqual(users.map(m=>typeof m.content),['string','object','string'])
+  assert.equal(users[1].content[1].type,'image_url')
+  await agentTurn({provider:'Anthropic',model:'claude-sonnet-5-5',instructions:'Help.',conversation,images:[png]},'k')
+  const parts=sent.at(-1).body.messages.filter(m=>m.role==='user').map(m=>m.content.map(p=>p.type).join('+'))
+  assert.deepEqual(parts,['text','image+text','text'])
+})
+
+test('the workflow sends the files with calls about the question, not with unrelated calls',async()=>{
+  const project={name:'Look',nodes:[{id:'i',type:'input'},{id:'a',type:'agent',name:'Viewer',model:'openai:gpt-5'},{id:'o',type:'output'}],edges:[['i','a'],['a','o']]}
+  const seen=[]
+  const it=deploymentSpec(project).workflow.execute('What does this chart show?',new Map(),{signal:new AbortController().signal,images:[png],
+    generate:async r=>{seen.push(r.images);return 'A bar chart'}})
+  assert.equal((await it.next()).value.answer,'A bar chart')
+  assert.deepEqual(seen,[[png]])
+})
+
+test('the agent server takes attachments with a chat message and refuses bad ones',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  fs.mkdirSync(path.join(dir,'data'))
+  fs.writeFileSync(path.join(dir,'chat.html'),'<p>chat</p>')
+  fs.writeFileSync(path.join(dir,'data','workflow.json'),JSON.stringify({name:'Look',nodes:[{id:'i',type:'input'},{id:'a',type:'agent',name:'Viewer',model:'claude:claude-sonnet-5-5'},{id:'o',type:'output'}],edges:[['i','a'],['a','o']]}))
+  const key='a'.repeat(40)
+  const server=createAgentServer({AGENT_TOKEN:key,ANTHROPIC_API_KEY:'k'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  t.after(()=>server.close())
+  const url='http://127.0.0.1:'+server.address().port+'/chat'
+  const real=global.fetch,sent=[]
+  global.fetch=async(target,init)=>{
+    if(String(target).startsWith('http://127.0.0.1'))return real(target,init)
+    sent.push(JSON.parse(init.body));return new Response(JSON.stringify(claudeReply),{status:200,headers:{'Content-Type':'application/json'}})
+  }
+  t.after(()=>{global.fetch=real})
+  const post=body=>real(url,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const ok=await post({message:'What does this show?',attachments:[png]})
+  assert.equal((await ok.json()).answer,'A bar chart')
+  assert.equal(sent.at(-1).messages.at(-1).content[0].type,'image')
+  const bad=await post({message:'And this?',attachments:[{...png,type:'text/html'}]})
+  assert.equal(bad.status,400)
+  assert.match((await bad.json()).error,/images or PDF/)
+})

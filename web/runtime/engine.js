@@ -1212,8 +1212,12 @@ function webGreeting(text){
 async function* execute(question,history,hooks){
  const original=hooks
  let modelCalls=0,toolCalls=0,limitError
+ // Images or PDF files attached to the question go to every model call that works on the question itself.
+ const images=Array.isArray(original.images)&&original.images.length?original.images:null
+ const sees=text=>images&&String(text||'').includes(String(question).trim())
  hooks={...original,get signal(){return original.signal},
    async generate(request,...args){
+     if(sees(request.input)&&!request.images)request={...request,images}
      const context=graph.budget?.context
      const size=[request.input,request.instructions,request.passages,...(request.history||[]).flat()].reduce((n,v)=>n+(v?.length||0),0)
      // Autonomous turns (with a conversation) manage their own context.
@@ -1452,7 +1456,7 @@ async function* execute(question,history,hooks){
          steps=Math.min(steps,left-1)
        }
        const rules=n.systemPrompt?.trim()
-       const result=await hooks.autonomous(n,{task:text,hasRules:!!rules,history:remembers(n)?history.get(n.id)||[]:[],
+       const result=await hooks.autonomous(n,{task:text,...(sees(text)?{images}:{}),hasRules:!!rules,history:remembers(n)?history.get(n.id)||[]:[],
          instructions:[n.role&&n.role!=='Custom'?'Role: '+n.role:'',n.instructions||'',rules?'\nMandatory agent rules for every response:\n'+rules+'\nCheck the final answer against these rules, including its exact format, before sending.' : ''].filter(Boolean).join('\n'),
          skills:list.filter(s=>s.type==='skill'&&s.value==='Markdown instructions'&&s.guide?.trim()).map(s=>({name:s.name,description:s.description||'',guide:s.guide})),
          blocks:list.filter(t=>t.type==='tool'),

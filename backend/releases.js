@@ -1,6 +1,6 @@
 // Desktop-only publisher. Never mounts on the hosted team server.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer}=require('../web/runtime/remote')
+const {deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments}=require('../web/runtime/remote')
 const security=require('./security')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
@@ -107,6 +107,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      const out=await device.generate(r.model,agentMessages(r),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:r.limit||4096,temperature:r.temperature??0.2})
      return agentReply(out.message,out.usage)
    }
+   if(r.images&&r.provider==='On device')throw Error('On-device models can\'t see images or PDF files yet. Choose a Claude, Gemini or OpenAI model for this agent.')
    if(r.provider!=='On device'){
      if(!env)throw Error('Only installed models are supported.')
      return generateForServer(settings,r,signal)
@@ -170,7 +171,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    let body='',data
    try{
      req.setEncoding('utf8')
-     for await(const chunk of req){body+=chunk;if(body.length>(admin?4100000:520000))return json(413,{error:'Request too large.'})}
+     for await(const chunk of req){body+=chunk;if(body.length>(admin?4100000:15e6))return json(413,{error:'Request too large.'})}
      data=JSON.parse(body)
      if(!data||typeof data!=='object')throw Error()
    }catch{return json(400,{error:'Invalid request.'})}
@@ -191,6 +192,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(data.review){
        if(typeof data.approved!=='boolean'||typeof data.text!=='string'||data.text.length>250000)return json(400,{error:'Choose a review action.'})
      }else if(typeof data.message!=='string'||!data.message.trim()||data.message.length>20000)return json(400,{error:'Enter a message of up to 20,000 characters.'})
+     try{checkAttachments(data.attachments)}catch(e){return json(400,{error:e.message})}
      if((inflight.get(id)||0)>=4)return json(429,{error:'Busy. Try again shortly.'})
      if(!running.has(id))running.set(id,await compile(r.versions.find(v=>v.number===r.live).project))
      const spec=running.get(id),settings=env?await env():{}

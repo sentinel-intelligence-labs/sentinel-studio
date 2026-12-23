@@ -9,16 +9,33 @@ button:disabled{opacity:.5;cursor:default}#send{background:#2d60ee;color:white;b
 section{overflow:auto;flex:1;padding:10px 4px}p{padding:16px 20px;max-width:93%;overflow-wrap:anywhere;white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:14px}
 .user{background:#e4edff;margin-left:auto;width:fit-content}form{padding:12px;border:1px solid #c9d9ef;background:white;border-radius:16px;box-shadow:0 6px 18px #2547770b}
 textarea{font:inherit;border:0;flex:1;min-width:0;resize:vertical;max-height:46dvh}footer{padding:10px 2px;color:#567095;font-size:13px;justify-content:space-between}
-#status{color:#9b4108;padding:8px 0}.steps{padding:8px 20px;margin:0 0 12px;max-width:93%;background:white;border-radius:14px;color:#476082;font-size:14px}.steps summary{cursor:pointer}.steps ol{margin:6px 0 0;padding-left:22px}h1{text-align:center;font-size:28px;margin-top:15vh}#empty{text-align:center;color:#617898}
+#status{color:#9b4108;padding:8px 0}.attach{cursor:pointer;padding:10px 12px;border:1px solid #d2deed;border-radius:9px;font-weight:600;color:#2353a1;font-size:14px}.link{border:0;padding:0 4px;background:none;color:#2353a1;text-decoration:underline}#attached{padding:4px 2px 0}.steps{padding:8px 20px;margin:0 0 12px;max-width:93%;background:white;border-radius:14px;color:#476082;font-size:14px}.steps summary{cursor:pointer}.steps ol{margin:6px 0 0;padding-left:22px}h1{text-align:center;font-size:28px;margin-top:15vh}#empty{text-align:center;color:#617898}
 @media(max-width:560px){header,form{flex-wrap:wrap}textarea{flex-basis:100%}header b{font-size:15px}main{padding:10px}}
 </style>
 <main><header><b id="name">Sentinel Studio</b><span id="version"></span><button id="reset">New chat</button></header>
 <section aria-live="polite" id="log"><div id="empty"><h1>How can I help?</h1>Send a message to get started.</div></section>
-<small hidden id="paperNotice">Search terms go to OpenAlex and, if needed, Crossref. Use public topics only. Internet required.</small><div id="status" role="status"></div><form><textarea id="entry" rows="2" maxlength="20000" placeholder="Ask a question…" aria-label="Message"></textarea><button type="button" id="decline" hidden>Decline</button><button id="send" disabled>Send</button></form>
+<small hidden id="paperNotice">Search terms go to OpenAlex and, if needed, Crossref. Use public topics only. Internet required.</small><div id="status" role="status"></div><form><textarea id="entry" rows="2" maxlength="20000" placeholder="Ask a question…" aria-label="Message"></textarea><label class="attach" title="Attach images or PDF files for the agent to read">Attach<input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden></label><button type="button" id="decline" hidden>Decline</button><button id="send" disabled>Send</button></form><small id="attached"></small>
 <footer><label hidden id="teamOption"><input type="checkbox" id="remember"> Remember team findings on this computer</label>Sentinel Studio · Local agent<small>Shift + Enter for a new line</small></footer></main>
 <script>
 const by=id=>document.getElementById(id),entry=by('entry'),send=by('send'),decline=by('decline'),statusLine=by('status')
 let info,session,review,steps
+// Images or PDF files sent with the next message, for models that can read them: up to four, 10 MB in all.
+let attachments=[]
+function showAttached(){
+ const box=document.getElementById('attached')
+ box.textContent=attachments.length?'Attached: '+attachments.map(a=>a.name).join(', ')+' ':''
+ if(attachments.length){const clear=document.createElement('button');clear.type='button';clear.className='link';clear.textContent='Remove';clear.onclick=()=>{attachments=[];showAttached()};box.append(clear)}
+}
+document.getElementById('files').onchange=async e=>{
+ for(const f of e.target.files){
+  if(attachments.length>=4){t=>statusLine.textContent=t('Attach up to four images or PDF files.');break}
+  if(attachments.reduce((n,a)=>n+a.size,0)+f.size>10e6){t=>statusLine.textContent=t(f.name+' is too large: attachments are limited to 10 MB in all.');continue}
+  const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=no;r.readAsDataURL(f)})
+  attachments.push({name:f.name,type:f.type,size:f.size,data})
+ }
+ e.target.value='';showAttached()
+}
+const attachedFiles=()=>attachments.length?{attachments:attachments.map(({name,type,data})=>({name,type,data}))}:{}
 // The steps of an autonomous agent, listed as they happen.
 function addStep(text){
  by('empty').hidden=true
@@ -95,8 +112,8 @@ async function submit(ok){
  if(send.disabled||ok&&!message)return
  remember.disabled=by('reset').disabled=send.disabled=entry.disabled=decline.disabled=true;statusLine.textContent='Working…';steps=undefined
  try{
-   const data=await chat({revision:info.revision,remember:remember.checked,...(review?{review,approved:ok,text:message}:{message,session})})
-   if(!review)add(message,'user')
+   const data=await chat({revision:info.revision,remember:remember.checked,...(review?{review,approved:ok,text:message}:{message,session,...attachedFiles()})})
+   if(!review){add(message+(attachments.length?'\n(attached: '+attachments.map(a=>a.name).join(', ')+')':''),'user');attachments=[];showAttached()}
    if(steps){steps.d.open=false;by('log').append(steps.d)}
    review=data.review;decline.hidden=!review;send.textContent=review?'Approve and continue':'Send'
    entry.maxLength=review?250000:20000;entry.rows=review?10:2;entry.value=data.draft||''

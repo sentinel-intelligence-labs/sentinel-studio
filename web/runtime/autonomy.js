@@ -3,8 +3,9 @@
 // fixes errors, shares files and may propose a reusable skill. Studio decides what each tool can reach; the model only
 // chooses which to call. Runs on the Studio server: no DOM and no browser globals, so a deployed agent can carry it.
 //
-// runAutonomous({task,history,instructions,turn,caps,limits,signal,emit}) → {answer,files,proposals,plan,turns}
-//   turn({conversation,tools,instructions}) → {text,calls:[{id,name,input}],raw,usage,stop}
+// runAutonomous({task,history,instructions,turn,caps,limits,signal,emit,images}) → {answer,files,proposals,plan,turns}
+// images: pictures or PDF files attached to the task, which go to the model with the task message.
+//   turn({conversation,tools,instructions,images}) → {text,calls:[{id,name,input}],raw,usage,stop}
 //   caps: search, readPage, download, files{list,read,write}, runPython, codeNote, catalog, runTool, skills
 function runAutonomous(options){
  const {task,history=[],instructions='',turn,caps={},signal=new AbortController().signal,emit=()=>{}}=options
@@ -241,7 +242,7 @@ function runAutonomous(options){
  if(preload)emit({type:'note',text:'Using the skill '+preload.name})
  const conversation=[]
  for(const [user,assistant] of history)conversation.push({role:'user',content:String(user)},{role:'assistant',text:String(assistant)})
- conversation.push({role:'user',content:String(task)+(preload?'\n\nA saved skill matches this task. Follow it unless it does not fit:\n\n<skill name="'+preload.name.replace(/"/g,"'")+'">\n'+clip(preload.guide,30000)+'\n</skill>':'')})
+ conversation.push({role:'user',...(options.images?.length?{attach:true}:{}),content:String(task)+(preload?'\n\nA saved skill matches this task. Follow it unless it does not fit:\n\n<skill name="'+preload.name.replace(/"/g,"'")+'">\n'+clip(preload.guide,30000)+'\n</skill>':'')})
 
  // Old tool outputs are shortened when the conversation grows, newest kept whole. The files stay in the workspace.
  // hard: the provider said the request was too long, so the target is half of what was sent.
@@ -278,7 +279,7 @@ function runAutonomous(options){
  async function step(){
    signal.throwIfAborted()
    // Tools stay defined on every turn: providers reject a conversation with tool calls but no tool definitions.
-   const ask=()=>turn({conversation,tools:definitions,instructions:system})
+   const ask=()=>turn({conversation,tools:definitions,instructions:system,...(options.images?.length?{images:options.images}:{})})
    let reply
    try{reply=await ask()}
    catch(e){
@@ -665,7 +666,7 @@ async function agentTask(job,o){
      return o.turn(r)
    }
    return runAutonomous({task:task+reminder,history:depth?[]:job.history||[],instructions:[job.instructions,role?'Your specialist role: '+role+'. Report to the parent. Share only requested files.':''].filter(Boolean).join('\n'),
-     turn,caps,signal,emit,beforeTool,remaining:available,
+     turn,caps,signal,emit,beforeTool,remaining:available,...(depth?{}:{images:job.images}),
      limits:{...o.limits,turns:Math.min(o.limits?.turns||maxTurns,ceiling-1)}})
  }
  const id=ws.create()

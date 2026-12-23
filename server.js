@@ -125,9 +125,11 @@ async function handle(req,res,teamOrigin){
  let body=''
  req.setEncoding('utf8')
  // Autonomous runs may carry data files attached to the chat, so /agent accepts more.
- const most=req.url==='/agent'?40e6:600000
+ const most=req.url==='/agent'?40e6:req.url==='/generate'?15e6:600000
  for await(const chunk of req){body+=chunk;if(body.length>most)return json(413,{error:req.url==='/agent'?'Attached files are limited to 25 MB in all.':'Shorten the notes or question.'})}
- const {provider,model,key,instructions,input,passages,history,action,limit,temperature,focus,stream,tools,json:format,options,setup,source}=JSON.parse(body)
+ const {provider,model,key,instructions,input,passages,history,action,limit,temperature,focus,stream,tools,json:format,options,setup,source,images:attached}=JSON.parse(body)
+ let images
+ try{images=require('./web/runtime/remote').checkAttachments(attached)}catch(e){return json(400,{error:e.message})}
  const param=p=>typeof p?.name==='string'&&/^[A-Za-z_][\w-]{0,63}$/.test(p.name)&&(p.description===undefined||typeof p.description==='string'&&p.description.length<=300)
  // Up to 16 tools plus Think. Tool plugins send their input schema, which the provider receives as is.
  const schemaOk=s=>s===undefined||s&&typeof s==='object'&&!Array.isArray(s)&&s.type==='object'&&JSON.stringify(s).length<=8000
@@ -189,6 +191,7 @@ async function handle(req,res,teamOrigin){
      try{await sb.prepare();return json(200,{code:true,data:sb.dataReady(),supported})}catch(e){return json(422,{error:e.message})}
    }
    const {task,skills=[],blocks=[],documents=[],turns,toolLimit,code:allowCode}=b
+   if(images&&provider==='On device')return json(400,{error:'On-device models can\'t see images or PDF files yet. Choose a Claude, Gemini or OpenAI model for this agent.'})
    if(b.extensions!=null&&(typeof b.extensions!=='object'||JSON.stringify(b.extensions).length>12000))return json(400,{error:'Check agent capabilities.'})
    if(toolLimit!==undefined&&(!Number.isSafeInteger(toolLimit)||toolLimit<0))return json(400,{error:'Check the tool call limit.'})
    if(typeof task!=='string'||!task.trim()||task.length>20000)return json(400,{error:'Write a task of up to 20,000 characters.'})
@@ -228,7 +231,7 @@ async function handle(req,res,teamOrigin){
    res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
    const line=obj=>{if(!res.writableEnded)res.write(JSON.stringify(obj)+'\n')}
    try{
-     const result=await require('./web/runtime/autonomy').agentTask({task,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,toolLimit,steps:turns,code:allowCode!==false&&supported},
+     const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,toolLimit,steps:turns,code:allowCode!==false&&supported},
        {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,tavily,github,hooks,signal,emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
      const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
      line({done:true,answer:result.answer,files:result.files,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
@@ -286,6 +289,7 @@ async function handle(req,res,teamOrigin){
  }
  if(provider==='On device'){
    if(teamOrigin)return json(400,{error:'On-device models require the Windows edition. Choose a hosted model instead.'})
+   if(images)return json(400,{error:'On-device models can\'t see images or PDF files yet. Choose a Claude, Gemini or OpenAI model for this agent.'})
    const abort=new AbortController()
    res.on('close',()=>abort.abort())
    const messages=[{role:'system',content:instructions+'\nUse the retrieved passages as reference material.'},
@@ -313,10 +317,11 @@ async function handle(req,res,teamOrigin){
  // reasons before it answers (see the room in chatCompletion), so its time allows for that too.
  const answerTokens=Number(limit)||0,allowed=answerTokens+(provider==='DeepSeek'?Math.max(16384,Math.min(2*answerTokens,32768)):0)
  const seconds=Math.max(config.cloudAnswerSeconds,Math.ceil(allowed/40))
- try{({answer,usage}=await chatCompletion({provider,model,instructions,input,passages,history,temperature,limit,tools,json:format},token,AbortSignal.any([abort.signal,AbortSignal.timeout(seconds*1000)]),undefined,onDelta))}
+ try{({answer,usage}=await chatCompletion({provider,model,instructions,input,passages,history,temperature,limit,tools,json:format,images},token,AbortSignal.any([abort.signal,AbortSignal.timeout(seconds*1000)]),undefined,onDelta))}
  catch(e){
    if(e.name==='TimeoutError'&&!abort.signal.aborted)return reply(504,{error:'The model did not finish within '+seconds+' seconds. Lower the output limit, choose a faster model or raise STUDIO_CLOUD_ANSWER_SECONDS.'})
    if(e.status)return reply(502,{error:failure(provider,model,e.status,e.data)})
+   if(/can't (?:read|see) (?:images|PDF)/.test(e.message))return reply(400,{error:e.message})
    if(/^(?:Claude|OpenAI|Gemini|DeepSeek|Hugging Face) (?:declined|reached|stopped)/.test(e.message))return reply(502,{error:e.message})
    if(started)return reply(502,{error:'The reply stopped early. Try again.'})
    throw e

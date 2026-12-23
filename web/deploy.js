@@ -33,7 +33,7 @@ const chatPage=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name=
 *{box-sizing:border-box}body{background:#f6f8fc;color:#172340;font:16px system-ui;margin:0}
 main{margin:5vh auto;max-width:690px;padding:24px}small{color:#3267ef;font-weight:650}
 input,textarea,button{font:inherit;padding:12px;border:1px solid #d6deed;border-radius:10px;width:100%;margin:6px 0 14px}
-button{background:#3267ef;color:white;cursor:pointer;border:none}button:disabled{opacity:.5}
+button{background:#3267ef;color:white;cursor:pointer;border:none}button:disabled{opacity:.5}.attach{display:inline-block;cursor:pointer;color:#3267ef;font-weight:600;margin:0 0 8px}.link{background:none;color:#3267ef;width:auto;padding:0 4px;margin:0;text-decoration:underline}#attached{display:block;margin-bottom:8px}
 p{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:14px;padding:16px;line-height:1.6}
 .user{background:#e6eeff;margin-left:12%}label,aside{font-size:14px;color:#495979}aside{margin-bottom:16px}
 .steps{background:white;border-radius:14px;padding:10px 16px;margin:0 0 16px;font-size:14px;color:#495979}.steps summary{cursor:pointer}.steps ol{margin:8px 0 0;padding-left:22px;line-height:1.5}
@@ -43,11 +43,28 @@ p{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:14p
 <p id="account" hidden></p>
 <form><label id="tokenField">Chat token<input id="token" type="password" autocomplete="off" required></label>
 <section aria-live="polite"></section><label><span id="caption">Message</span><textarea id="message" required rows="3" maxlength="8000"></textarea></label>
-<button>Send</button><button type="button" id="decline" hidden>Decline and stop</button><aside id="status" role="status"></aside></form></main>
+<label class="attach" title="Attach images or PDF files for the agent to read">Attach<input type="file" id="files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden></label><small id="attached"></small><button>Send</button><button type="button" id="decline" hidden>Decline and stop</button><aside id="status" role="status"></aside></form></main>
 <script>
 const token=document.querySelector('#token'),entry=document.querySelector('#message'),button=document.querySelector('button'),info=document.querySelector('#status')
 const decline=document.querySelector('#decline'),caption=document.querySelector('#caption')
 let session,review,steps
+// Images or PDF files sent with the next message, for models that can read them: up to four, 10 MB in all.
+let attachments=[]
+function showAttached(){
+ const box=document.getElementById('attached')
+ box.textContent=attachments.length?'Attached: '+attachments.map(a=>a.name).join(', ')+' ':''
+ if(attachments.length){const clear=document.createElement('button');clear.type='button';clear.className='link';clear.textContent='Remove';clear.onclick=()=>{attachments=[];showAttached()};box.append(clear)}
+}
+document.getElementById('files').onchange=async e=>{
+ for(const f of e.target.files){
+  if(attachments.length>=4){t=>info.textContent=t('Attach up to four images or PDF files.');break}
+  if(attachments.reduce((n,a)=>n+a.size,0)+f.size>10e6){t=>info.textContent=t(f.name+' is too large: attachments are limited to 10 MB in all.');continue}
+  const data=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=no;r.readAsDataURL(f)})
+  attachments.push({name:f.name,type:f.type,size:f.size,data})
+ }
+ e.target.value='';showAttached()
+}
+const attachedFiles=()=>attachments.length?{attachments:attachments.map(({name,type,data})=>({name,type,data}))}:{}
 // The steps of an autonomous agent, listed as they happen.
 function addStep(text){
  if(!steps){
@@ -100,7 +117,7 @@ async function send(approved){
  if((approved&&!message)||button.disabled)return
  decline.disabled=button.disabled=token.disabled=entry.disabled=true;info.textContent='Running…';steps=undefined
  try{
-  const res=await fetch('/chat',{method:'POST',headers:{...auth(),'Content-Type':'application/json'},body:JSON.stringify(review?{review,approved,text:message,stream:true}:{message,session,stream:true}),redirect:'error'})
+  const res=await fetch('/chat',{method:'POST',headers:{...auth(),'Content-Type':'application/json'},body:JSON.stringify(review?{review,approved,text:message,stream:true}:{message,session,...attachedFiles(),stream:true}),redirect:'error'})
   let data
   if((res.headers.get('content-type')||'').includes('ndjson')){
    // Progress lines arrive while the workflow runs; the last line is the result.
@@ -117,7 +134,7 @@ async function send(approved){
    if(!data||data.error){info.textContent=data?.error||'The run stopped early. Try again.';if(review)resetReview();return}
   }else data=await res.json()
   if(!res.ok){if(review&&[409,502].includes(res.status))resetReview();info.textContent=data.error;return}
-  if(!review)add(message,'user')
+  if(!review){add(message+(attachments.length?'\\n(attached: '+attachments.map(a=>a.name).join(', ')+')':''),'user');attachments=[];showAttached()}
   if(steps){steps.d.open=false;document.querySelector('section').append(steps.d)}
   if(data.review){
     review=data.review;caption.textContent=data.name+' · '+data.prompt;entry.maxLength=250000;entry.value=data.draft
@@ -135,7 +152,7 @@ function packageFiles(spec,origin,{testCases=[],prices={}}={}){
  const number=v=>String(Number(Number(v).toFixed(6)))
  const vars=[...spec.requirements.map(k=>k+'='),...(priced.length?['MODEL_PRICES='+priced.map(k=>k+'='+number(prices[k].input)+'/'+number(prices[k].output)).join(',')]:[])].join('\n')
  const runtime='// Sentinel agent runtime, generated by Sentinel Studio. Use it from your own code:\n// const {createAgent}=require(\'./runtime.cjs\'); const agent=createAgent(require(\'./data/workflow.json\'),process.env)\n'+
-   [studioSecurity,securityRules,createWorkflow,providerKey,chatCompletion,httpTool,sendAction,smtpSend,deploymentSpec,webResearch,paperSearch,newsSearch,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,mcpRequest,runConversation,generateForServer,conversationLog,createAgent,usageTokens,usageCost,singleSignOn,traceExporter,mcpTool,mcpAnswer,createAgentServer,chatWidget,
+   [studioSecurity,securityRules,createWorkflow,providerKey,chatCompletion,httpTool,sendAction,smtpSend,deploymentSpec,webResearch,paperSearch,newsSearch,pageText,pagePassages,htmlTables,pageTables,readWebPage,builtinTool,mcpRequest,runConversation,generateForServer,conversationLog,createAgent,usageTokens,usageCost,singleSignOn,traceExporter,mcpTool,mcpAnswer,checkAttachments,attachmentParts,sizedForCost,createAgentServer,chatWidget,
     // Autonomous agents: the loop, native tool-calling turns, search, workspaces and the code sandbox.
     agentTools,agentMessages,toolInput,textToolCalls,agentReply,agentTurn,searchWeb,runAutonomous,agentTask,agentRunSpace,sandboxPins,sandboxRuntime,installSandbox,agentWorkspaces,pythonVersion,versionMatches,markerMatches,dataEnginePins,unzipEntry,dataEngine,installDataEngine,dataEngineRunner].map(f=>f.toString()).join('\n\n')+
    '\nconst listPrices='+JSON.stringify(listPrices)+

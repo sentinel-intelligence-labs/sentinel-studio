@@ -196,7 +196,7 @@ function run(target){
  if(agents.some(n=>n.toolMode==='Autonomous'))brief.push('works autonomously')
  if(online.length)brief.push(online.length+' online tool'+(online.length===1?'':'s'))
  const summary=warning||(single?'This agent only · ':'')+(localAuto?'Automatic tools. You decide before online use.':cloud.length||online.length||brief.length?brief.join(' · '):'Local run · no data sent to a provider')
- p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section"><b>'+esc(project.name)+'</b><p title="'+esc(names.join('\n'))+'">'+esc(summary)+'</p></div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+(project.nodes.some(n=>n.toolMode==='Autonomous')?'<div id="dataFiles"></div>':'')+'<textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions">'+(project.nodes.some(n=>n.toolMode==='Autonomous')?'<button class="outline" id="attachData" title="Attach data files for the agent: CSV, Excel, JSON and more, 25 MB in all">'+icon('FileUp',16)+'Attach</button><input type="file" id="dataInput" multiple hidden>':'')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
+ p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section"><b>'+esc(project.name)+'</b><p title="'+esc(names.join('\n'))+'">'+esc(summary)+'</p></div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions">'+(project.nodes.some(n=>n.toolMode==='Autonomous')?'<button class="outline" id="attachData" title="Attach images, PDF files or data files such as CSV, Excel and JSON, 25 MB in all">'+icon('FileUp',16)+'Attach</button><input type="file" id="dataInput" multiple hidden>':'<button class="outline" id="attachData" title="Attach images or PDF files for models that can read them: up to four, 10 MB in all">'+icon('FileUp',16)+'Attach</button><input type="file" id="dataInput" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" multiple hidden>')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
  panelTabs('Test',selected)
  if($('attachData'))dataAttachments(project)
  if(!warning&&!teamSession&&location.protocol!=='file:')connectNotice(p,agents)
@@ -282,9 +282,13 @@ function run(target){
  }
  $('query').onkeydown=e=>{if(!busy&&!e.isComposing&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}}
 }
-// Data files attached in the Test panel, per project, for this session only. Autonomous agents find them in data/.
+// Files attached in the Test panel, per project, for this session only. Images and PDF files go to the model with the
+// question; autonomous agents also find every file in data/.
 const chatData=new Map()
+const seeTypes=['image/png','image/jpeg','image/webp','image/gif','application/pdf']
+const chatImages=id=>(chatData.get(id)||[]).filter(f=>seeTypes.includes(f.type)).slice(0,4).map(({name,type,data})=>({name,type,data}))
 function dataAttachments(project){
+ const autonomous=project.nodes.some(n=>n.toolMode==='Autonomous')
  const files=chatData.get(project.id)||[]
  chatData.set(project.id,files)
  const show=()=>{$('dataFiles').innerHTML=files.map((f,i)=>'<span class="dataChip">'+icon('FileText',13)+esc(f.name)+'<button data-drop="'+i+'" title="Remove '+esc(f.name)+'" aria-label="Remove '+esc(f.name)+'">'+icon('X',12)+'</button></span>').join('')
@@ -293,11 +297,14 @@ function dataAttachments(project){
  $('attachData').onclick=()=>{if(!busy)$('dataInput').click()}
  $('dataInput').onchange=async e=>{
    for(const file of e.target.files){
+     if(!autonomous&&!seeTypes.includes(file.type)){toast(file.name+': attach images or PDF files. Data files need an autonomous agent.');continue}
+     if(!autonomous&&files.length>=4){toast('Attach up to four images or PDF files.');break}
+     if(!autonomous&&files.reduce((n,f)=>n+f.size,0)+file.size>10e6){toast(file.name+' is too large: images and PDF files are limited to 10 MB in all.');continue}
      if(files.length>=10){toast('Attach up to ten files.');break}
      if(files.reduce((n,f)=>n+f.size,0)+file.size>25e6){toast(file.name+' is too large: attached files are limited to 25 MB in all.');continue}
      const data=await new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=fail;r.readAsDataURL(file)})
      const at=files.findIndex(f=>f.name===file.name)
-     at<0?files.push({name:file.name,size:file.size,data}):files.splice(at,1,{name:file.name,size:file.size,data})
+     at<0?files.push({name:file.name,size:file.size,type:file.type,data}):files.splice(at,1,{name:file.name,size:file.size,type:file.type,data})
    }
    e.target.value='';show()
  }
@@ -311,7 +318,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  const blocks=[...payload.blocks]
  for(const m of myTools().filter(m=>m.effects==='read'))if(!blocks.some(t=>t.plugin?.id===m.id)&&blocks.length<40)blocks.push({type:'tool',value:'Plugin',name:m.name,plugin:structuredClone(m)})
  const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),signal,body:JSON.stringify({...request,key:keys.get(request.provider),serviceKeys:{Tavily:keys.get('Tavily'),GitHub:keys.get('GitHub')},task:payload.task,history:payload.history,extensions:payload.extensions,hasRules:payload.hasRules,instructions:payload.instructions,
-   skills,blocks,documents:payload.documents,files:testing?undefined:(chatData.get(graph.id)||[]).map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,limit:payload.limit,temperature:payload.temperature,...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
+   skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,limit:payload.limit,temperature:payload.temperature,...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
  if(!(response.headers.get('content-type')||'').includes('ndjson')){
    const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
    throw Error(data.error)
@@ -715,6 +722,8 @@ async function execute(levels,q,project,log,memory,cache,permission){
    }
  }
  try{
+   const images=chatImages(graph.id)
+   if(images.length)hooks.images=images
    const iterator=workflow.execute(q,memory,hooks)
    let result=await iterator.next()
    while(!result.done){
