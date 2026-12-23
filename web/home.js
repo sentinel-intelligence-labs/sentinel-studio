@@ -129,7 +129,7 @@ function openHome(){
  <div><div class="eyebrow">${teamSession?'TEAM WORKSPACE · '+esc(teamSession.name):'SENTINEL STUDIO'}</div>
  <h1>What would you like to build?</h1>
  <p>Describe a task in everyday language, then review the steps before trying your agent.</p>
- <div class="kitList"><button class="primary" id="describeAgent">${icon("Sparkles")} Create an agent</button><button id="generalAssistant">${icon("Bot")} General assistant</button><button id="chooseKit">${icon("LayoutTemplate")} Explore templates</button><button id="blankProject">${icon("Plus")} Blank canvas</button></div></div>
+ <div class="kitList"><button class="primary" id="describeAgent">${icon("Sparkles")} Create an agent</button><button id="chooseKit">${icon("LayoutTemplate")} Explore templates</button><button id="blankProject">${icon("Plus")} Blank canvas</button></div></div>
  <div class="miniFlow" aria-hidden="true"><span>${icon('MessageSquareText',24)}Question</span><i></i><span>${icon('Bot',32)}Agent</span><i></i><span>${icon('MessageSquareReply',24)}Answer</span></div>
  </div>
  ${needsModel()?`<div class="setupCard" id="setupCard"><div><h2>${icon('KeyRound',20)} First, connect an AI model</h2><p>Choose an API provider and enter your key, or run a model on this computer.</p></div>
@@ -153,7 +153,6 @@ function openHome(){
    $('modal').addEventListener('close',()=>{if(!$('home').hidden&&!needsModel())$('setupCard')?.remove()},{once:true})
  })
  $('describeAgent').onclick=()=>describeBuild()
- $('generalAssistant').onclick=()=>chooseCapabilities()
  $('chooseKit').onclick=templates
  $('blankProject').onclick=blankProject
  if($('teamReleases'))$('teamReleases').onclick=()=>teamReleases()

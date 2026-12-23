@@ -21,7 +21,7 @@ if(await p.isVisible('[data-setup="API"]')){
  await c('#modal .close')
 }
 await p.setViewportSize({width:940,height:500})
-await c('#generalAssistant')
+await p.evaluate(()=>chooseCapabilities())
 await p.waitForSelector('#capabilities')
 assert.ok(await p.evaluate(()=>{
  const d=document.querySelector('#modal')

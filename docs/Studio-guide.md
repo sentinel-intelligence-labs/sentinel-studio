@@ -10,7 +10,7 @@ Open **My projects** with the folder icon or File menu. Choose **Create an agent
 
 ## General assistant
 
-Choose **General assistant** on the start screen. Review the suggested tools and select **Create assistant**. The model can answer directly, select one tool, or use earlier results to choose another. Each tool is an editable connection on the canvas. The starter remembers four turns and allows up to six tool calls per message. In a local Studio test with the suggested tools, you decide whether to allow online access when the assistant first requests it for that message. Deployed workflows use their configured service permissions.
+Choose **Explore templates → General assistant** for the autonomous assistant described under Autonomous agents. To build an assistant from chosen tools instead, open **Blank canvas** and choose **General assistant**. Review the suggested tools and select **Create assistant**. The model can answer directly, select one tool, or use earlier results to choose another. Each tool is an editable connection on the canvas. The starter remembers four turns and allows up to six tool calls per message. In a local Studio test with the suggested tools, you decide whether to allow online access when the assistant first requests it for that message. Deployed workflows use their configured service permissions.
 
 ## Autonomous agents
 
