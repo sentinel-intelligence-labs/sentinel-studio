@@ -78,6 +78,8 @@ function applyCode(){
 }
 async function toggleCode(open=$('codePane').hidden){
  const pane=$('codePane')
+ // Code and the run panel share the right side: opening one closes the other.
+ if(open)closeRun()
  pane.hidden=!open
  $('codeView').setAttribute('aria-pressed',String(open))
  fit()

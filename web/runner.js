@@ -12,10 +12,11 @@ function traceDialog(id=selected){
  if(!node(id))id=undefined
  mode='inspect';selected=id;link=null
  const p=$('panel')
- p.hidden=false;p.className='chat';placePanel();$('inspect').hidden=true
+ if(!$('codePane').hidden)toggleCode(false)
+ p.hidden=false;p.className='chat'
  p.innerHTML=heading('Run history',icon('Workflow',16))+'<div class="scroll section">'+`<p>Traces include prompts, notes, memory and answers. Each tab keeps its last 10 runs until reload. Chat and connected memory work separately.</p>
  <div id="traceBody"></div></div>`
- p.querySelector(".close").onclick=()=>show()
+ p.querySelector(".close").onclick=closeRun
  panelTabs("Inspect",id);draw();fit()
  renderTrace()
 }
@@ -138,7 +139,7 @@ function researchView(p,writer,papersOnly){
  p.querySelector('.section').hidden=true
  const model=modelFor(writer)
  p.insertAdjacentHTML('afterbegin','<div class="deskNav"><b>'+icon('BookOpenText',19)+' Deep research desk</b><button id="controlResearch">Settings</button><button id="otherResearch">Research modes</button><button class="outline" id="editDesk">'+icon('Workflow',16)+'Edit workflow</button></div>')
- $('editDesk').onclick=()=>{show();fit()}
+ $('editDesk').onclick=()=>closeRun()
  $('controlResearch').onclick=()=>researchControls(writer)
  $('otherResearch').onclick=()=>researchDialog()
  $('compose').querySelector('.check').hidden=true
@@ -166,7 +167,8 @@ function run(target){
  const log=single?current.agentLogs.get(scope):messages
  const memory=single?new Map():deviceMemory(project,historyTurns)
  mode='run';selected=single?target.id:null;link=null;draw()
- const p=$('panel');p.hidden=false;p.className='chat';placePanel();$('inspect').hidden=true
+ if(!$('codePane').hidden)toggleCode(false)
+ const p=$('panel');p.hidden=false;p.className='chat'
  let levels,problemNode,warning=''
  try{levels=createWorkflow(project).plan()}catch(e){warning=e.message;problemNode=node(e.nodeId)}
  const agents=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type))
@@ -215,7 +217,7 @@ function run(target){
    option.onclick=()=>{if(!busy)openPaperDesk($('query')?.value.trim()||log.filter(([k])=>k==='msg user').at(-1)?.[1])}
    p.querySelector('.section').append(option)
  }
- p.querySelector('.close').onclick=()=>{if(!busy){show();fit()}}
+ p.querySelector('.close').onclick=closeRun
  fit()
  if(warning){
    $('back').onclick=()=>{if(single)show(target.id);else{show();checkWorkflow()}}

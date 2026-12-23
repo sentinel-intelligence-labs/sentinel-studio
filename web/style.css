@@ -64,7 +64,7 @@ footer{border-top:1px solid var(--line);padding:12px;justify-content:space-betwe
 .node.active{outline:4px solid #9ac8ff;animation:pulse .8s infinite alternate}
 .node.done:after{content:'✓';position:absolute;right:-8px;top:-9px;background:#13a876;color:white;border-radius:50%;padding:2px 5px;border:2px solid white}
 @keyframes pulse{to{outline-color:#3267f2}}
-#panel .heading{border-bottom:1px solid var(--line)}
+:is(#panel,#settings) .heading{border-bottom:1px solid var(--line)}
 .flex{gap:9px}.section{padding:20px;border-bottom:1px solid var(--line)}
 .section:last-child{border:0}.section h3,dialog h3{font-size:14px;font-weight:600;margin:0 0 15px}
 .field{display:block;font-size:13px;font-weight:550;margin:0 0 18px}.field:last-child{margin:0}
@@ -228,11 +228,11 @@ dialog:has(#deploySetup){width:510px}
 .previewText{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6fb;border-radius:8px;padding:12px;font:13px/1.5 "Segoe UI",sans-serif}
 .groupActions{display:flex;flex-wrap:wrap;margin-top:14px}
 .wire.picked{stroke:#2451c6;stroke-width:4}
-#panel #traceBody .actions{flex-wrap:wrap}
-#panel .scroll h3{overflow-wrap:anywhere}
-#panel .scroll{min-width:0}
-#panel .section:has(#setModel) .field{margin-bottom:12px}
-#panel #fullTest{margin-top:10px}
+:is(#panel,#settings) #traceBody .actions{flex-wrap:wrap}
+:is(#panel,#settings) .scroll h3{overflow-wrap:anywhere}
+:is(#panel,#settings) .scroll{min-width:0}
+:is(#panel,#settings) .section:has(#setModel) .field{margin-bottom:12px}
+:is(#panel,#settings) #fullTest{margin-top:10px}
 
 .insertStep{position:absolute;left:calc(100% + 13px);top:calc(50% - 13px);border-radius:50%;color:#2357d0;background:white;border:1px solid #87aaff;width:26px;height:26px;padding:3px;box-shadow:0 2px 4px #13419d14}.insertStep:hover{background:#e3edff}.preset{display:flex;align-items:center;gap:6px}.preset .choice{min-width:0}
 
@@ -255,11 +255,11 @@ dialog:has(.enterpriseGrid){width:720px;padding:24px}
 #taskBoard:empty{display:none}
 #taskBoard div{overflow-wrap:anywhere;border-left:2px solid #84a9ff;padding:5px 8px;margin:4px 0;background:#f2f6ff}
 #taskBoard small{display:block;font-size:12px;color:#52617a}
-#panel .runActions{display:flex;flex-wrap:wrap;gap:4px}
-#panel .runActions button{font-size:12px;padding:6px}
+:is(#panel,#settings) .runActions{display:flex;flex-wrap:wrap;gap:4px}
+:is(#panel,#settings) .runActions button{font-size:12px;padding:6px}
 @media(max-width:570px){.enterpriseGrid{grid-template-columns:1fr}}
 
-#example:has(+ #secondCase),#secondCase{display:inline-flex;margin:0 6px 0 0}#panel #send{padding:10px 14px;font-size:14px}#panel.chat .section:has(#fullTest){max-height:190px;overflow:auto}#panel.chat .section p{max-height:76px;overflow:auto}#panel.chat{overflow-y:auto}#chat{min-height:68px}
+#example:has(+ #secondCase),#secondCase{display:inline-flex;margin:0 6px 0 0}:is(#panel,#settings) #send{padding:10px 14px;font-size:14px}#panel.chat .section:has(#fullTest){max-height:190px;overflow:auto}#panel.chat .section p{max-height:76px;overflow:auto}#panel.chat{overflow-y:auto}#chat{min-height:68px}
 
 dialog:has(#caseGrid){width:630px}
 #recordRows details{border:1px solid var(--line);padding:12px;margin-bottom:10px;border-radius:10px}
@@ -397,8 +397,8 @@ dialog:has(#recipe),dialog:has(#harness){width:min(740px,95vw)}
 .resourceLine.attachedRow button:first-child{white-space:normal;text-align:left;overflow-wrap:anywhere;min-width:0;flex:1}
 #resourceHub .resourceLine{border-bottom:1px solid #edf0f6;padding:6px 0}
 #resourceHub h3{margin:16px 0 5px}
-#panel .componentActions{flex-wrap:wrap}
-#panel #tryAgent{color:#2355cd}
+:is(#panel,#settings) .componentActions{flex-wrap:wrap}
+:is(#panel,#settings) #tryAgent{color:#2355cd}
 
 .scopeNotice{margin:12px 0;background:#fff8ec;border:1px solid #f2d9a9;padding:12px 14px;border-radius:10px;color:#78450c;font-size:13px;line-height:1.5}
 .connectNotice{background:#fff8ec;border-bottom:1px solid #f2d9a9}.connectNotice p{color:#78450c;font-size:13px;margin:0 0 10px}
@@ -414,7 +414,7 @@ dialog:has(#recipe),dialog:has(#harness){width:min(740px,95vw)}
 
 .casePanel{margin:10px 0 16px;padding:12px;background:#f4f7ff;border-radius:10px}
 .casePanel h3{margin:0 0 8px}
-#panel .casePanel button{white-space:normal;overflow-wrap:anywhere;text-align:left;justify-content:flex-start;margin:6px 0;height:auto;min-height:34px;padding:8px 10px}
+:is(#panel,#settings) .casePanel button{white-space:normal;overflow-wrap:anywhere;text-align:left;justify-content:flex-start;margin:6px 0;height:auto;min-height:34px;padding:8px 10px}
 .casePanel button.outline{background:white;color:#2455be}
 
 #blankStart{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;max-width:460px;width:90%;z-index:1;background:#f7fafff5;border:1px dashed #b7c8e6;border-radius:18px;padding:24px;cursor:default;max-height:70%;overflow:auto}
@@ -466,18 +466,18 @@ main{
 #side{width:var(--components);flex:none;display:flex;flex-direction:column;min-height:0;background:white;border-right:1px solid var(--line);z-index:5}
 #side>.brand{height:60px;flex:none;padding:0 20px;border-bottom:1px solid var(--line)}
 .brand{cursor:pointer}
-#side>#library,#side>#panel{width:auto;flex:1;min-height:0;border:0;position:static;box-shadow:none;max-width:none}
-#side:has(>#panel:not([hidden]))>#library{display:none}
-main:not(:has(>#side>#library:not([hidden]),>#side>#panel:not([hidden]))){--occupied:0px}
-main:not(:has(>#side>#library:not([hidden]),>#side>#panel:not([hidden]))) :is(#side,#leftResize){display:none}
-main:has(>#side>#library:not([hidden]),>#side>#panel:not([hidden])) header .brand{display:none}
+#side>#library,#side>#settings{width:auto;flex:1;min-height:0;border:0;position:static;box-shadow:none;max-width:none}
+#side:has(>#settings:not([hidden]))>#library{display:none}
+main:not(:has(>#side>#library:not([hidden]),>#side>#settings:not([hidden]))){--occupied:0px}
+main:not(:has(>#side>#library:not([hidden]),>#side>#settings:not([hidden]))) :is(#side,#leftResize){display:none}
+main:has(>#side>#library:not([hidden]),>#side>#settings:not([hidden])) header .brand{display:none}
 #center{flex:1;min-width:0;display:flex;flex-direction:column}
 #center>header,#center>#workspace{flex:none}
 #stage{flex:1;min-height:0;display:flex;position:relative}
 #stage>#panel:not(.researchDesk){width:var(--inspector);position:relative;top:0;flex:none;min-width:0}
 main:has(#panel.researchDesk) #side{display:none}
-#panel .heading .back{margin:0 4px 0 -8px;flex:none}
-#panel .heading:has(.back){justify-content:flex-start}
+:is(#panel,#settings) .heading .back{margin:0 4px 0 -8px;flex:none}
+:is(#panel,#settings) .heading:has(.back){justify-content:flex-start}
 .paneResize{position:absolute;top:0;bottom:0;z-index:6;width:12px;cursor:col-resize;touch-action:none;outline:none;user-select:none}
 #leftResize{left:calc(var(--components) - 6px)}
 #rightResize{right:calc(var(--inspector) - 6px);top:101px}
@@ -486,7 +486,7 @@ main:has(#panel.researchDesk) #side{display:none}
 .paneResize:is(:hover,:focus-visible,.resizing):before{background:#93b1ff}
 .paneResize:is(:hover,:focus-visible,.resizing):after{background:var(--blue)}
 body:has(.resizing){cursor:col-resize;user-select:none}
-main:has(#panel[hidden]) #rightResize,main:has(>#side>#panel) #rightResize,
+main:has(#panel[hidden]) #rightResize,
 main:has(.researchDesk) .paneResize{display:none}
 @media(max-width:1000px){
  #leftResize{display:none}
@@ -497,12 +497,12 @@ main:has(.researchDesk) .paneResize{display:none}
  #rightResize{display:none}
  #stage>#panel:not(.researchDesk){position:absolute;right:0;top:0;bottom:0;width:min(420px,94vw);max-width:94vw;box-shadow:-6px 0 22px #172c5014}
 }
-#panel .componentActions{padding:10px 8px}
-#panel .componentActions button{padding:8px 6px}
-#panel .expandText{float:right;padding:2px 4px;gap:4px;color:#265ac6;font-size:12px}
-#panel .expandText:hover{background:#edf3ff}
-#panel .expandText+.field{margin-top:14px}
-#panel .field textarea{clear:both}
+:is(#panel,#settings) .componentActions{padding:10px 8px}
+:is(#panel,#settings) .componentActions button{padding:8px 6px}
+:is(#panel,#settings) .expandText{float:right;padding:2px 4px;gap:4px;color:#265ac6;font-size:12px}
+:is(#panel,#settings) .expandText:hover{background:#edf3ff}
+:is(#panel,#settings) .expandText+.field{margin-top:14px}
+:is(#panel,#settings) .field textarea{clear:both}
 dialog:has(#expandedText){width:min(850px,94vw)}
 #expandedText{height:min(62dvh,650px);line-height:1.65;font-size:15px;padding:16px;resize:none}
 #panel:not(.researchDesk) #compose .example{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;overflow-wrap:anywhere;max-width:100%}
@@ -511,7 +511,7 @@ dialog:has(#expandedText){width:min(850px,94vw)}
 #panel:not(.researchDesk) #progress:empty{display:none}
 #panel:not(.researchDesk) #chat{min-height:96px}
 #panel:not(.researchDesk) #compose .check{margin:7px 0 0}
-#panel #taskBoard{flex-shrink:1}
+:is(#panel,#settings) #taskBoard{flex-shrink:1}
 @media(max-height:800px){
  #panel:not(.researchDesk) #compose{padding:10px 14px}
  #panel:not(.researchDesk) #query{height:60px}
@@ -530,10 +530,10 @@ dialog:has(#deploySetup){scroll-padding-bottom:80px}
 #chat .answerLabel{display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
 .answerLabel button{color:#365db0;font-size:12px;padding:5px 8px;flex:none}
 .answerLabel+.msg{margin-top:4px}
-#panel .field:has(>textarea[data-key]){padding-top:2px}
-#panel .expandText{margin-top:14px}
-#panel .field+.expandText{margin-top:0}
-#panel .field+.expandText+.field{margin-top:0}
+:is(#panel,#settings) .field:has(>textarea[data-key]){padding-top:2px}
+:is(#panel,#settings) .expandText{margin-top:14px}
+:is(#panel,#settings) .field+.expandText{margin-top:0}
+:is(#panel,#settings) .field+.expandText+.field{margin-top:0}
 
 dialog:has(#blockSearch) .search{margin:0 0 10px}
 #blockMatches{max-height:min(54dvh,440px);overflow:auto}
@@ -565,7 +565,7 @@ dialog:has(#blockSearch) .search{margin:0 0 10px}
  border-bottom:1px solid var(--line);gap:10px
 }
 #modal>.heading>.flex{min-width:0;overflow-wrap:anywhere}
-#modal>.heading>.close,#panel>.heading>.close{flex:none}
+#modal>.heading>.close,:is(#panel,#settings)>.heading>.close{flex:none}
 #modal>.heading>.close{margin-right:-6px}
 #panel.chat>.heading,.researchDesk>.deskNav{position:sticky;top:0;z-index:3;background:white;flex-shrink:0}
 @media(max-width:650px){#modal:has(#caseEditor){--dialog-x:12px}}
@@ -641,7 +641,7 @@ body.running #compose button{margin-top:0}
 .msg code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#e4eaf5;border-radius:4px;padding:1px 4px}
 .msg .subhead{display:block;font-size:14px;margin-top:4px}
 .mdTable{border-collapse:collapse;margin:6px 0;font-size:12.5px;white-space:normal;display:block;overflow-x:auto}.mdTable th,.mdTable td{border:1px solid #d4dcea;padding:4px 7px;text-align:left;vertical-align:top}.mdTable th{background:#e8eef9}
-body.running #panel #compose .example,body.running #panel #secondCase{display:none!important}
+body.running :is(#panel,#settings) #compose .example,body.running :is(#panel,#settings) #secondCase{display:none!important}
 #compactView[aria-pressed=true]{background:#e7efff;color:#275cf0}
 .priceFields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.priceFields .field{margin:0}
 #taskBoard .runSteps summary{cursor:pointer;color:#355ca3;font-size:12px;padding:2px 0}#taskBoard .runSteps[open]{max-height:none}

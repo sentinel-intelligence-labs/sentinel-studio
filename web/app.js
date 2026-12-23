@@ -74,7 +74,7 @@ function checkpoint(previous=snapshot()){
 }
 function restore(from,to){
  if(!from.length||busy)return
- to.push(snapshot());graph=JSON.parse(from.pop());messages=[];historyTurns=new Map();link=null;show(node(selected)?.id);fit()
+ to.push(snapshot());graph=JSON.parse(from.pop());messages=[];historyTurns=new Map();link=null;closeRun();show(node(selected)?.id);fit()
 }
 function toast(s){clearTimeout(timeout);$('toast').textContent=s;timeout=setTimeout(()=>$('toast').textContent='',3300)}
 const mobile=()=>innerWidth<=1000
@@ -227,7 +227,7 @@ function inlineEdit(button){
      checkpoint()
      n[key]=value
      label.textContent=value||'Add '+key;label.title=value
-     const field=$('panel').querySelector('[data-key="'+key+'"]')
+     const field=$('settings').querySelector('[data-key="'+key+'"]')
      if(selected===n.id&&field)field.value=value
      save(false)
    }
@@ -256,7 +256,7 @@ function draw(){
    card.setAttribute('aria-label','Settings for '+node(card.dataset.id).name)
    card.onkeydown=e=>{
      if(e.target!==card||!['Enter',' '].includes(e.key))return
-     e.preventDefault();show(card.dataset.id);$('panel').querySelector('[data-key=name]')?.focus()
+     e.preventDefault();show(card.dataset.id);$('settings').querySelector('[data-key=name]')?.focus()
    }
  })
  $('nodes').querySelectorAll('.insertStep').forEach(b=>b.onclick=()=>insertStep(node(b.closest('.node').dataset.id)))
@@ -270,7 +270,7 @@ function draw(){
      if(e.target!==card||!['Enter',' '].includes(e.key))return
      e.preventDefault()
      show(card.dataset.id)
-     $('panel').querySelector('[data-key=name]').focus()
+     $('settings').querySelector('[data-key=name]').focus()
    }
  })
  $('nodes').querySelectorAll('.quickEdit').forEach(b=>b.onclick=()=>inlineEdit(b))
@@ -441,10 +441,14 @@ window.onpointerup=e=>{
  else if(d.blank&&!d.moved&&mode==='edit')show()
 }
 const heading=(title,extra='')=>`<div class="heading"><div class="flex">${extra}${title}</div><button title="Close" class="close">${icon('X')}</button></div>`
-// Block settings replace the component list; the back button returns to it.
-function placePanel(){
- const p=$('panel'),home=p.classList.contains('docked')&&!p.hidden?$('side'):$('stage')
- if(p.parentElement!==home)home.append(p)
+// Block settings open in the left column in place of the components; the back button returns to them.
+// Testing and run history live in the run panel on the right, so both can be open together.
+function closeRun(){
+ const p=$('panel')
+ if(busy||p.hidden)return
+ p.hidden=true;p.className='';p.replaceChildren()
+ if(mode!=='edit'){mode='edit';selected=$('settings').hidden?undefined:selected}
+ draw();fit()
 }
 const dockedHeading=(title,extra='')=>`<div class="heading"><button title="Back to components" aria-label="Back to components" class="close back">${icon('ArrowLeft',18)}</button><div class="flex">${extra}${title}</div></div>`
 const field=(key,label,v,options,rows)=>`<label class="field">${label}${options?`<select data-key="${key}">${options.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')}</select>`:rows?`<textarea data-key="${key}" rows="${rows}">${esc(v)}</textarea>`:`<input data-key="${key}" value="${esc(v)}" maxlength="60">`}</label>`
@@ -476,17 +480,14 @@ function workflowToolFields(n){
 }
 function show(id,details=true){
  const previousWidth=rect().width
- const previous=mode==='edit'&&selected===id&&$('panel').querySelector('.scroll')
+ const previous=mode==='edit'&&selected===id&&!$('settings').hidden&&$('settings').querySelector('.scroll')
  const scrollTop=previous?.scrollTop||0
  const expanded=previous?Array.from(previous.querySelectorAll('details[open]>summary'),s=>s.textContent):[]
  selected=id;mode='edit';link=null
  const n=node(id),agent=n?.type==='agent'
- const p=$('panel')
- // A panel already open on the right, such as Run workflow's Configure tab, stays there.
- const right=!p.hidden&&!p.classList.contains('docked')
+ const p=$('settings')
  p.replaceChildren()
- p.hidden=!n||!details;$('inspect').hidden=!p.hidden;p.className=p.hidden||right?'':'docked'
- placePanel()
+ p.hidden=!n||!details;$('inspect').hidden=!p.hidden
  $('openLibrary').hidden=!$('library').hidden
  draw();save()
  if(previousWidth!==rect().width)fit()
@@ -504,15 +505,13 @@ function show(id,details=true){
  else if(k==='memory')html+='<p>Keeps the whole conversation in model requests for this session. When it nears the model\'s context window, the older turns are summarised automatically and the recent ones are kept word for word.</p><div id="memorySettings"></div>'
  else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
- p.innerHTML=(right?heading:dockedHeading)(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
+ p.innerHTML=dockedHeading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
  (agent||k==='note'?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')||'<p>Drag between connection points to attach a component.</p>'}</div>`)+
  '</div>'+
  '<footer class="componentActions">'+(agent?'<button id="tryAgent">Test agent</button>':'')+'<button id="duplicateNode">'+icon('Copy',16)+'Duplicate</button><button class="danger" id="deleteNode">'+icon('Trash2',16)+'Delete</button>'+'</footer>'
  $('duplicateNode').onclick=()=>add(n.type,null,n)
  $('deleteNode').onclick=()=>remove(n.id)
  p.querySelector('.close').onclick=()=>show()
- // Opened from Run workflow, the settings also carry what a deployment checks.
- if(right)p.querySelector('.scroll').append(releaseSettings())
  if(isRecipe(n))$('editRecipe').onclick=()=>recipeEditor(k,null,n)
  if($('openFlow'))$('openFlow').onclick=()=>{const i=workspace.projects.findIndex(p=>p.id===n.flow);if(i>=0){stash();activate(i)}}
  if($('sourceBox'))renderSources(n)
@@ -530,7 +529,7 @@ function show(id,details=true){
    if(p.querySelector('.rolePicker'))bindRolePicker(p.querySelector('.rolePicker'))
 
  }
- panelTabs('Configure',id);bindOptions(n,p)
+ bindOptions(n,p)
  if($('setModel'))$('setModel').onclick=()=>modelLibrary(n)
  p.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>show(b.dataset.ref,true))
  p.querySelectorAll('[data-key]').forEach(el=>{
@@ -687,7 +686,7 @@ $('scale').onclick=()=>focusBlock(node(selected))
 window.onkeydown=e=>{
  if(!$('home').hidden)return
  if($('modal').open||busy||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return
- if(e.key==='Escape'){if(!$('popup').hidden){$('popup').hidden=true;return}if(!link&&!$('panel').hidden){show();fit();return}link=null;$('popup').hidden=true;tool(false);draw()}
+ if(e.key==='Escape'){if(!$('popup').hidden){$('popup').hidden=true;return}if(!link&&!$('settings').hidden){show();fit();return}if(!link&&!$('panel').hidden&&!busy){closeRun();return}link=null;$('popup').hidden=true;tool(false);draw()}
  if(e.ctrlKey||e.metaKey){
  if(e.key.toLowerCase()==='s'){e.preventDefault();saveAs();return}
  if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();if(e.shiftKey||e.key==='y')restore(redo,undo);else restore(undo,redo)}
@@ -781,22 +780,22 @@ function expandGroup(n){
  for(const m of folded(n).members)m.expanded=true
  show(n.id);fit()
 }
+// The run panel's tabs: chat with the workflow, look back at runs, and set what tests and deployments check.
 function panelTabs(active,id){
- if(active==='Configure')session().settingsId=id
- const root=$('panel'),target=node(id)||node(session().settingsId)
+ const root=$('panel'),target=node(id)||node(session().testTarget)
  const tabs=document.createElement('div')
  const testAgent=target?.type==='agent'&&target.behavior!=='Supervisor'&&session().testTarget===target.id
  tabs.className='panelTabs'
- for(const name of ['Configure','Test','Inspect']){
+ for(const name of ['Test','Inspect','Tests & limits']){
    const b=document.createElement('button')
    b.textContent=name
-   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Inspect'?'Inspect run history':'Return to settings'
+   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Inspect'?'Inspect run history':'Test questions and call limits, also used when you deploy'
    b.setAttribute('aria-pressed',String(name===active))
    b.onclick=()=>{
      if(busy||name===active)return
      if(name==='Inspect')traceDialog(target?.id)
      else if(name==='Test')run(testAgent?target:undefined)
-     else show(target?.id||graph.nodes.find(n=>n.type==='agent')?.id||graph.nodes[0]?.id)
+     else limitsPanel(target?.id)
    }
    tabs.append(b)
  }
@@ -852,14 +851,14 @@ function bindOptions(n,p){
 }
 function connectionPanel(index){
  const [from,to]=graph.edges[index],a=node(from),b=node(to)
- const p=$('panel'),right=!p.hidden&&!p.classList.contains('docked')
+ const p=$('settings')
  show()
- selected=undefined;p.hidden=false;p.className=right?'':'docked';placePanel();$('inspect').hidden=true
+ selected=undefined;p.hidden=false;$('inspect').hidden=true
  const mapping=b.bindings?.find(m=>m.from===from)
  const options=createWorkflow(graph).availableFields(b,[a])
  const last=traces[0]?.steps.find(s=>s.id===from)?.fields
  const configOnly=config(a)
- p.innerHTML=(right?heading:dockedHeading)('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
+ p.innerHTML=dockedHeading('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
  (configOnly?'<p>This resource is attached to the agent.</p>':'<label class="field">Pass this field<select id="mapField">'+options.map(k=>'<option value="'+k+'" '+(k===(mapping?.field||b.field)?'selected':'')+'>'+esc(k==='answer'?'Full answer':k)+'</option>').join('')+'</select></label><label class="field">Label when combining inputs<input id="mapLabel" maxlength="60" placeholder="'+esc(a.name)+'" value="'+esc(mapping?.label)+'"></label><button class="primary full" id="applyMap">Apply mapping</button><p>Last recorded output</p><pre class="previewText" id="mapExample"></pre>')+
  '</div><footer><button class="danger" id="disconnect">'+icon('Trash2',16)+'Disconnect</button></footer>'
  draw();fit()

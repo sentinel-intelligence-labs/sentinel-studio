@@ -33,6 +33,7 @@ function activate(index,remember=true){
  $('compactView').setAttribute('aria-pressed',String(!!s.compact))
  drag=null;tool(false)
  if(mobile())$('library').hidden=true
+ closeRun()
  show(mobile()?undefined:graph.nodes.find(n=>n.type==='agent')?.id,false);fit()
  $('tabs').children[index].scrollIntoView({block:'nearest',inline:'nearest'})
 }

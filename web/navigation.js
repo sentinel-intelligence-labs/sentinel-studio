@@ -25,7 +25,7 @@ function refreshCanvasActions(){
  for(const id of ['layout','fit','findBlock','inspect','compactView','run','deploy','openHarness'])$(id).disabled=empty
  $('improveDesign').disabled=!graph.nodes.some(n=>n.type==='agent'&&n.model&&n.model!==models[0])
  $('improveDesign').hidden=$('improveDesign').disabled
- $('inspect').hidden=empty||!$('panel').hidden
+ $('inspect').hidden=empty||!$('settings').hidden
  $('inspect').title=selected?'Show selected block settings':'Show first agent or block settings'
 }
 function configureNavigation(){
