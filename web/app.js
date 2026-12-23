@@ -678,7 +678,7 @@ $('importFile').onchange=async e=>{
 function tool(p){pan=p;$('canvas').classList.toggle('panning',p);$('selectTool').classList.toggle('on',!p);$('panTool').classList.toggle('on',p);$('canvas').style.cursor=p?'grab':''}
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
 for(let [id,k,fn,label] of [
- ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Run workflow'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['selectTool','MousePointer2',()=>tool(false)],['panTool','Hand',()=>tool(true)],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
+ ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Test & deploy'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['selectTool','MousePointer2',()=>tool(false)],['panTool','Hand',()=>tool(true)],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
 ]){
  $(id).innerHTML=icon(k,id==='run'?16:18)+(label?'<span>'+label+'</span>':'');$(id).onclick=fn
 }
@@ -786,16 +786,16 @@ function panelTabs(active,id){
  const tabs=document.createElement('div')
  const testAgent=target?.type==='agent'&&target.behavior!=='Supervisor'&&session().testTarget===target.id
  tabs.className='panelTabs'
- for(const name of ['Test','Inspect','Tests & limits']){
+ for(const name of ['Test','Inspect','Deploy']){
    const b=document.createElement('button')
    b.textContent=name
-   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Inspect'?'Inspect run history':'Test questions and call limits, also used when you deploy'
+   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Inspect'?'Inspect run history':'Publish this workflow and set up where it runs'
    b.setAttribute('aria-pressed',String(name===active))
    b.onclick=()=>{
      if(busy||name===active)return
      if(name==='Inspect')traceDialog(target?.id)
      else if(name==='Test')run(testAgent?target:undefined)
-     else limitsPanel(target?.id)
+     else deploy()
    }
    tabs.append(b)
  }

@@ -907,7 +907,7 @@ function initWorkspace(){
  $('models').innerHTML=icon('BrainCircuit',17)+'<span>Models</span>'
  $('models').onclick=()=>modelLibrary()
  $('viewMode').onclick=()=>setView(!simpleView())
- $('models').title='Models and API keys';$('security').title='Permissions';$('security').setAttribute('aria-label','Permissions');$('run').title='Run workflow'
+ $('models').title='Models and API keys';$('security').title='Permissions';$('security').setAttribute('aria-label','Permissions');$('run').title='Test the workflow, inspect runs and deploy it'
  $('newTab').innerHTML=icon('Plus',17);$('newTab').onclick=blankProject;configureNavigation()
  $('guide').innerHTML=icon('Sparkles',16)+'Quick start';$('guide').onclick=guide;$('guide').hidden=true
  $('compactView').innerHTML=icon('Layers',18)
@@ -1243,16 +1243,15 @@ function quickTest(box){
  summary.textContent=(samples.length===1?'Test question · '+samples[0].input:samples.length+' test cases')+(samples[0]?.match==='Source passage'?' · Checks for a matching passage':samples[0]?.match==='Cited synthesis'?' · Checks for a written report citing at least two linked abstracts':'')+' · '+testDisclosure(graph)
  launch.before(summary)
  if(samples.length>1){const preview=document.createElement('details');preview.innerHTML='<summary>View test inputs</summary>'+samples.map(c=>'<p>'+esc(c.input)+'</p>').join('');launch.before(preview)}
- edit.onclick=()=>{$('modal').addEventListener('close',()=>openHarness(true),{once:true});$('modal').close()}
+ edit.onclick=()=>openHarness(true)
  let control
  launch.onclick=async()=>{
    if(control){control.abort();return}
    const project=structuredClone(graph),tab=session()
    const abort=control=new AbortController(),signal=abort.signal
    const stop=()=>abort.abort()
-   $('modal').addEventListener('close',stop,{once:true})
    const observer=new MutationObserver(()=>{if(!box.isConnected)stop()})
-   observer.observe($('modal'),{subtree:true,childList:true})
+   observer.observe($('panel'),{subtree:true,childList:true})
    launch.textContent='Stop test';edit.disabled=true
    status.classList.remove('danger')
    box.querySelectorAll('.quickResult').forEach(el=>el.remove())
@@ -1288,7 +1287,7 @@ function quickTest(box){
      status.classList.toggle('danger',!!result.failed)
    }catch(e){status.textContent=signal.aborted?'Test stopped.':e.message}
    finally{
-     observer.disconnect();$('modal').removeEventListener('close',stop)
+     observer.disconnect()
      control=null;launch.textContent='Run workflow tests';edit.disabled=false
    }
  }

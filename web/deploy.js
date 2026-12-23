@@ -467,13 +467,25 @@ async function publishPanel({project,requirements,online,body,status,action,acti
    }
  }catch(e){if(active())status.textContent=e.message}
 }
+// Deploy is the run panel's third tab, next to Test and Inspect.
+function deployPanel(content){
+ if(!$('codePane').hidden)toggleCode(false)
+ const p=$('panel')
+ p.hidden=false;p.className='chat deployPanel'
+ p.innerHTML=heading('Deploy',icon('Upload',16))+'<div class="scroll section"></div>'
+ p.querySelector('.scroll').innerHTML=content
+ p.querySelector('.close').onclick=closeRun
+ panelTabs('Deploy',session().testTarget)
+ fit()
+ return p
+}
 function deploy(standalone){
+ if(busy)return
  if(prefillRelease(graph))save()
  let spec
  try{spec=deploymentSpec(withLibrary(graph))}catch(e){
-   dialog('Check your workflow','<p>'+esc(e.message)+'</p>',graph.offline?'Review permissions':'Check workflow',()=>{
-     $('modal').close();if(graph.offline)security();else checkWorkflow();return false
-   })
+   deployPanel('<p class="danger">'+esc(e.message)+'</p><button class="primary full" id="fixDeploy">'+(graph.offline?'Review permissions':'Check workflow')+'</button>')
+   $('fixDeploy').onclick=()=>{if(graph.offline)security();else checkWorkflow()}
    return
  }
  const {project,requirements}=spec
@@ -482,7 +494,7 @@ function deploy(standalone){
  const notes=project.nodes.filter(n=>n.type==='knowledge')
  const origin=location.protocol==='file:'?'http://127.0.0.1:4180':location.origin
  const settings=requirements.map(k=>({STUDIO_MCP_TOOLS:'Approved read-only MCP tool names',STUDIO_MCP_URL:'MCP server URL',TAVILY_API_KEY:'Tavily web research key',HF_TOKEN:'Hugging Face token',OPENAI_API_KEY:'OpenAI API key',ANTHROPIC_API_KEY:'Claude API key',GEMINI_API_KEY:'Gemini API key',DEEPSEEK_API_KEY:'DeepSeek API key',LOCAL_MODEL_URL:'A local inference server on the remote host'}[k]))
- dialog('Deploy agent',`<div id="deploySetup">
+ deployPanel(`<div id="deploySetup">
   <div class="deploymentName">${icon('Workflow',20)}<strong>${esc(project.name)}</strong><small>${agents.length} agent${agents.length===1?'':'s'}</small></div>
   <div class="deployTabs">${desktopPublishing()?'<button id="thisComputer">This computer</button>':''}<button id="fresh">New server</button><button id="existing">Existing server</button></div>
   <div id="destination"></div>
@@ -607,13 +619,8 @@ function deploy(standalone){
  if($('thisComputer'))$('thisComputer').onclick=()=>select('desktop')
  $('fresh').onclick=()=>select(false)
  $('existing').onclick=()=>select(true)
- const cleanup=()=>{generation++;const k=setup.querySelector('#deployKey');if(k)k.value=''}
- $('modal').addEventListener('close',cleanup,{once:true})
  select(desktopPublishing()&&online.every(t=>['Paper search','News search','Web research'].includes(t.value))&&requirements.every(k=>k==='LOCAL_MODEL_URL')?'desktop':false)
 }
-$('deploy').innerHTML=icon('Upload',16)+'<span>Deploy</span>'
-$('deploy').onclick=deploy
-$('deploy').hidden=false
 
 async function teamReleases(project){
  dialog('Team releases','<div id="releasePanel"><p>Loading releases...</p></div>')
@@ -802,7 +809,7 @@ async function teamReleases(project){
 }
 
 // Deployment checks want a model call cap and test questions. Fill them in once, so Deploy works in one click;
-// both stay editable in the run panel's Tests & limits tab and in the full Tests & limits dialog.
+// both stay editable under Tests & limits in the run panel's Test tab and in the full Tests & limits dialog.
 const defaultModelCalls=100
 function prefillRelease(g){
  let changed=false
@@ -816,7 +823,7 @@ function prefillRelease(g){
 function releaseSettings(){
  if(prefillRelease(graph))save()
  const box=document.createElement('div')
- box.className='section releaseSettings'
+ box.className='releaseSettings'
  const cases=(graph.testCases||[]).filter(c=>String(c.input||'').trim())
  box.innerHTML='<p>Used when you test and deploy this workflow.</p><div class="hLimits">'+
    ['models','tools'].map(k=>'<label class="field">'+(k==='models'?'Model calls':'Tool calls')+' per run<input type="number" min="0" max="500" data-cap="'+k+'" value="'+esc(graph.budget?.[k]??'')+'" placeholder="No limit"></label>').join('')+'</div>'+
@@ -832,16 +839,6 @@ function releaseSettings(){
  }
  box.querySelector('#editTests').onclick=()=>openHarness()
  return box
-}
-function limitsPanel(id){
- if(busy)return
- if(!$('codePane').hidden)toggleCode(false)
- const p=$('panel')
- p.hidden=false;p.className='chat'
- p.innerHTML=heading('Tests & limits',icon('CircleCheck',16))+'<div class="scroll"></div>'
- p.querySelector('.scroll').append(releaseSettings())
- p.querySelector('.close').onclick=closeRun
- panelTabs('Tests & limits',id);fit()
 }
 function readiness(project){
  const box=document.createElement('div')
@@ -913,7 +910,7 @@ function launchChecklist(project,test,current){
  const cloudProviders=[...new Set(ai.map(n=>provider(modelFor(n))).filter(p=>!['On device','Local'].includes(p)))]
  if(!teamSession)for(const p of cloudProviders)add(hasKey(p),hasKey(p)?esc(p)+' key ready on this computer':'Add your '+esc(p)+' key in Models, or set it on the server you deploy to')
  const cases=(graph.testCases||[]).filter(c=>c.input?.trim()).length
- add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones in Run workflow → Tests & limits for better coverage':'Add test questions in Run workflow → Tests & limits')
+ add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones in Test & deploy → Test → Tests & limits for better coverage':'Add test questions in Test & deploy → Test → Tests & limits')
  add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass')
  if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat in Tests & limits to control cost')
  if(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))add(true,'Autonomous agents run on the server you deploy to: it searches and downloads from there'+(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)?' and needs the code sandbox (SETUP.md explains it)':''))

@@ -4,7 +4,7 @@
 
 **Hosted teams:** The team edition is part of Sentinel Studio Pro, a paid add-on (see [Editions](Editions.md)). Follow pro/TEAM.md in the team server package. Projects are personal to each sign-in. The team edition uses browser search and hosted AI models. This edition does not use the customer's GPU.
 
-**Self-hosted agents:** Use **Deploy → New server** for a single workflow. The server archive has its own SETUP.md.
+**Self-hosted agents:** Use **Test & deploy → Deploy → New server** for a single workflow. The server archive has its own SETUP.md.
 
 Open **My projects** with the Sentinel Studio logo, the folder icon or the File menu. Choose **Create an agent → My documents → Preview workflow**, paste notes or select a document, enter a sample question and choose **Create and try**. Press Send for matching passages. Choose **Add AI answer** in the preview for a written answer. New document writers require a matching citation by default. If no passage matches, the agent skips generation. If a citation is missing or invalid, it shows the retrieved text. A citation does not establish the accuracy of a claim. Use **Export projects** to download a ZIP of project JSON files.
 
@@ -52,8 +52,8 @@ Specialists, package downloads and skill reads count against the same step, mode
 **Learning.** After a task that took real work, the agent may propose a skill: what worked, which source, the steps and the code. Choose **Review and save** to edit it and add it to **My blocks**. Nothing is saved unless you save it.
 
 **Deploy it.** Autonomous agents deploy like other agents.
-- **On this computer** (Deploy → This computer): the agent uses Studio's workspaces and code sandbox. Install the sandbox in the agent's settings before you publish if the agent writes code. Network sharing does not include autonomous agents yet, because their files download from this computer. The chat page lists every step as the agent works, under **Steps**.
-- **On your server** (Deploy → server package): the package includes `sandbox-install.cjs`, which downloads the sandbox (wasmtime, Python for WebAssembly and openpyxl, each checked against a pinned SHA-256) for Linux, macOS or Windows. The Docker image installs it during the build. Files the agent shares download from `/files/<random id>/…` on the agent server for a day. Anyone who has a link can download that file, so treat links like the files themselves.
+- **On this computer** (Test & deploy → Deploy → This computer): the agent uses Studio's workspaces and code sandbox. Install the sandbox in the agent's settings before you publish if the agent writes code. Network sharing does not include autonomous agents yet, because their files download from this computer. The chat page lists every step as the agent works, under **Steps**.
+- **On your server** (Test & deploy → Deploy → server package): the package includes `sandbox-install.cjs`, which downloads the sandbox (wasmtime, Python for WebAssembly and openpyxl, each checked against a pinned SHA-256) for Linux, macOS or Windows. The Docker image installs it during the build. Files the agent shares download from `/files/<random id>/…` on the agent server for a day. Anyone who has a link can download that file, so treat links like the files themselves.
 - Autonomous chats can take up to 15 minutes. Steps and spending go through the server's limits, such as DAILY_BUDGET_USD and FALLBACK_MODEL. The chat page lists every step as it happens, under **Steps**. API clients that send `"stream": true` receive a `{"step": "..."}` line for each step.
 - Public website chat is turned off for workflows with an autonomous agent.
 
@@ -249,13 +249,13 @@ Studio opens in **Simple view**: the component list shows agents, tools, knowled
 
 ### Settings on the left, runs on the right
 
-Block settings open in the left column. **Run workflow** opens the run panel on the right with three tabs: **Test** to chat with the workflow, **Inspect** for run history, and **Tests & limits** for test questions and call caps. Both sides can stay open, so you can change an agent's instructions and test again without switching. The code view uses the right side too: opening it closes the run panel, and running closes the code.
+Block settings open in the left column. **Test & deploy** in the header opens the run panel on the right with three tabs: **Test** to chat with the workflow (its **Tests & limits** section holds the test questions and call caps), **Inspect** for run history, and **Deploy** to publish the workflow and set where it runs. Both sides can stay open, so you can change an agent's instructions and test again without switching. The code view uses the right side too: opening it closes the run panel, and running closes the code.
 
 Drag a sidebar divider to resize it. Double-click to reset it. You can also focus a divider with Tab, use the arrow keys to resize and press Enter to reset. Studio remembers the widths in this browser. On smaller screens, the panels adapt to leave space for the canvas.
 
 Press **/** on the canvas to find a block by name, type, role or model. Select a result to center it. Click the zoom percentage to center the selected block again or use **Fit to view** for the whole workflow. Choose **Expand** beside a long text field to edit it in a larger window.
 
-Select **Test agent** in an agent's settings to run it with just its attached resources. Use **Run workflow** in the header to test the full flow. The Test tab returns to the workflow unless you are resuming a test of that agent. Both modes use configured services. Their unsent drafts stay separate in this tab until you reload or close it. Changes to the flow clear previous test chats. Inspect shows recorded runs from both modes. Use **Copy** beside an answer to copy the original text and source links.
+Select **Test agent** in an agent's settings to run it with just its attached resources. Use **Test & deploy** in the header to test the full flow. The Test tab returns to the workflow unless you are resuming a test of that agent. Both modes use configured services. Their unsent drafts stay separate in this tab until you reload or close it. Changes to the flow clear previous test chats. Inspect shows recorded runs from both modes. Use **Copy** beside an answer to copy the original text and source links.
 
 **Show the agent images and PDFs.** Press **Attach** under the message box in the Test panel, the desktop chat or a deployed chat page to add up to four images (PNG, JPEG, WebP, GIF) or PDF files, 10 MB in all. They go with that message to the agent's model. Claude and OpenAI models read both. Gemini reads images only. DeepSeek and on-device models can't read them yet and say so. Autonomous agents still take any file and also copy it into their sandbox.
 
@@ -267,12 +267,12 @@ Choose a generative model, then expand Model controls to set temperature and out
 
 ## Deploy on a server you control
 
-Choose **Deploy → New server** to download a ZIP. Nothing is uploaded by this step. The package includes agent settings, connected knowledge, a standalone chat page, an authenticated JSON API and setup instructions. Review the text for sensitive data before transferring the package. Local-only projects block deployment.
+Choose **Test & deploy → Deploy → New server** to download a ZIP. Nothing is uploaded by this step. The package includes agent settings, connected knowledge, a standalone chat page, an authenticated JSON API and setup instructions. Review the text for sensitive data before transferring the package. Local-only projects block deployment.
 
 1. Unzip the package on a private server with Node.js 22 or newer. Run `node setup.cjs` there once to create a private .env file with separate chat and deployment tokens.
 2. Add any provider settings listed in the dialog. Hosted calls use that server's credentials without a per-message approval popup. The on-device option needs a compatible inference endpoint running on the remote host itself. Model files don't travel with the project.
 3. Follow SETUP.md to launch the package with Node or Docker Compose. The service listens on the host's loopback port 8080. Use a dedicated HTTPS origin and a reverse proxy with access and traffic limits. Keep the Studio editor on your own computer.
-4. Chat users open the server address and enter AGENT_TOKEN. For updates, choose **Deploy → Existing server** in Studio, enter your trusted HTTPS address and DEPLOY_TOKEN, then check the server. Review the destination and current workflow name before replacing it. Never send the deployment token to a third-party model API.
+4. Chat users open the server address and enter AGENT_TOKEN. For updates, choose **Test & deploy → Deploy → Existing server** in Studio, enter your trusted HTTPS address and DEPLOY_TOKEN, then check the server. Review the destination and current workflow name before replacing it. Never send the deployment token to a third-party model API.
 
 **Run on a schedule or from a webhook.** In Deploy, open **Schedules** to run the agent automatically with a fixed message: every day, Monday to Friday, once a week or every few hours. For example, every weekday at 08:00, “Summarise yesterday’s news about our competitors”. Schedules are saved with the project and start when you publish, here or on a server. On this computer they run while Studio is open. Results appear under **Recent runs** in Deployments, or in the server’s transcripts; add an Action step to email or post them. In Deployments, **Start from a webhook** gives a secret address that scripts and apps on this computer can POST to, with JSON such as `{"message": "…"}`, any other JSON event, or plain text. On a server, set TRIGGER_KEY instead. Workflows with a Human approval step can't run this way, because nobody is there to approve.
 
@@ -533,7 +533,7 @@ This importer supports scalar URL parameters, flat text fields in JSON bodies an
 
 ### Harness
 
-The quickest place is **Run workflow → Tests & limits**, which shows the model and tool call caps and the test questions, with **Edit tests & limits** for the full harness. Studio fills in a cap of 100 model calls per run for workflows with an AI model, and uses the workflow's sample questions as tests, so **Deploy** works without extra setup. Change both before publishing if you need tighter control. The full harness is also under **Settings → Tests & limits**. The harness uses the same engine as normal runs. Set a model call and tool call budget per run. Zero disables the corresponding calls. Blank keeps the existing workflow controls. A call budget counts invocations, not network requests, tokens or spending. Each autonomous tool invocation counts, including planning, file listings, and failed executions. When a budget is set, autonomous agents at the same stage run one at a time so they share the remaining allowance. Standalone local functions do not consume tool calls. Save settings to apply budgets to workflow runs and future deployments.
+The quickest place is **Tests & limits** at the top of **Test & deploy → Test**, which shows the model and tool call caps and the test questions, with **Edit tests & limits** for the full harness. Studio fills in a cap of 100 model calls per run for workflows with an AI model, and uses the workflow's sample questions as tests, so **Deploy** works without extra setup. Change both before publishing if you need tighter control. The full harness is also under **Settings → Tests & limits**. The harness uses the same engine as normal runs. Set a model call and tool call budget per run. Zero disables the corresponding calls. Blank keeps the existing workflow controls. A call budget counts invocations, not network requests, tokens or spending. Each autonomous tool invocation counts, including planning, file listings, and failed executions. When a budget is set, autonomous agents at the same stage run one at a time so they share the remaining allowance. Standalone local functions do not consume tool calls. Save settings to apply budgets to workflow runs and future deployments.
 
 Use up to 200 test inputs. Type them, choose **Import chats**, or **Import CSV** with the columns input, expected and check (the check names a type below; Contains if blank). **Export CSV** saves them for editing in a spreadsheet. Cloud models run four cases at a time; on-device models run one at a time. Results show tokens and estimated cost per case, and the summary shows average time and cost per chat.
 
@@ -557,7 +557,7 @@ Save a block again under the same name and type to version it. In My blocks, ins
 
 1. Import Studio-Guide.json from the extracted folder or build a project. Install the requested on-device model before running the guide. Review the instructions and notes.
 2. Open Tests & limits and run the checks. Try asking “Where can I find Skills?” in chat.
-3. Choose Deploy → This computer. Publish and open the chat link. Keep Studio running. Use the same folder when restarting.
+3. Choose Test & deploy → Deploy → This computer. Publish and open the chat link. Keep Studio running. Use the same folder when restarting.
 4. Edit the draft and publish an update to the same deployment to preserve its link. In File → Local deployments, inspect activity, pause, resume or restore an earlier version. Reload old chat tabs after changing the version. Pause before deleting.
 5. To let colleagues on the same network use the agent, choose **Share on my network** in Local deployments and send them the link. The link carries a private code after the # sign; anyone with the full link can chat while Studio runs on this computer. Windows may ask once whether Node.js may use private networks: choose Allow. **Stop sharing** turns the link off; sharing again creates a new link.
 
@@ -575,7 +575,7 @@ Choose Create an agent and describe the task. Review the proposed steps before c
 
 Click an agent to add knowledge, tools, skills or memory. Browse library connects existing project resources by reference. Editing a shared resource affects all connected agents. Save a reusable copy in My blocks to take a separate snapshot into another project. Saved notes consume workspace storage and can contain sensitive information. Disconnect leaves the resource in the project. Switch Full flow to Compact to hide linked resources while editing. Click the linked count to manage them.
 
-Deploy shows the workflow summary and the current test results. Click Run workflow tests to run saved cases or the default sample immediately. The Papers template checks for a source list with a numbered link. Use Edit tests to customize questions, checks and limits. Approval pauses in the current chat. It does not notify a separate manager. Before sharing, send a test message through the deployed chat and verify each service. A successful workflow check alone does not establish that a remote server or model is available.
+Deploy shows the workflow summary and the current test results. Click **Run workflow tests** to run saved cases or the default sample immediately. The Papers template checks for a source list with a numbered link. Use Edit tests to customize questions, checks and limits. Approval pauses in the current chat. It does not notify a separate manager. Before sharing, send a test message through the deployed chat and verify each service. A successful workflow check alone does not establish that a remote server or model is available.
 
 ### AI plans and reusable connections
 
@@ -591,7 +591,7 @@ Open **Keys & connections** from the home page or Settings. It shows which model
 
 Under MCP tools, discover approved tools on the configured MCP server. Save a single-text tool and select it from the workflow step list or attach it through **Browse library** in an agent's settings or **Settings → Resource library**. The tool receives the preceding step’s text. Studio saves a reference to the approved name. The destination server needs its own MCP configuration and allowlist. Saving a tool does not authenticate a third-party account.
 
-Save a named server origin in Keys & connections → Deployment servers to reuse it across projects. Use Deploy → New server for the standalone package. After installing the package and starting the service, continue to the server check. For an existing installation, choose Existing server, verify the selected address and supply its deployment token. Studio checks the service and required settings before offering replacement. Check the current workflow name and back up the server data before confirming. The destination stores one active workflow. Replacement clears chat memory. Saved addresses do not include tokens.
+Save a named server origin in Keys & connections → Deployment servers to reuse it across projects. Use Test & deploy → Deploy → New server for the standalone package. After installing the package and starting the service, continue to the server check. For an existing installation, choose Existing server, verify the selected address and supply its deployment token. Studio checks the service and required settings before offering replacement. Check the current workflow name and back up the server data before confirming. The destination stores one active workflow. Replacement clears chat memory. Saved addresses do not include tokens.
 
 ## Developer checkout
 
