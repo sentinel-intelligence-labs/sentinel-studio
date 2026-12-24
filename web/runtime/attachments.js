@@ -66,6 +66,46 @@ async function generateImage({prompt,shape='square'},draw,env,signal){
 }
 function attachmentKind(type){return /^image\/(png|jpeg|webp|gif)$/.test(type)?'images':type==='application/pdf'?'pdf':/^audio\/[\w.+-]+(;.*)?$/.test(type)?'audio':'files'}
 // How audio becomes text: Whisper on this computer (or the package's whisper.cpp server), or OpenAI.
+// Spoken answers, set on the Chat output: the device's own voices in the chat page, or OpenAI speech made on the
+// server. auto speaks the answer to a voice message without a click. Null when answers are not spoken.
+const openaiVoices=['alloy','ash','ballad','coral','echo','fable','nova','onyx','sage','shimmer','verse']
+function speechSettings(project){
+ const out=(project?.nodes||[]).find(n=>n.type==='output')
+ if(!['Device voice','OpenAI'].includes(out?.speak))return null
+ return {engine:out.speak,auto:out.speakAuto!==false,
+   ...(out.speak==='OpenAI'?{voice:openaiVoices.includes(out.voice)?out.voice:'coral',model:typeof out.speechModel==='string'&&/^[\w.:-]{1,80}$/.test(out.speechModel.trim())?out.speechModel.trim():'gpt-4o-mini-tts'}:{})}
+}
+// The part of an answer worth hearing: no Markdown marks, code, link addresses, tables' rules or source lists, and at
+// most about 4,000 characters, ending at a sentence.
+function speakableText(text){
+ let s=String(text||'').replace(/\r/g,'')
+ s=s.split(/\n\s*(?:#{1,6}\s*)?\**(?:Evidence|Sources|References)\**:?\s*\n/i)[0]
+ s=s.replace(/```[\s\S]*?(```|$)/g,' ').replace(/`([^`]*)`/g,'$1')
+ s=s.replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]+)\]\((?:[^)(]|\([^)]*\))*\)/g,'$1').replace(/\[\d+(?:,\s*\d+)*\]/g,'').replace(/https?:\/\/\S+/g,' ')
+ s=s.replace(/^\s*\|?\s*:?-{2,}.*$/gm,'').replace(/[ \t]*\|[ \t]*/g,', ').replace(/^[ \t]*,[ \t]*|[ \t]*,[ \t]*$/gm,'')
+ s=s.replace(/^\s{0,3}#{1,6}\s+(.+)$/gm,'$1.').replace(/^\s*>\s?/gm,'').replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm,'').replace(/(\*\*|__|\*|_|~~)(?=\S)([\s\S]*?\S)\1/g,'$2')
+ s=s.replace(/<[^>]+>/g,' ').replace(/[ \t]+/g,' ').replace(/ +([.,;:!?])/g,'$1').replace(/[ \t]+$/gm,'').replace(/\n\s*\n+/g,'\n').trim()
+ if(s.length<=4000)return s
+ const cut=s.slice(0,4000),end=Math.max(cut.lastIndexOf('. '),cut.lastIndexOf('.\n'),cut.lastIndexOf('? '),cut.lastIndexOf('! '))
+ return end>2000?cut.slice(0,end+1):cut
+}
+// OpenAI speech for one answer, as MP3 bytes. Prices are about 15 US dollars per million characters.
+var speechPricePerChar=15e-6
+async function synthesizeSpeech(text,speech,env,signal){
+ if(speech?.engine!=='OpenAI')throw Error('This agent speaks with the device’s own voice.')
+ if(!env.OPENAI_API_KEY)throw Error('Add an OpenAI key to speak answers, or choose the device’s voice in the Chat output settings.')
+ const input=String(text||'').trim()
+ if(!input||input.length>4096)throw Error('Send up to 4,096 characters to speak.')
+ const res=await fetch('https://api.openai.com/v1/audio/speech',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},
+   body:JSON.stringify({model:speech.model,voice:speech.voice,input,response_format:'mp3'}),signal})
+ if(!res.ok){
+   const detail=await res.json().catch(()=>null)
+   throw Error('OpenAI could not speak the answer ('+res.status+(detail?.error?.message?': '+String(detail.error.message).slice(0,200):'')+').')
+ }
+ const audio=Buffer.from(await res.arrayBuffer())
+ if(!audio.length)throw Error('OpenAI returned no audio.')
+ return audio
+}
 function transcriber(project){const input=(project?.nodes||[]).find(n=>n.type==='input');return ['Whisper small','Whisper base','OpenAI'].includes(input?.transcribe)?input.transcribe:'Whisper small'}
 // Each audio attachment as text, before the run, so every model, on this computer or in the cloud, works with it.
 // env.speechUrl is desktop Studio's own Whisper; a package uses LOCAL_TRANSCRIBE_URL, a whisper.cpp server's /inference.
@@ -251,4 +291,4 @@ function attachmentParts(provider,list){
    return {type:'file',file:{filename:a.name,file_data:'data:application/pdf;base64,'+a.data}}
  })
 }
-if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,withFileText,withTranscripts,checkAttachments,attachmentParts}
+if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,speechSettings,speakableText,synthesizeSpeech,speechPricePerChar,openaiVoices,withFileText,withTranscripts,checkAttachments,attachmentParts}

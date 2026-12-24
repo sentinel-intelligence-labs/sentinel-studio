@@ -2,7 +2,7 @@
 // page, API, MCP endpoint, webhooks, single sign-on and trace export.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
-if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments}=require('./attachments')
+if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments,speechSettings,synthesizeSpeech,speechPricePerChar}=require('./attachments')
 if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
@@ -54,6 +54,11 @@ function deploymentSpec(source,depth=0){
    if(n.type==='output'&&Array.isArray(n.returns))item.returns=['text',...['files','images'].filter(k=>n.returns.includes(k))]
    if(n.type==='output'&&['Z-Image Turbo','OpenAI','Gemini'].includes(n.draw))item.draw=n.draw
    if(n.type==='output'&&typeof n.drawModel==='string'&&/^[\w.:-]{1,80}$/.test(n.drawModel.trim()))item.drawModel=n.drawModel.trim()
+   // Answers read aloud (see speechSettings).
+   if(n.type==='output'&&['Device voice','OpenAI'].includes(n.speak)){
+     item.speak=n.speak;if(n.speakAuto===false)item.speakAuto=false
+     if(n.speak==='OpenAI'){const s=speechSettings({nodes:[n]});item.voice=s.voice;item.speechModel=s.model}
+   }
    if(n.type==='action'){for(const key of ['credential','to','subject'])if(n[key])item[key]=String(n[key]);if(n.confirm===false)item.confirm=false}
    if(n.type==='function'||n.type==='tool'&&n.value==='Custom tool')item.steps=n.steps?.map(s=>({op:s.op,a:s.a,b:s.b}))
    if(n.type==='tool'&&n.value==='Case check'&&n.combineLimits)item.combineLimits=true
@@ -131,6 +136,8 @@ function deploymentSpec(source,depth=0){
  // Images the agents create: OpenAI, Gemini, or a stable-diffusion.cpp server the package is pointed at.
  const draw=imageMaker(project)
  if(draw)requirements.add({OpenAI:'OPENAI_API_KEY',Gemini:'GEMINI_API_KEY'}[draw.engine]||'LOCAL_IMAGE_URL')
+ // Answers read aloud with OpenAI speech.
+ if(speechSettings(project)?.engine==='OpenAI')requirements.add('OPENAI_API_KEY')
  // Knowledge searched by meaning: the embedding and reranking servers the package is pointed at.
  if(searchesByMeaning(nodes)){requirements.add('LOCAL_EMBED_URL');requirements.add('LOCAL_RERANK_URL')}
  if(JSON.stringify(project).length>4000000)throw Error('Workflow too large. Reduce the connected notes to under 4 MB.')
@@ -549,7 +556,11 @@ function spendingLedger(folder,{budget,clientBudget,prices}){
  // Returns the hold, false when a cap would be passed, or nothing when no cap applies.
  function reserve(request,who,body,output){
    if(!(budget||clientBudget)||!providerKey(request.provider))return
-   const amount=usageCost(request.provider,request.model,{input:Buffer.byteLength(body)+512,output},prices)
+   return holdAmount(who,usageCost(request.provider,request.model,{input:Buffer.byteLength(body)+512,output},prices))
+ }
+ // A hold of a known amount, such as speech priced by its characters.
+ function holdAmount(who,amount){
+   if(!(budget||clientBudget))return
    const s=spent()
    let total=s.total,client=s.clients[who]||0
    for(const hold of holds){
@@ -568,7 +579,7 @@ function spendingLedger(folder,{budget,clientBudget,prices}){
    try{fs.writeFileSync(spendFile+'.tmp',JSON.stringify(s),{mode:0o600});fs.renameSync(spendFile+'.tmp',spendFile)}
    catch{console.error('Could not save spending.json. Check the data folder.')}
  }
- return {spent,reserve,release:hold=>holds.delete(hold),charge}
+ return {spent,reserve,holdAmount,release:hold=>holds.delete(hold),charge}
 }
 
 // A request body of up to most characters, or null when it is longer.
@@ -723,7 +734,7 @@ function createAgentServer(env,folder){
  // what it used, for the request log.
 
  // One JSON line per request on standard output. Message content is never logged.
- const loggedRoutes=['/','/health','/ready','/widget.js','/metrics','/chat','/mcp','/feedback','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me']
+ const loggedRoutes=['/','/health','/ready','/widget.js','/metrics','/chat','/mcp','/feedback','/speak','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me']
  function logRequest(c){
    const {req,res}=c,begun=Date.now()
    res.on('finish',()=>{
@@ -734,8 +745,10 @@ function createAgentServer(env,folder){
    })
  }
  function chatPage({res}){
-   res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
-   return res.end(page)
+   res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; media-src blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
+   // Reading aloud follows the live workflow, which Studio may have replaced since the package was made.
+   const speech=speechSettings(active.project),said=speech?JSON.stringify({engine:speech.engine==='OpenAI'?'server':'device',auto:!!speech.auto}).replace(/"/g,'&quot;'):''
+   return res.end(String(page).replace(/data-speak="[^"]*"/,()=>'data-speak="'+said+'"'))
  }
  function readiness({json}){
    try{fs.accessSync(folder,fs.constants.W_OK);return json(closing?503:200,{ready:!closing,inFlight})}
@@ -852,6 +865,22 @@ function createAgentServer(env,folder){
    }catch{return json(500,{error:'Cannot save workflow. Check the server data directory.'})}
    return json(200,deploymentStatus())
  }
+ // An answer read aloud with OpenAI speech, counted in the spending limits like model calls.
+ async function speak({req,res,json},data,who){
+   const speech=speechSettings(active.project)
+   if(speech?.engine!=='OpenAI')return json(404,{error:'This agent reads answers aloud with the device’s own voice.'})
+   const text=typeof data?.text==='string'?data.text.trim():''
+   if(!text||text.length>4096)return json(400,{error:'Send up to 4,096 characters to read aloud.'})
+   const cost=text.length*speechPricePerChar,hold=ledger.holdAmount(who,cost)
+   if(hold===false){metrics.capped++;return json(429,{error:'The daily spending limit for this agent has been reached. Try again tomorrow.'})}
+   const abort=new AbortController();res.on('close',()=>abort.abort())
+   try{
+     const audio=await synthesizeSpeech(text,speech,env,AbortSignal.any([abort.signal,AbortSignal.timeout(60000)]))
+     ledger.charge(who,cost);metrics.cost+=cost
+     res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':audio.length,'Cache-Control':'no-store'});res.end(audio)
+   }catch(e){return json(502,{error:e.message})}
+   finally{ledger.release(hold)}
+ }
  function feedback({json},data){
    try{log.feedback(data?.turn,data?.rating,data?.note);return json(200,{ok:true})}
    catch(e){return json(400,{error:e.message})}
@@ -880,7 +909,7 @@ function createAgentServer(env,folder){
    if(req.method==='GET'&&req.url.startsWith('/files/')&&active.workspaces)return sharedFile(c)
    if(req.url==='/mcp')return mcpRoute(c)
    if(req.url.startsWith('/hook/'))return hookRoute(c)
-   if(!manage&&!['/chat','/feedback'].includes(req.url))return json(404,{error:'Unknown route.'})
+   if(!manage&&!['/chat','/feedback','/speak'].includes(req.url))return json(404,{error:'Unknown route.'})
    const visitor=!manage&&origins.has(req.headers.origin)
    if(visitor){
      res.setHeader('Access-Control-Allow-Origin',req.headers.origin)
@@ -905,6 +934,7 @@ function createAgentServer(env,folder){
    }catch{return json(400,{error:'Invalid request.'})}
    if(manage)return replaceWorkflow(c,data)
    if(req.url==='/feedback')return feedback(c,data)
+   if(req.url==='/speak')return speak(c,data,c.who)
    // Allow or Deny for a command the agent wants to run, from the chat that was asked.
    if(data?.action==='approve'){const [code,reply]=(typeof answerApproval==='function'?answerApproval:require('./shell').answerApproval)(data,c.who);return json(code,reply)}
    const [code,reply]=await converse(data,c.who,visitor?req.headers.origin:undefined,res,data.stream===true,req.headers.traceparent,m=>c.usage=m)

@@ -368,6 +368,19 @@ async function readText({res,json,data}){
  try{return json(200,await ocr.readImage(Buffer.from(data.image,'base64'),data.languages,stopOnClose(res)))}
  catch(e){return json(/Choose up to|Send /.test(e.message)?400:502,{error:e.message})}
 }
+// An answer read aloud with OpenAI speech, for Studio's test chat. Deployed agents have their own /speak.
+async function speakText({res,json,data,key,secret}){
+ const text=typeof data?.text==='string'?data.text.trim():''
+ if(!text||text.length>4096)return json(400,{error:'Send up to 4,096 characters to read aloud.'})
+ const voice=remote.openaiVoices.includes(data.voice)?data.voice:'coral'
+ const model=typeof data.model==='string'&&/^[\w.:-]{1,80}$/.test(data.model)?data.model:'gpt-4o-mini-tts'
+ const token=await secret('OpenAI',key,'OPENAI_API_KEY')
+ if(!token)return json(400,{error:notConnected('OpenAI')})
+ try{
+   const audio=await remote.synthesizeSpeech(text,{engine:'OpenAI',voice,model},{OPENAI_API_KEY:token},AbortSignal.any([stopOnClose(res),AbortSignal.timeout(60000)]))
+   res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':audio.length,'Cache-Control':'no-store'});return res.end(audio)
+ }catch(e){return json(502,{error:e.message})}
+}
 // SQL tools: the server holds the connection string, so a page only names the database.
 async function callDatabase({res,json,data,input,teamOrigin}){
  const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
@@ -502,7 +515,7 @@ async function generate(c){
 
 // The settings routes carry no model output settings, so they skip that check.
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels}
-const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/ocr':readText,
+const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/ocr':readText,'/speak':speakText,
  '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
 // Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.

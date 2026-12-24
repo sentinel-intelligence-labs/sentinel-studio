@@ -141,7 +141,7 @@ body.sideClosed #topName{display:block}
 .tools{display:flex;gap:2px;margin-top:8px}
 .tools button{padding:6px;border-radius:8px;color:var(--faint);display:inline-flex}
 .tools button:hover:not(:disabled){background:var(--hover);color:var(--ink)}
-.tools button.chosen{color:var(--accent)}
+.tools button.chosen,.tools button.on{color:var(--accent)}
 .review{border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:var(--panel);font-size:15px}
 .review b{display:block;margin-bottom:2px}
 /* Message box */
@@ -186,7 +186,7 @@ body.sideClosed #topName{display:block}
  .thread{padding:0 12px}#log{padding:8px 12px 20px}#empty h1{font-size:23px}.bubble{max-width:90%}
 }
 </style></head>
-<body data-mode="__MODE__">
+<body data-mode="__MODE__" data-speak="__SPEAK__">
 <aside id="side" aria-label="Chats">
  <div class="sideTop">__MARK__<b id="name">__NAME__</b><span id="version" class="pill" hidden></span>
  <button id="collapse" class="icon" title="Close sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
@@ -228,6 +228,7 @@ var ICON={
  close:'<svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
  mic:'<svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>',
  stop:'<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+ speaker:'<svg viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></svg>',
  trash:'<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
 }
 var info={},session,review,busy=false,attachments=[],token='',current=null
@@ -463,6 +464,37 @@ function codeItem(saved){
  return li
 }
 function seconds(ms){return ms<1000?ms+' ms':ms<60000?(ms/1000).toFixed(1)+' s':Math.floor(ms/60000)+' min '+Math.round(ms%60000/1000)+' s'}
+// Spoken answers: the device's own voices, or speech the agent's server makes. One answer plays at a time.
+var speech=(function(){try{return JSON.parse(document.body.dataset.speak||'null')}catch(e){return null}})(),playing=null
+function stopSpeaking(){
+ if(window.speechSynthesis)speechSynthesis.cancel()
+ if(playing){playing.pause();playing=null}
+ document.querySelectorAll('button[data-speak].on').forEach(function(b){b.classList.remove('on');b.innerHTML=ICON.speaker;b.title='Read aloud'})
+}
+async function speakAnswer(text,button){
+ var again=button.classList.contains('on');stopSpeaking();if(again)return
+ var words=speakableText(text);if(!words)return
+ button.classList.add('on');button.innerHTML=ICON.stop;button.title='Stop reading'
+ var done=function(){if(button.classList.contains('on')){button.classList.remove('on');button.innerHTML=ICON.speaker;button.title='Read aloud'}}
+ if(speech.engine==='device'){
+  if(!window.speechSynthesis){statusLine.textContent='This browser cannot read aloud.';done();return}
+  // Browsers stop long utterances part way, so the text is spoken a few sentences at a time.
+  var chunks=[],part=''
+  ;(words.match(/[^.!?\n]+[.!?]*\s*|\n/g)||[words]).forEach(function(p){if((part+p).length>220&&part){chunks.push(part);part=p}else part+=p})
+  if(part.trim())chunks.push(part)
+  chunks.forEach(function(c,i){var u=new SpeechSynthesisUtterance(c);if(i===chunks.length-1){u.onend=done;u.onerror=done}speechSynthesis.speak(u)})
+  return
+ }
+ try{
+  var res=await fetch(MODE==='local'?endpoint:'/speak',{method:'POST',headers:headers(),body:JSON.stringify(MODE==='local'?{action:'speak',revision:info.revision,text:words}:{text:words})})
+  if(!res.ok){var e=await res.json().catch(function(){return {}});throw Error(e.error||'Could not read the answer aloud.')}
+  var url=URL.createObjectURL(await res.blob()),audio=new Audio(url)
+  if(!button.classList.contains('on')){URL.revokeObjectURL(url);return}
+  playing=audio
+  audio.onended=audio.onerror=function(){URL.revokeObjectURL(url);if(playing===audio)playing=null;done()}
+  await audio.play()
+ }catch(e){statusLine.textContent=e.message==='Failed to fetch'?'Could not reach the agent.':e.message;done()}
+}
 function showAnswer(turn){
  var record=turn.record,parts=answerSources(record.text),text=parts.text
  var md=document.createElement('div');md.className='md';md.innerHTML=answerHtml(text);turn.el.append(md)
@@ -484,6 +516,11 @@ function showAnswer(turn){
  var copy=document.createElement('button');copy.type='button';copy.title='Copy';copy.innerHTML=ICON.copy
  copy.onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(text).then(function(){copy.innerHTML=ICON.check;setTimeout(function(){copy.innerHTML=ICON.copy},1500)})}
  tools.append(copy)
+ if(speech){
+  var say=document.createElement('button');say.type='button';say.title='Read aloud';say.dataset.speak='';say.innerHTML=ICON.speaker
+  say.onclick=function(){speakAnswer(record.text,say)}
+  tools.append(say);turn.say=say
+ }
  // A server package records feedback on each answer.
  if(MODE==='server'&&record.turn)[['up','Helpful',ICON.thumbUp],['down','Not helpful',ICON.thumbDown]].forEach(function(r){
   var b=document.createElement('button');b.type='button';b.title=r[1];b.innerHTML=r[2];b.dataset.rate=r[0]
@@ -723,6 +760,8 @@ async function submit(ok){
    turn.record.text=data.answer;if(MODE==='server'&&data.turn)turn.record.turn=data.turn
    if(Array.isArray(data.memory)){saveFacts(data.memory);statusLine.textContent='Memory updated. See what the agent remembers in the sidebar.';statusLine.className='note';setTimeout(function(){if(statusLine.className==='note'){statusLine.textContent='';statusLine.className=''}},6000)}
    showAnswer(turn);current.turns.push(turn.record)
+   // A voice message gets a spoken answer when the agent is set to answer aloud.
+   if(speech&&speech.auto&&turn.say&&body.attachments&&body.attachments.some(function(a){return kindOf(a.type)==='audio'}))speakAnswer(turn.record.text,turn.say)
    if(MODE==='local'&&remember.checked&&session)localStorage.setItem(storageKey,JSON.stringify({session:session,revision:info.revision}))
   }
  }catch(e){
@@ -836,7 +875,8 @@ function chatStarters(project){
 }
 // design is the builder's chat page design (pageDesign): title, logo, colour, greeting, intro line and light or dark.
 // "preview" is the same page for the Studio preview, without a connection.
-function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf'],design={}){
+// speech: speechSettings(project), or null when answers are not read aloud.
+function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf'],design={},speech=null){
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
  const d=design||{}
  const title=typeof d.title==='string'&&d.title.trim()?d.title.trim().slice(0,60):name
@@ -858,6 +898,7 @@ function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pd
    .replace('__INTRO_HIDDEN__',intro?'':' hidden').replace('__INTRO__',()=>esc(intro))
    .replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__STARTER_BUTTONS__',()=>starters.map(t=>'<button type="button" title="'+esc(t)+'">'+esc(t)+'</button>').join(''))
    .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts)))
-   .replace('/*SCRIPTS*/',()=>scripts+'\n'+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString())
+   .replace('__SPEAK__',()=>speech?esc(JSON.stringify({engine:speech.engine==='OpenAI'?'server':'device',auto:!!speech.auto})):'')
+   .replace('/*SCRIPTS*/',()=>scripts+'\n'+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
 }
 if(typeof module!=='undefined')module.exports={chatPage,pastedImages,chatStarters,answerSources,audioToWav}

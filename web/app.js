@@ -524,6 +524,14 @@ function acceptFields(n){
    (list.includes('audio')?'<label class="field">Transcribe with<select data-transcribe>'+[['Whisper small','On this computer · Whisper small'],['Whisper base','On this computer · Whisper base (faster)'],['OpenAI','OpenAI · gpt-transcribe']].map(([v,l])=>'<option value="'+v+'" '+((n.transcribe||'Whisper small')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><div id="speechStatus"></div>':'')+
    '</fieldset>'
 }
+// Reading answers aloud in the chat page: the device's voices, or OpenAI speech made on the server.
+function speechFields(n){
+ const on=['Device voice','OpenAI'].includes(n.speak)?n.speak:''
+ return '<label class="field">Read answers aloud<select data-speak-with>'+[['','No'],['Device voice','With the device’s own voice · free, nothing is sent'],['OpenAI','With OpenAI speech · natural voices, uses the OpenAI key']].map(([v,l])=>'<option value="'+v+'" '+(on===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+   (on?'<label class="check"><input type="checkbox" data-speak-auto '+(n.speakAuto!==false?'checked':'')+'><span>Read the answer to a voice message without a click</span></label>':'')+
+   (on==='OpenAI'?'<label class="field">Voice<select data-voice>'+openaiVoices.map(v=>'<option '+((n.voice||'coral')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
+     '<label class="field">Speech model<input data-speech-model autocomplete="off" spellcheck="false" value="'+esc(n.speechModel||'')+'" placeholder="gpt-4o-mini-tts"></label><p class="hint">About 1.5 US cents per minute of speech, counted in a deployment’s spending limits.</p>':'')
+}
 function returnFields(n){
  const list=Array.isArray(n.returns)?n.returns:['text','files'],auto=autonomousAgent()
  const needs=auto?'':'<small>Needs an autonomous agent</small>'
@@ -533,7 +541,7 @@ function returnFields(n){
    box('files','Files')+box('images','Images')+
    (auto&&list.includes('images')?'<label class="field">Create images with<select data-draw>'+[['Z-Image Turbo','On this computer · Z-Image Turbo'],['OpenAI','OpenAI'],['Gemini','Gemini']].map(([v,l])=>'<option value="'+v+'" '+(engine===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
      (engine==='Z-Image Turbo'?'':'<label class="field">Image model<input data-draw-model autocomplete="off" spellcheck="false" value="'+esc(n.drawModel||'')+'" placeholder="'+(engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image')+'"></label>')+'<div id="imageStatus"></div>':'')+
-   '</fieldset>'+
+   '</fieldset>'+speechFields(n)+
    '<button class="outline full" id="designPageOut">'+icon('Pencil',14)+'Customize the chat page</button>'
 }
 // Whether an on-device helper (Whisper, Z-Image Turbo, search by meaning) is on this computer, with Install and its
@@ -639,6 +647,14 @@ function show(id,details=true){
  if(transcribe){transcribe.onchange=()=>{checkpoint();n.transcribe=transcribe.value;save();speechStatus(n)};speechStatus(n)}
  if($('designPageOut'))$('designPageOut').onclick=()=>designChatPage()
  p.querySelectorAll('[data-return]').forEach(b=>b.onchange=()=>{checkpoint();n.returns=['text',...[...p.querySelectorAll('[data-return]:checked')].map(c=>c.dataset.return)];save();if(b.dataset.return==='images')show(n.id)})
+ const speakWith=p.querySelector('[data-speak-with]')
+ if(speakWith)speakWith.onchange=()=>{checkpoint();if(speakWith.value)n.speak=speakWith.value;else delete n.speak;save();show(n.id)}
+ const speakAuto=p.querySelector('[data-speak-auto]')
+ if(speakAuto)speakAuto.onchange=()=>{checkpoint();n.speakAuto=speakAuto.checked;save()}
+ const voice=p.querySelector('[data-voice]')
+ if(voice)voice.onchange=()=>{checkpoint();n.voice=voice.value;save()}
+ const speechModel=p.querySelector('[data-speech-model]')
+ if(speechModel)speechModel.onchange=()=>{checkpoint();const v=speechModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID such as gpt-4o-mini-tts.');if(v)n.speechModel=v;else delete n.speechModel;save()}
  const drawWith=p.querySelector('[data-draw]')
  if(drawWith){drawWith.onchange=()=>{checkpoint();n.draw=drawWith.value;delete n.drawModel;save();show(n.id)};imageStatus(n)}
  const drawModel=p.querySelector('[data-draw-model]')

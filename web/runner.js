@@ -178,6 +178,37 @@ function chatLines(s){
    .replace(/^https:\/\/en\.wikipedia\.org\/wiki\/[^\s<>"']+$/gm,
    link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">Read on Wikipedia</a>')
 }
+// One answer read aloud at a time: the device's voices, or OpenAI speech through the Studio server.
+let speaking=null
+function stopReading(){
+ window.speechSynthesis?.cancel()
+ if(speaking){speaking.pause();speaking=null}
+ document.querySelectorAll('#chat button[data-speak].on').forEach(b=>{b.classList.remove('on');b.innerHTML=icon('Volume2',14)+'Read aloud'})
+}
+async function readAloud(answer,button){
+ const again=button.classList.contains('on');stopReading();if(again)return
+ const speech=speechSettings(graph),words=speakableText(answer)
+ if(!speech||!words)return
+ button.classList.add('on');button.innerHTML=icon('Square',14)+'Stop'
+ const done=()=>{if(button.classList.contains('on')){button.classList.remove('on');button.innerHTML=icon('Volume2',14)+'Read aloud'}}
+ if(speech.engine==='Device voice'){
+   if(!window.speechSynthesis){toast('This browser cannot read aloud.');return done()}
+   const chunks=[];let part=''
+   for(const p of words.match(/[^.!?\n]+[.!?]*\s*|\n/g)||[words]){if((part+p).length>220&&part){chunks.push(part);part=p}else part+=p}
+   if(part.trim())chunks.push(part)
+   chunks.forEach((c,i)=>{const u=new SpeechSynthesisUtterance(c);if(i===chunks.length-1)u.onend=u.onerror=done;speechSynthesis.speak(u)})
+   return
+ }
+ try{
+   const response=await fetch('/speak',{method:'POST',headers:studioHeaders(),body:JSON.stringify({text:words,voice:speech.voice,model:speech.model,key:keys.get('OpenAI')})})
+   if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||'Could not read the answer aloud.')
+   const url=URL.createObjectURL(await response.blob()),audio=new Audio(url)
+   if(!button.classList.contains('on'))return URL.revokeObjectURL(url)
+   speaking=audio
+   audio.onended=audio.onerror=()=>{URL.revokeObjectURL(url);if(speaking===audio)speaking=null;done()}
+   await audio.play()
+ }catch(e){toast(e.message);done()}
+}
 function renderChat(log=messages){
  const desk=$('panel').classList.contains('researchDesk'),chat=$('chat')
  chat.innerHTML=log.map(([k,s],i)=>k==='steps'?activityBlock(s,i):'<div class="'+k+'">'+(desk&&k==='msg'?researchAnswer(s):k==='msg'?chatText(s):esc(s))+'</div>').join('')
@@ -206,6 +237,13 @@ function renderChat(log=messages){
    }
    label.classList.add('answerLabel')
    label.append(copy)
+   // Read aloud as the deployed chat page does, when the Chat output is set to.
+   if(speechSettings(graph)){
+     const say=document.createElement('button')
+     say.innerHTML=icon('Volume2',14)+'Read aloud';say.dataset.speak=''
+     say.onclick=()=>readAloud(answer,say)
+     label.append(say)
+   }
  })
  if(desk){
    if(!log.length)chat.innerHTML='<div class="deskIntro">'+icon('BookOpenText',32)+'<h1>What would you like to research?</h1><p>Explore surveys, recent studies and evaluations. Follow citations back to the original papers.</p></div>'
@@ -964,6 +1002,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      if(trace){trace.steps.push({name:n.name,id:n.id,status:'Declined',input:draft,incoming:[],to:[],error:'Stopped by reviewer',ms:0});trace.feed.push({step:trace.steps.length-1});refreshActivity()}
    }
  }
+ let heardVoice=false,spoken=null
  try{
    const images=chatImages(graph.id)
    if(images.length)hooks.images=images
@@ -981,6 +1020,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      log.splice(log.findLastIndex(l=>l[0]==='msg user')+1,0,...data.heard.map(h=>['small','Heard: “'+h.text+'”']))
      renderChat(log)
      message=withTranscripts(q,data.heard)
+     heardVoice=true
      if(trace)trace.question=message
    }
    // Files such as CSV or Excel reach agents that don't work autonomously as text, as in every deployment.
@@ -1001,6 +1041,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      result=await iterator.next(decision)
    }
    log.push(['small',levels.at(-1)[0].value],['msg',result.value.answer])
+   spoken=result.value.answer
    if(result.value.answer!=='Declined. The workflow stopped.'&&project.nodes.some(n=>n.behavior==='Report'))reportText=result.value.answer
    if(cache&&!reuse&&collected.size&&reportText){
      cache.clear()
@@ -1039,6 +1080,8 @@ async function execute(levels,q,project,log,memory,cache,permission){
      }
    }
    $('send').innerHTML=icon('Send',16)+'Send';renderChat(log);$('query').focus()
+   // A voice message gets a spoken answer when the Chat output reads answers aloud, as in the deployed chat page.
+   if(heardVoice&&spoken&&speechSettings(graph)?.auto){const say=[...$('chat').querySelectorAll('button[data-speak]')].at(-1);if(say)readAloud(spoken,say)}
  }
 }
 function checkWorkflow(){

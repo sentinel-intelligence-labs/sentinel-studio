@@ -25,6 +25,6 @@ function webFile(root,url){
 
 // Headers for Studio's own files. The page may call model services over https and servers on this computer,
 // and no other site may frame it.
-const pagePolicy="default-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'"
+const pagePolicy="default-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'"
 
 module.exports={...shared,localOnly,sameOrigin,webFile,webTypes,pagePolicy}

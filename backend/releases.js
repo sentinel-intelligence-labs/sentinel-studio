@@ -1,6 +1,6 @@
 // Desktop-only publisher. Never mounts on the hosted team server.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {localServices,attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage}=require('../web/runtime/remote')
+const {localServices,attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage,speechSettings,synthesizeSpeech}=require('../web/runtime/remote')
 const security=require('./security')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENROUTER_API_KEY:'your OpenRouter key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
@@ -251,13 +251,13 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(!admin&&!valid(id))return json(404,{error:'Unknown agent.'})
    if(network&&!read(id)?.share)return json(404,{error:'Unknown agent.'})
    if(!admin&&req.method==='GET'){
-     res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+     res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
      // The page draws charts in answers with the same code as Studio, inlined because the page allows inline scripts only.
      const charts=fs.readFileSync(path.join(__dirname,'..','web','runtime','chart.js'),'utf8')
      // The live version's chat page design, so the page looks right before it asks for the agent's details.
      const r=read(id),live=r?.versions?.find(v=>v.number===r.live)?.project
      const page=require('../web/runtime/chat-page')
-     return res.end(page.chatPage('local',charts,r?.name||'Agent',live?page.chatStarters(live):[],live?acceptedInputs(live):['images','pdf'],live?.page))
+     return res.end(page.chatPage('local',charts,r?.name||'Agent',live?page.chatStarters(live):[],live?acceptedInputs(live):['images','pdf'],live?.page,live?speechSettings(live):null))
    }
    if(!security.sameOrigin(req,'http://'+req.headers.host))return json(403,{error:'Use Studio on this computer.'})
    let body='',data
@@ -278,6 +278,17 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      // Allow or Deny for a command the agent wants to run, from the chat on this computer that was asked.
      if(data.action==='approve'){const [code,reply]=require('../web/runtime/shell').answerApproval(data,'local:'+id);return json(code,reply)}
      if(r.status!=='Live'||data.revision!==r.revision)return json(409,{error:'This deployment changed or paused. Reload the page.'})
+     // An answer read aloud with OpenAI speech, with the OpenAI key saved in Studio.
+     if(data.action==='speak'){
+       const speech=speechSettings(r.versions.find(v=>v.number===r.live)?.project)
+       if(speech?.engine!=='OpenAI')return json(404,{error:'This agent reads answers aloud with the device’s own voice.'})
+       if(typeof data.text!=='string'||!data.text.trim()||data.text.length>4096)return json(400,{error:'Send up to 4,096 characters to read aloud.'})
+       const controller=new AbortController();res.on('close',()=>controller.abort())
+       try{
+         const audio=await synthesizeSpeech(data.text.trim(),speech,env?await env():{},AbortSignal.any([controller.signal,AbortSignal.timeout(60000)]))
+         res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':audio.length});return res.end(audio)
+       }catch(e){return json(502,{error:e.message})}
+     }
      if(!network&&data.action==='forgetTeam'&&valid(data.session)){
        running.get(id)?.threads.delete(data.session)
        writeTeams(id,readTeams(id).filter(row=>row.session!==data.session))
