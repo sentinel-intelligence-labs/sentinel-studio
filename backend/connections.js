@@ -1,4 +1,4 @@
-// Desktop connections: approved API hosts, header names and MCP server addresses in a plain file, secrets and
+// Desktop connections: approved API hosts, header names, MCP server and custom model addresses in a plain file, secrets and
 // MCP tokens in the encrypted key store.
 // env() gives deployed and draft runs the same variables a server would read, so tools work without restarts.
 const fs=require('node:fs'),path=require('node:path')
@@ -6,8 +6,8 @@ const {providerKey}=require('../web/runtime/remote')
 const {hostPattern,checkAddress}=require('./security')
 function connections(dir,keys,base=process.env){
  const file=path.join(dir,'connections.json')
- let data={hosts:[],headers:{},mcp:{}}
- try{if(fs.existsSync(file))data={hosts:[],headers:{},mcp:{},...JSON.parse(fs.readFileSync(file,'utf8'))}}
+ let data={hosts:[],headers:{},mcp:{},models:{}}
+ try{if(fs.existsSync(file))data={hosts:[],headers:{},mcp:{},models:{},...JSON.parse(fs.readFileSync(file,'utf8'))}}
  catch{console.error('connections.json could not be read. Approve API hosts again in Connections.')}
  function save(){
    fs.mkdirSync(dir,{recursive:true})
@@ -30,12 +30,19 @@ function connections(dir,keys,base=process.env){
      out['STUDIO_MCP_SERVER_'+id+'_URL']=s.url
      if(keys.get('mcp:'+id))out['STUDIO_MCP_SERVER_'+id+'_TOKEN']=keys.get('mcp:'+id)
    }
+   // Custom model endpoints: the same CUSTOM_NAME_URL and CUSTOM_NAME_KEY a server package reads.
+   for(const [id,s] of Object.entries(data.models||{})){
+     out['CUSTOM_'+id+'_URL']=s.url
+     if(keys.get('model:'+id))out['CUSTOM_'+id+'_KEY']=keys.get('model:'+id)
+   }
    return out
  }
  function summary(){
    return {hosts:data.hosts,credentials:keys.list().filter(k=>k.startsWith('conn:')).map(k=>({name:k.slice(5),header:data.headers[k.slice(5)]||''})),serverHosts:(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim()).filter(Boolean),
      mcp:Object.entries(data.mcp||{}).map(([name,s])=>({name,url:s.url,token:!!keys.get('mcp:'+name)})),
-     serverMcp:Object.keys(base).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}
+     serverMcp:Object.keys(base).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean),
+     models:Object.entries(data.models||{}).map(([name,s])=>({name,url:s.url,key:!!keys.get('model:'+name)})),
+     serverModels:customServers(base)}
  }
  async function change(body){
    const {action}=body||{}
@@ -60,6 +67,20 @@ function connections(dir,keys,base=process.env){
      if(keys.get('mcp:'+name))await keys.change('forget','mcp:'+name)
      delete data.mcp[name];save();return summary()
    }
+   // A custom model endpoint is a name and an address. Its key, if any, is kept with the other secrets.
+   if(action==='model-save'){
+     let url
+     try{url=new URL(String(body.url||'').trim())}catch{throw Error('Enter the address of the model server, such as http://127.0.0.1:11434/v1.')}
+     checkAddress(url,'Use an HTTPS address, or http:// on this computer.')
+     if(Object.keys(data.models).length>=20&&!data.models[name])throw Error('Remove a custom endpoint before adding another.')
+     if(typeof body.key==='string'&&body.key.trim())await keys.change('save','model:'+name,body.key)
+     else if(body.key===null&&keys.get('model:'+name))await keys.change('forget','model:'+name)
+     data.models[name]={url:url.href};save();return summary()
+   }
+   if(action==='model-forget'){
+     if(keys.get('model:'+name))await keys.change('forget','model:'+name)
+     delete data.models[name];save();return summary()
+   }
    if(action==='save'){
      const header=String(body.header||'').trim()
      if(header&&!/^[A-Za-z0-9-]{1,60}$/.test(header))throw Error('Use letters, numbers or - for the header name.')
@@ -75,4 +96,6 @@ function connections(dir,keys,base=process.env){
  }
  return {env,change,summary}
 }
-module.exports={connections}
+// Custom model endpoints set in the server environment (CUSTOM_NAME_URL).
+function customServers(env){return Object.keys(env).map(k=>k.match(/^CUSTOM_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}
+module.exports={connections,customServers}

@@ -5,13 +5,14 @@ function createWorkflow(graph){
  const node=id=>graph.nodes.find(n=>n.id===id), config=n=>!['agent','input','output','note','decision','approval','function','action'].includes(n.type)
 const attached=id=>graph.edges.filter(e=>e[1]===id).map(e=>node(e[0])).filter(config)
  function provider(v){
- return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':v.startsWith('openrouter:')?'OpenRouter':'OpenAI'
+ return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':v.startsWith('openrouter:')?'OpenRouter':v.startsWith('custom:')?'Custom':'OpenAI'
 }
-const cloud=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter'].includes(provider(v))
-const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek|openrouter):/,'')
+// A custom endpoint counts as a cloud model: Studio cannot tell whether its server is on this computer.
+const cloud=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Custom'].includes(provider(v))
+const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek|openrouter|custom):/,'')
  const modelFor=n=>n?.model||models[0]
  // Context window in tokens, by provider. On-device models run with 4,096 to 8,192 tokens.
- const contextWindow=(p,id)=>p==='On device'||p==='Local'?4096:p==='Anthropic'?200000:p==='Gemini'?1000000:p==='DeepSeek'?128000:p==='Hugging Face'?32000:/gpt-4\.1|gpt-5/.test(String(id))?400000:128000
+ const contextWindow=(p,id)=>p==='On device'||p==='Local'?4096:p==='Custom'?32000:p==='Anthropic'?200000:p==='Gemini'?1000000:p==='DeepSeek'?128000:p==='Hugging Face'?32000:/gpt-4\.1|gpt-5/.test(String(id))?400000:128000
  const remembers=n=>!n.noMemory&&attached(n.id).some(c=>c.type==='memory')
  // Facts about the person that an agent keeps across chats, when its Memory block is set to remember them. At most 30
  // short sentences; the newest are kept.

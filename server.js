@@ -81,7 +81,7 @@ async function sessionScript({res,teamOrigin}){
  res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'})
  if(!desktop||teamOrigin)return res.end('window.studioTeam=null')
  let disk
- try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),folder:dataDir}}
+ try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),customEndpoints:[...new Set([...desktop.connections.summary().models.map(m=>m.name),...require('./backend/connections').customServers(process.env)])],folder:dataDir}}
  catch{disk={error:'Could not read workspace.json in the Studio data folder. Restore workspace.previous.json or move the file aside, then reload.'}}
  return res.end('window.studioTeam=null;window.studioDisk=JSON.parse('+JSON.stringify(JSON.stringify(disk))+')')
 }
@@ -136,7 +136,7 @@ async function serviceEnv(teamOrigin){
 }
 // The provider and model a chat or agent run names.
 function modelProblem(provider,model){
- if(provider!=='On device'&&!providerKey(provider))return 'Choose a supported model provider.'
+ if(provider!=='On device'&&provider!=='Custom'&&!providerKey(provider))return 'Choose a supported model provider.'
  if(typeof model!=='string'||!model.match(/^[\w./:-]{1,150}$/))return 'Check the model ID in Models.'
 }
 const notConnected=provider=>(provider==='Anthropic'?'Claude':provider)+' isn’t connected yet. Open Models and add your key.'
@@ -169,7 +169,19 @@ async function changeKeys({json,action,provider,key,teamOrigin}){
  try{return json(200,await desktop.keys.change(action,provider,key))}
  catch(e){return json(422,{error:e.message})}
 }
-async function listModels({json,provider,key,secret}){
+async function listModels({json,provider,key,secret,data,teamOrigin}){
+ // A custom endpoint lists what its server offers at /models, next to /chat/completions.
+ if(provider==='Custom'){
+   let endpoint
+   try{endpoint=remote.customEndpoint(await serviceEnv(teamOrigin),String(data.name||'')+':x')}catch(e){return json(400,{error:e.message})}
+   try{
+     const response=await fetch(endpoint.url.replace(/\/chat\/completions$/,'/models'),{headers:endpoint.key?{Authorization:'Bearer '+endpoint.key}:{},redirect:'error',signal:AbortSignal.timeout(15000)})
+     const body=await response.json().catch(()=>({}))
+     if(!response.ok)return json(502,{error:failure(endpoint.name,'',response.status,body)})
+     const list=Array.isArray(body.data)?body.data:Array.isArray(body.models)?body.models:[]
+     return json(200,{models:[...new Set(list.map(m=>String(m.id||m.name||'')).filter(id=>/^[\w./:@-]{1,200}$/.test(id)))].sort(),names:{},source:'provider'})
+   }catch{return json(502,{error:'Could not reach the '+endpoint.name+' model server. Check that it is running and its address.'})}
+ }
  if(!['Anthropic','Gemini','DeepSeek','OpenAI','OpenRouter'].includes(provider))return json(400,{error:'Choose Claude, Gemini, OpenAI, DeepSeek or OpenRouter.'})
  const modelCatalog=require('./backend/model-catalog')
  // OpenRouter publishes its models, with names and prices, without a key.
@@ -256,7 +268,8 @@ function approvedBrowser(signal,line){
  return ({signal:taskSignal})=>require('./web/runtime/browser').createBrowser({profile:require('node:path').join(dataDir,'browser'),signal:taskSignal,approve})
 }
 async function runAgent(c){
- const {res,json,data:b,action,teamOrigin,provider,model,key,instructions,history,limit,temperature,saved,secret}=c
+ const {res,json,data:b,action,teamOrigin,provider,key,instructions,history,limit,temperature,saved,secret}=c
+ let {model}=c
  let {images}=c
  const sb=sandbox(),supported=process.platform==='win32'&&process.arch==='x64'&&!teamOrigin&&!hosted
  if(action==='status')return json(200,{code:supported&&sb.ready(),data:supported&&sb.dataReady(),supported})
@@ -278,8 +291,10 @@ async function runAgent(c){
  if(device&&teamOrigin)return json(400,{error:deviceOnly})
  const wrongModel=modelProblem(provider,model)
  if(wrongModel)return json(400,{error:wrongModel})
- const token=device?'':await secret(provider,key,providerKey(provider))
- if(!device&&!token)return json(400,{error:notConnected(provider)})
+ let token=device?'':provider==='Custom'?'':await secret(provider,key,providerKey(provider)),url
+ if(provider==='Custom'){
+   try{({url,key:token,model}=remote.customEndpoint(await serviceEnv(teamOrigin),model))}catch(e){return json(400,{error:e.message})}
+ }else if(!device&&!token)return json(400,{error:notConnected(provider)})
  // The project's image engine, checked the same way as in a deployment.
  const draw=b.draw&&remote.imageMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['images'],draw:b.draw.engine,drawModel:b.draw.model}]})
  const signal=AbortSignal.any([stopOnClose(res),AbortSignal.timeout(20*60*1000)])
@@ -296,7 +311,7 @@ async function runAgent(c){
  const turn=device?async r=>{
    const out=await local.generate(model,remote.agentMessages({...r,provider:'On device'}),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:limit||4096,temperature:temperature??0.2,onTokens:r.onTokens})
    return remote.agentReply(out.message,out.usage)
- }:r=>remote.agentTurn({...r,provider,model,limit,temperature},token,AbortSignal.any([signal,AbortSignal.timeout(Math.max(config.cloudAnswerSeconds,180)*1000)]))
+ }:r=>remote.agentTurn({...r,provider,model,limit,temperature},token,AbortSignal.any([signal,AbortSignal.timeout(Math.max(config.cloudAnswerSeconds,180)*1000)]),url)
  res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
  const line=obj=>{if(!res.writableEnded)res.write(JSON.stringify(obj)+'\n')}
  const shell=supported&&b.extensions?.shell===true?approvedShell(signal,line):undefined
@@ -417,12 +432,19 @@ async function generateOnDevice({res,json,teamOrigin,model,instructions,input,pa
  }catch(e){return json(503,{error:e.message})}
 }
 async function generate(c){
- const {res,json,provider,model,key,instructions,input,passages,history,temperature,limit,tools,format,images,stream,secret}=c
+ const {res,json,provider,key,instructions,input,passages,history,temperature,limit,tools,format,images,stream,secret,teamOrigin}=c
+ let {model}=c
  if(provider==='On device')return generateOnDevice(c)
  const problem=modelProblem(provider,model)
  if(problem)return json(400,{error:problem})
- const token=await secret(provider,key,providerKey(provider))
- if(!token)return json(400,{error:notConnected(provider)})
+ // A custom endpoint's address and key come from Keys & connections or the server environment, as in a deployment.
+ let token,url
+ if(provider==='Custom'){
+   try{({url,key:token,model}=remote.customEndpoint(await serviceEnv(teamOrigin),model))}catch(e){return json(400,{error:e.message})}
+ }else{
+   token=await secret(provider,key,providerKey(provider))
+   if(!token)return json(400,{error:notConnected(provider)})
+ }
  const signal=stopOnClose(res)
  // Streamed replies switch to one JSON object per line after the first text arrives. Earlier failures stay plain JSON.
  let answer,usage,started=false
@@ -436,7 +458,7 @@ async function generate(c){
  // reasons before it answers (see the room in chatCompletion), so its time allows for that too.
  const answerTokens=Number(limit)||0,allowed=answerTokens+(provider==='DeepSeek'?Math.max(16384,Math.min(2*answerTokens,32768)):0)
  const seconds=Math.max(config.cloudAnswerSeconds,Math.ceil(allowed/40))
- try{({answer,usage}=await chatCompletion({provider,model,instructions,input,passages,history,temperature,limit,tools,json:format,images},token,AbortSignal.any([signal,AbortSignal.timeout(seconds*1000)]),undefined,onDelta))}
+ try{({answer,usage}=await chatCompletion({provider,model,instructions,input,passages,history,temperature,limit,tools,json:format,images},token,AbortSignal.any([signal,AbortSignal.timeout(seconds*1000)]),url,onDelta))}
  catch(e){
    if(e.name==='TimeoutError'&&!signal.aborted)return reply(504,{error:'The model did not finish within '+seconds+' seconds. Lower the output limit, choose a faster model or raise STUDIO_CLOUD_ANSWER_SECONDS.'})
    if(e.status)return reply(502,{error:failure(provider,model,e.status,e.data)})

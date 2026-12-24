@@ -358,7 +358,11 @@ const keys=new Map()
 const savedKeys=new Set(diskSession?.keys||[])
 // Names of providers whose key is set in the Studio server's environment. Never values.
 const envKeys=new Set(diskSession?.envKeys||[])
-const hasKey=p=>keys.has(p)||savedKeys.has(p)||envKeys.has(p)
+// Custom model endpoints by name: saved in Keys & connections, or set in the server environment (CUSTOM_NAME_URL).
+const customEndpoints=new Set(diskSession?.customEndpoints||teamSession?.customEndpoints||[])
+const hasKey=p=>p==='Custom'?customEndpoints.size>0:keys.has(p)||savedKeys.has(p)||envKeys.has(p)
+// Whether a model can run here: its provider's key, or for a custom endpoint, that endpoint.
+const modelConnected=v=>provider(v)==='Custom'?customEndpoints.has(modelId(v).split(':')[0]):hasKey(provider(v))
 // The API providers: the company, then the models it is known for. Model lists load live from each provider, so
 // they stay current; the preset is only the starting choice before a key is added.
 const providerInfo={
@@ -369,7 +373,9 @@ const providerInfo={
  // One key for models from many companies. Its model list and prices are public, so they load without a key.
  OpenRouter:{title:'OpenRouter (models from every major lab)',env:'OPENROUTER_API_KEY',link:'https://openrouter.ai/settings/keys',preset:''},
  // Hugging Face serves thousands of models, so it takes a model ID instead of a list.
- 'Hugging Face':{title:'Hugging Face (open models such as Qwen)',env:'HF_TOKEN',link:'https://huggingface.co/settings/tokens',preset:'Qwen/Qwen3.5-9B',typed:true}
+ 'Hugging Face':{title:'Hugging Face (open models such as Qwen)',env:'HF_TOKEN',link:'https://huggingface.co/settings/tokens',preset:'Qwen/Qwen3.5-9B',typed:true},
+ // Any OpenAI-compatible chat API you name: a server on this computer or your company's, or another cloud.
+ Custom:{title:'Custom endpoint (Ollama, LM Studio, vLLM, Azure, Mistral, Groq…)',env:'CUSTOM_NAME_URL',link:'',preset:''}
 }
 // Services that work without a key at a lower limit. Studio asks for a key the first time a workflow needs one;
 // choosing to go without is remembered per workspace. Keys & connections changes either later.
@@ -491,12 +497,12 @@ function modelTitle(id,names={}){
  return out.join(' ').replace(/^GPT (?=\d)/,'GPT-')
 }
 function provider(v){
- return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':v.startsWith('openrouter:')?'OpenRouter':'OpenAI'
+ return v.startsWith('device:')?'On device':v===models[0]?'Local':v.startsWith('hf:')?'Hugging Face':v.startsWith('claude:')?'Anthropic':v.startsWith('gemini:')?'Gemini':v.startsWith('deepseek:')?'DeepSeek':v.startsWith('openrouter:')?'OpenRouter':v.startsWith('custom:')?'Custom':'OpenAI'
 }
 const providerName=p=>p==='Anthropic'?'Claude':p
-const cloudModel=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter'].includes(provider(v))
-const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek|openrouter):/,'')
-const modelLabel=v=>provider(v)==='On device'?'Local · '+modelId(v).split('/').pop():provider(v)==='Hugging Face'?'HF · '+modelId(v):['Anthropic','Gemini','DeepSeek','OpenRouter'].includes(provider(v))?modelId(v):v
+const cloudModel=v=>['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Custom'].includes(provider(v))
+const modelId=v=>v.replace(/^(hf|device|claude|gemini|deepseek|openrouter|custom):/,'')
+const modelLabel=v=>provider(v)==='On device'?'Local · '+modelId(v).split('/').pop():provider(v)==='Custom'?modelId(v).replace(/^([A-Z0-9_]+):(?:.*\/)?/,(_,name)=>name.replace(/_/g,' ')+' · '):provider(v)==='Hugging Face'?'HF · '+modelId(v):['Anthropic','Gemini','DeepSeek','OpenRouter'].includes(provider(v))?modelId(v):v
 const modelFor=n=>n?.model||models[0]
 function modelControl(n){
  const v=n||models[0]
@@ -708,7 +714,7 @@ function setupModel(target=node(selected)){
      $('problem').textContent='Enter a model ID, not a key or URL.';return false
    }
    if($('priceIn')){
-     const input=$('priceIn').value,output=$('priceOut').value,id=active+'/'+name
+     const input=$('priceIn').value,output=$('priceOut').value,id=active+'/'+(active==='Custom'?$('customName')?.value+':':'')+name
      if(input!==''&&output!==''&&$('priceIn').validity.valid&&$('priceOut').validity.valid)workspace.prices={...workspace.prices,[id]:{input:Number(input),output:Number(output)}}
      else if(input===''&&output===''&&workspace.prices?.[id]){const rest={...workspace.prices};delete rest[id];workspace.prices=rest}
      else if(input!==''||output!==''){$('problem').textContent='Enter both prices, or leave both blank.';return false}
@@ -717,7 +723,8 @@ function setupModel(target=node(selected)){
    const remember=$('rememberKey')
    if(remember?.checked&&key)changeSavedKey('save',active,key)
    else if(remember&&!remember.checked&&savedKeys.has(active))changeSavedKey('forget',active)
-   const value=active==='Local'?models[0]:({'On device':'device:',OpenAI:'','Hugging Face':'hf:',Anthropic:'claude:',Gemini:'gemini:',DeepSeek:'deepseek:',OpenRouter:'openrouter:'})[active]+name
+   if(active==='Custom'&&!$('customName')?.value){$('problem').textContent='Save the endpoint first.';return false}
+   const value=active==='Local'?models[0]:active==='Custom'?'custom:'+$('customName').value+':'+name:({'On device':'device:',OpenAI:'','Hugging Face':'hf:',Anthropic:'claude:',Gemini:'gemini:',DeepSeek:'deepseek:',OpenRouter:'openrouter:'})[active]+name
    const all=$('applyTo')?.value==='*',a=all?null:node($('applyTo')?.value),targets=all?agents:a?[a]:[]
    let chooses=false
    if(!a){workspace.defaultModel=value;delete workspace.defaultOptions}
@@ -752,6 +759,7 @@ function setupModel(target=node(selected)){
    $('confirm').disabled=false
    if(c==='On device'){deviceSetup(initial);return}
    if(c==='Local'){$('providerFields').innerHTML='<p>Without a model, the agent shows matching passages from its knowledge and runs its tools, but does not write answers.</p>';return}
+   if(c==='Custom'){customSetup(initial);return}
    const p=providerInfo[c],remembered=savedKeys.has(c),fromEnv=envKeys.has(c)&&!remembered&&!keys.has(c)
    // An agent already on this provider keeps its model; otherwise the newest model is chosen once the list loads.
    const kept=provider(initial)===c,preset=kept?modelId(initial):p.preset
@@ -821,6 +829,95 @@ function setupModel(target=node(selected)){
      finally{button.disabled=false}
    }
    if($('forget'))$('forget').onclick=()=>{keys.delete(c);select(c)}
+ }
+ // A custom endpoint: choose a saved one or add one (name, address, optional key), then a model it offers.
+ function customSetup(initial){
+   const kept=provider(initial)==='Custom'?/^custom:([A-Z0-9_]+):(.+)$/.exec(initial):null
+   const names=[...customEndpoints],chosen=kept?.[1]||names[0]||''
+   const editable=!!diskSession
+   $('providerFields').innerHTML=`
+   <label class="field">Endpoint<select id="customName">${names.map(n=>'<option value="'+esc(n)+'" '+(n===chosen?'selected':'')+'>'+esc(n)+'</option>').join('')}${editable?'<option value="">New endpoint…</option>':''}</select></label>
+   <div id="newEndpoint" hidden>
+     <label class="field">Name<input id="endpointName" maxlength="40" placeholder="OLLAMA" autocomplete="off"></label>
+     <label class="field">Address<input id="endpointUrl" placeholder="http://127.0.0.1:11434/v1" autocomplete="off"></label>
+     <label class="field">API key (optional)<input id="endpointKey" type="password" autocomplete="off" placeholder="Leave blank if the server needs none"></label>
+     <button id="saveEndpoint" class="outline">Save endpoint</button>
+   </div>
+   <p class="hint">Any OpenAI-compatible chat API: Ollama (http://127.0.0.1:11434/v1), LM Studio (http://127.0.0.1:1234/v1), vLLM, llama.cpp, Azure OpenAI, Mistral, Groq or a company gateway. Plain http works only for a server on this computer. ${editable?'Studio saves the address in Keys & connections and the key encrypted on this computer.':'Your Studio administrator sets these up.'} Deployments read CUSTOM_NAME_URL and CUSTOM_NAME_KEY.</p>
+   <label class="field">Model<select id="modelPick"></select></label>
+   <label class="field" id="modelIdField" hidden>Model ID<input type="text" id="modelName" value="${esc(kept?.[2]||'')}" autocomplete="off"></label>
+   <p id="availability" class="hint" aria-live="polite"></p>
+   <button id="setPrice" class="outline" title="Optional: your price per million tokens, for costs in runs and deployments">Set your price (optional)</button>
+   <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label></div>
+   <div class="row"><button id="testKey" class="outline">Test connection</button>${editable?'<button id="removeEndpoint" class="outline">Remove endpoint</button>':''}</div><p id="keyStatus" role="status"></p>`
+   // A price for this endpoint's model, as for other providers: costs in runs and MODEL_PRICES in deployments.
+   const showPrice=()=>{
+     const own=workspace.prices?.['Custom/'+$('customName').value+':'+$('modelName').value.trim()]
+     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??''}
+     if(own)$('modal').querySelector('.priceFields').hidden=false
+     $('setPrice').hidden=!$('modal').querySelector('.priceFields').hidden||!$('customName').value
+   }
+   $('setPrice').onclick=()=>{$('modal').querySelector('.priceFields').hidden=false;$('setPrice').hidden=true;$('priceIn').focus()}
+   $('modelName').addEventListener('input',showPrice)
+   const pick=$('modelPick'),field=$('modelIdField'),idInput=$('modelName'),status=$('availability')
+   function fill(ids){
+     const value=idInput.value.trim()
+     pick.innerHTML=ids.map(id=>'<option value="'+esc(id)+'">'+esc(id)+'</option>').join('')+'<option value="">Other model ID…</option>'
+     pick.value=ids.includes(value)?value:value?'':ids[0]||''
+     field.hidden=!!pick.value
+     if(pick.value)idInput.value=pick.value
+     showPrice()
+   }
+   pick.onchange=()=>{field.hidden=!!pick.value;if(pick.value)idInput.value=pick.value;else{idInput.value='';idInput.focus()};showPrice()}
+   async function load(){
+     const name=$('customName').value
+     $('newEndpoint').hidden=!!name||!editable
+     if($('removeEndpoint'))$('removeEndpoint').hidden=!name
+     pick.closest('label').hidden=!name
+     if(!name){fill([]);field.hidden=true;status.textContent='';return}
+     status.textContent='Loading the models '+name+' offers…'
+     try{
+       const response=await fetch('/provider-models',{method:'POST',headers:studioHeaders(),body:JSON.stringify({provider:'Custom',name})})
+       const data=await response.json().catch(()=>({}))
+       if(!response.ok)throw Error(data.error||'Could not load the model list.')
+       if($('customName')?.value!==name)return
+       fill(data.models||[]);status.textContent=data.models?.length?'':'The server lists no models. Enter the model ID.'
+     }catch(e){if($('customName')?.value===name){fill([]);field.hidden=false;status.textContent=e.message+' You can still enter a model ID.'}}
+   }
+   $('customName').onchange=load
+   if($('removeEndpoint'))$('removeEndpoint').onclick=async()=>{
+     const name=$('customName').value
+     if(!name||!confirm('Remove the '+name+' endpoint and its saved key? Agents that use it stop working until you add it again.'))return
+     const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'model-forget',name})})
+     const data=await response.json().catch(()=>({}))
+     if(!response.ok){$('problem').textContent=data.error||'Could not remove the endpoint.';return}
+     customEndpoints.delete(name);$('customName').querySelector('option[value="'+name+'"]')?.remove();load()
+   }
+   if($('saveEndpoint'))$('saveEndpoint').onclick=async()=>{
+     const name=$('endpointName').value.trim().toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'')
+     try{
+       const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'model-save',name,url:$('endpointUrl').value.trim(),key:$('endpointKey').value.trim()})})
+       const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+       if(!response.ok)throw Error(data.error)
+       customEndpoints.add(name)
+       if(![...$('customName').options].some(o=>o.value===name))$('customName').insertAdjacentHTML('afterbegin','<option value="'+esc(name)+'">'+esc(name)+'</option>')
+       $('customName').value=name;$('endpointKey').value='';$('problem').textContent=''
+       load()
+     }catch(e){$('problem').textContent=e.message}
+   }
+   $('testKey').onclick=async()=>{
+     const s=$('keyStatus'),model=idInput.value.trim(),name=$('customName').value
+     if(!name||!model){s.textContent='Choose an endpoint and a model first.';return}
+     $('testKey').disabled=true;s.textContent='Sending a one-word test message…'
+     try{
+       const response=await fetch('/generate',{method:'POST',headers:studioHeaders(),signal:AbortSignal.timeout(90000),body:JSON.stringify({provider:'Custom',model:name+':'+model,instructions:'Reply with the single word OK.',input:'Test',history:[],passages:'',limit:16})})
+       const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+       if(!response.ok)throw Error(data.error)
+       s.textContent='Connected · '+model+' replied. Select '+$('confirm').textContent+' to finish.'
+     }catch(e){s.textContent=e.name==='TimeoutError'?'No reply within 90 seconds. Check that the server is running.':'Not connected · '+e.message}
+     finally{$('testKey').disabled=false}
+   }
+   load()
  }
  $('apiProvider').onchange=e=>select(e.target.value)
  $('modal').querySelectorAll('.segments button').forEach(b=>b.onclick=()=>{

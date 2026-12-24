@@ -3,7 +3,7 @@
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
 if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments}=require('./attachments')
-if(typeof providerKey!=='function')var {providerKey,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
+if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
 if(typeof knowledgeSearch!=='function')var {knowledgeSearch,meaningModels,searchesByMeaning,knowledgePassages}=require('./search')
@@ -30,7 +30,7 @@ function deploymentSpec(source,depth=0){
    const item={id:n.id,type:n.type,name:String(n.name||n.type)}
    if(n.type==='agent'||n.type==='decision'){
      for(const key of ['role','instructions','systemPrompt','model'])item[key]=String(n[key]||'')
-     if(/^(hf_|sk-|AIza)/.test(item.model.replace(/^(hf|device|claude|gemini|deepseek|openrouter):/,'')))throw Error('Check model IDs. Never use a key as a model name.')
+     if(/^(hf_|sk-|AIza)/.test(item.model.replace(/^(hf|device|claude|gemini|deepseek|openrouter|custom):/,'')))throw Error('Check model IDs. Never use a key as a model name.')
      if(n.type==='agent'&&n.field)item.field=String(n.field)
      if(n.type==='decision'){
        item.value=String(n.value||'')
@@ -118,6 +118,8 @@ function deploymentSpec(source,depth=0){
    const provider=workflow.provider(workflow.modelFor(n))
    if(providerKey(provider))requirements.add(providerKey(provider))
    if(provider==='On device')requirements.add('LOCAL_MODEL_URL')
+   // A custom endpoint needs its address; its key is optional (CUSTOM_NAME_KEY).
+   if(provider==='Custom'){const c=customModel(workflow.modelFor(n).slice(7));if(c)requirements.add('CUSTOM_'+c.name+'_URL')}
  }
  // Voice messages and audio files: OpenAI's transcription, or a whisper.cpp server the package is pointed at.
  if(acceptedInputs(project).includes('audio'))requirements.add(transcriber(project)==='OpenAI'?'OPENAI_API_KEY':'LOCAL_TRANSCRIBE_URL')
@@ -292,9 +294,9 @@ function createAgent(project,env=process.env){
  const review=(id,approved,text,{signal=open()}={})=>runConversation(spec,{review:id,approved:approved===true,text},signal,generate,env)
  // A model reference such as claude:claude-sonnet-5-5, gemini:gemini-3-pro or hf:org/model, as Studio writes them.
  const model=ref=>{
-   const [, prefix, id]=String(ref).match(/^(claude|gemini|deepseek|hf|device|openai):(.+)$/)||[]
-   if(!prefix)throw Error('Write the judge model as claude:<model>, gemini:<model>, deepseek:<model>, openrouter:<model>, hf:<model>, openai:<model> or device:<model>.')
-   return {provider:{claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',openrouter:'OpenRouter',hf:'Hugging Face',device:'On device',openai:'OpenAI'}[prefix],model:id}
+   const [, prefix, id]=String(ref).match(/^(claude|gemini|deepseek|openrouter|hf|device|openai|custom):(.+)$/)||[]
+   if(!prefix)throw Error('Write the judge model as claude:<model>, gemini:<model>, deepseek:<model>, openrouter:<model>, hf:<model>, openai:<model>, custom:<NAME>:<model> or device:<model>.')
+   return {provider:{claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',openrouter:'OpenRouter',hf:'Hugging Face',device:'On device',openai:'OpenAI',custom:'Custom'}[prefix],model:id}
  }
  async function judge(c,answer,ref,signal){
    const reply=await generate({...model(ref),history:[],passages:'',temperature:0,limit:300,
@@ -347,12 +349,17 @@ function pageDesign(page){
 }
 async function generateForServer(env,r,signal,onUsage,reserve){
   const local=r.provider==='On device'
-  let url
+  let url,key
   if(local){
     url=new URL(env.LOCAL_MODEL_URL)
     if(!securityRules().isLoopback(url))throw Error('Use a loopback model server.')
+    key=env.LOCAL_MODEL_TOKEN
+  }else if(r.provider==='Custom'){
+    // Any OpenAI-compatible server named in the settings: CUSTOM_NAME_URL and, if it needs one, CUSTOM_NAME_KEY.
+    const c=customEndpoint(env,r.model)
+    url=c.url;key=c.key;r={...r,model:c.model}
   }else if(!providerKey(r.provider))throw Error('Choose a supported model provider.')
-  const key=local?env.LOCAL_MODEL_TOKEN:env[providerKey(r.provider)]
+  else key=env[providerKey(r.provider)]
   // An autonomous agent's turn: native tool calls, and the whole reply comes back.
   if(r.conversation){
     let reply
@@ -515,10 +522,11 @@ function serverSettings(env){
  }
  // FALLBACK_MODEL, written like claude:claude-haiku-5-5, answers when the main model's provider fails or is overloaded.
  const fallback=env.FALLBACK_MODEL?(()=>{
-   const m=String(env.FALLBACK_MODEL).match(/^(claude|gemini|deepseek|hf|openai):(.+)$/)
-   if(!m)throw Error('Write FALLBACK_MODEL as claude:<model>, gemini:<model>, deepseek:<model>, openrouter:<model>, hf:<model> or openai:<model>.')
-   const provider={claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',openrouter:'OpenRouter',hf:'Hugging Face',openai:'OpenAI'}[m[1]]
-   if(!env[providerKey(provider)])throw Error('FALLBACK_MODEL needs '+providerKey(provider)+'.')
+   const m=String(env.FALLBACK_MODEL).match(/^(claude|gemini|deepseek|openrouter|hf|openai|custom):(.+)$/)
+   if(!m)throw Error('Write FALLBACK_MODEL as claude:<model>, gemini:<model>, deepseek:<model>, openrouter:<model>, hf:<model>, openai:<model> or custom:<NAME>:<model>.')
+   const provider={claude:'Anthropic',gemini:'Gemini',deepseek:'DeepSeek',openrouter:'OpenRouter',hf:'Hugging Face',openai:'OpenAI',custom:'Custom'}[m[1]]
+   if(provider==='Custom')customEndpoint(env,m[2])
+   else if(!env[providerKey(provider)])throw Error('FALLBACK_MODEL needs '+providerKey(provider)+'.')
    return {provider,model:m[2]}
  })():null
  return {auth,admin,origins,rate,clients,trigger,timeout,capacity,budget,clientBudget,prices,fallback}
@@ -819,7 +827,7 @@ function createAgentServer(env,folder){
  // The deployment as Studio's Deploy panel shows it.
  const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:7,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
-   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL'].filter(k=>!!env[k])})
+   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort()].filter(k=>!!env[k])})
  function transcripts({req,res,json}){
    if(req.method!=='GET')return json(405,{error:'Use GET.'})
    res.writeHead(200,{'Content-Type':'application/x-ndjson','Content-Disposition':'attachment; filename="transcripts.jsonl"'})

@@ -31,7 +31,7 @@ Draw a workflow, give an agent a model and tools, test it, and share it with a l
 
 | | |
 |---|---|
-| 🧠 **Any model** | Local models through llama.cpp with Vulkan, or Claude, Gemini, OpenAI, DeepSeek, OpenRouter and Hugging Face. |
+| 🧠 **Any model** | Local models through llama.cpp with Vulkan, Claude, Gemini, OpenAI, DeepSeek and OpenRouter, or any OpenAI-compatible server (Ollama, LM Studio, vLLM, Azure OpenAI, Mistral, Groq or your own gateway). |
 | 🛠️ **Built-in tools** | Web research, web pages, news, papers, weather, currency, calculator, Python and JavaScript, shell, files, HTTP APIs and MCP servers. |
 | 📎 **Rich input** | Text, images, PDF files, CSV, Excel and Word files, and voice messages transcribed by Whisper on your computer or by OpenAI. You choose what each agent accepts. |
 | 🖼️ **Rich output** | Answers with tables and charts, downloadable files such as Excel reports, and images from Z-Image Turbo on your GPU, OpenAI or Gemini. |

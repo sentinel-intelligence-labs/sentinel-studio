@@ -6,6 +6,26 @@ if(typeof attachmentParts!=='function')var {attachmentParts}=require('./attachme
 function providerKey(provider){
  return {OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY'}[provider]
 }
+// A model server you name yourself: any OpenAI-compatible chat endpoint, such as Ollama, LM Studio, vLLM, llama.cpp,
+// Azure OpenAI, Mistral, Groq or a company gateway. Its model value is custom:NAME:model. Its address and optional key
+// are the settings CUSTOM_NAME_URL and CUSTOM_NAME_KEY: Studio keeps them in Keys & connections and gives them to
+// runs the same way a server package reads them from its environment.
+function customModel(model){
+ const m=/^([A-Z0-9_]{1,40}):(.{1,200})$/.exec(String(model||''))
+ return m?{name:m[1],model:m[2]}:null
+}
+// The endpoint for a custom model, from the settings: {url,key,model}. A base address such as http://127.0.0.1:11434/v1
+// gets /chat/completions added. Plain http is allowed only on this computer, as for every other address.
+function customEndpoint(env,model){
+ const c=customModel(model)
+ if(!c)throw Error('Write a custom model as NAME:model, for example OLLAMA:llama3.2.')
+ const variable='CUSTOM_'+c.name+'_URL',address=String(env?.[variable]||'').trim()
+ if(!address)throw Error('Set '+variable+' to the address of the '+c.name+' model server, such as http://127.0.0.1:11434/v1. In Studio, add it under Models → Custom endpoint.')
+ const rules=typeof securityRules==='function'?securityRules():require('./security').studioSecurity()
+ const url=rules.checkAddress(address,variable+' must be an HTTPS address, or http:// on this computer.')
+ const target=/\/chat\/completions\/?$/.test(url.pathname)?url.href:url.href.replace(/\/+$/,'')+'/chat/completions'
+ return {url:target,key:String(env['CUSTOM_'+c.name+'_KEY']||''),model:c.model,name:c.name}
+}
 // Claude's structured output rejects numeric bounds, string lengths and array sizes other than minItems 0 or 1.
 // Callers check those limits after parsing, so they are dropped from what Claude receives.
 function claudeSchema(s){
@@ -76,7 +96,7 @@ async function chatCompletion(r,key,signal,url,onDelta,reserve){
  const files=r.images?.length?attachmentParts(r.provider,r.images):null
  // Tool choice uses the provider's own tool calling where it is reliable. The reply is converted back into the
  // {"tool":n,"query":"..."} decision the workflow engine expects; no tool call means {"tool":0}.
- const tools=['Anthropic','OpenAI','Gemini','DeepSeek','OpenRouter'].includes(r.provider)&&Array.isArray(r.tools)&&r.tools.length?r.tools:null
+ const tools=['Anthropic','OpenAI','Gemini','DeepSeek','OpenRouter','Custom'].includes(r.provider)&&Array.isArray(r.tools)&&r.tools.length?r.tools:null
  if(tools)onDelta=undefined
  const query={type:'object',properties:{query:{type:'string',description:'Short standalone query for this tool'}},required:['query'],additionalProperties:false}
  // Tool plugins bring their own typed input schema. Tools with named parameters get one string property per parameter.
@@ -224,7 +244,7 @@ function agentReply(message,usage){
 }
 // A cloud model's context window in tokens, by provider and model.
 function contextTokens(provider,model){
- return provider==='Anthropic'?200000:provider==='Gemini'?1000000:provider==='DeepSeek'?128000:provider==='Hugging Face'?32000:/gpt-4\.1|gpt-5/.test(String(model))?400000:128000
+ return provider==='Custom'?32000:provider==='Anthropic'?200000:provider==='Gemini'?1000000:provider==='DeepSeek'?128000:provider==='Hugging Face'?32000:/gpt-4\.1|gpt-5/.test(String(model))?400000:128000
 }
 function agentTools(r){return (r.tools||[]).map(t=>({name:t.name,description:t.description,schema:t.schema}))}
 // A streamed reply (server-sent events) put back together as the message a plain reply has, while onTokens hears
@@ -293,7 +313,7 @@ async function streamedReply(response,onTokens,format,{onText}={}){
  return {message,usage,finish}
 }
 // Providers whose streamed replies report token usage, so spending limits still work when the reply streams.
-function streams(provider){return ['Anthropic','OpenAI','DeepSeek','OpenRouter','On device'].includes(provider)}
+function streams(provider){return ['Anthropic','OpenAI','DeepSeek','OpenRouter','On device','Custom'].includes(provider)}
 async function agentTurn(r,key,signal,url,reserve){
  const tools=agentTools(r)
  if(r.provider==='Anthropic'){
@@ -343,4 +363,4 @@ function usageCost(provider,model,usage,prices){
  const p=prices?.[provider+'/'+model]||listPrices[provider+'/'+model]
  return p&&usage?(usage.input*p.input+usage.output*p.output)/1e6:null
 }
-if(typeof module!=='undefined')module.exports={providerKey,claudeSchema,chatEndpoint,sizedForCost,providerError,claudeHeaders,compatibleRequest,outputLimit,postProvider,providerReply,chatCompletion,agentMessages,toolInput,textToolCalls,agentReply,contextTokens,agentTools,streamedReply,streams,agentTurn,listPrices,usageTokens,usageCost}
+if(typeof module!=='undefined')module.exports={providerKey,customModel,customEndpoint,claudeSchema,chatEndpoint,sizedForCost,providerError,claudeHeaders,compatibleRequest,outputLimit,postProvider,providerReply,chatCompletion,agentMessages,toolInput,textToolCalls,agentReply,contextTokens,agentTools,streamedReply,streams,agentTurn,listPrices,usageTokens,usageCost}

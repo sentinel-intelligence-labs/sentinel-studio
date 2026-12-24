@@ -265,9 +265,9 @@ function run(target){
    const service=provider(modelFor(n))
    if(service==='Local')return false
    if(location.protocol==='file:')return true
-   return teamSession&&(service==='On device'||!keys.has(service))
+   return teamSession&&(service==='On device'||(service==='Custom'?!modelConnected(modelFor(n)):!keys.has(service)))
  })
- if(needsSetup)warning=location.protocol==='file:'?'Start the Studio server to run AI models.':provider(needsSetup.model)==='On device'?'This agent uses a Windows model. Select an available model for the team server.':'Add a '+provider(needsSetup.model)+' key for '+needsSetup.name+' before running.'
+ if(needsSetup)warning=location.protocol==='file:'?'Start the Studio server to run AI models.':provider(needsSetup.model)==='On device'?'This agent uses a Windows model. Select an available model for the team server.':provider(modelFor(needsSetup))==='Custom'?'The '+modelId(modelFor(needsSetup)).split(':')[0]+' endpoint that '+needsSetup.name+' uses is not set up on this server.':'Add a '+provider(needsSetup.model)+' key for '+needsSetup.name+' before running.'
  const cloud=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))
  const catalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
  const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&t.plugin?.runs?.kind==='steps'))
@@ -1115,7 +1115,7 @@ initWorkspace()
 
 // Desktop: offer to connect a model before the first message, instead of failing after Send.
 async function connectNotice(p,agents){
- const missing=agents.find(n=>cloudModel(modelFor(n))&&!hasKey(provider(modelFor(n))))
+ const missing=agents.find(n=>cloudModel(modelFor(n))&&!modelConnected(modelFor(n)))
  let target=missing,text,label
  if(missing){
    const name=providerName(provider(modelFor(missing)))
