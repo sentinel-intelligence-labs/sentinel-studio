@@ -19,7 +19,8 @@ async function checkStudio(){
  const modal=async(id)=>{await c(id);await p.waitForSelector('#modal[open]');await c('#modal .close')}
 const menu=async(name,item)=>{await c('#menus button:has-text("'+name+'")');await c('#popup button:has-text("'+item+'")')}
 if(await p.isVisible('[data-setup="API"]')){
- await c('[data-setup="API"]')
+ // The first screen can take a while to settle on a cold machine, so its first click waits longer.
+ await p.click('[data-setup="API"]',{timeout:30000})
  assert.ok(await p.isVisible('#apiProvider'))
  assert.ok(await p.getByLabel('API key',{exact:true}).isVisible())
  await c('#modal .close')
