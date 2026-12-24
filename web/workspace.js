@@ -366,8 +366,8 @@ const modelConnected=v=>provider(v)==='Custom'?customEndpoints.has(modelId(v).sp
 // The API providers: the company, then the models it is known for. Model lists load live from each provider, so
 // they stay current; the preset is only the starting choice before a key is added.
 const providerInfo={
- Anthropic:{title:'Anthropic (Claude)',env:'ANTHROPIC_API_KEY',link:'https://console.anthropic.com/settings/keys',preset:'claude-opus-5-5'},
- Gemini:{title:'Google (Gemini)',env:'GEMINI_API_KEY',link:'https://aistudio.google.com/apikey',preset:''},
+ Anthropic:{title:'Anthropic (Claude)',env:'ANTHROPIC_API_KEY',link:'https://console.anthropic.com/settings/keys',preset:'claude-opus-5-6'},
+ Gemini:{title:'Google (Gemini)',env:'GEMINI_API_KEY',link:'https://aistudio.google.com/apikey',preset:'gemini-3.5-flash'},
  OpenAI:{title:'OpenAI (GPT)',env:'OPENAI_API_KEY',link:'https://platform.openai.com/api-keys',preset:'gpt-4.1-mini'},
  DeepSeek:{title:'DeepSeek (DeepSeek V4)',env:'DEEPSEEK_API_KEY',link:'https://platform.deepseek.com/api_keys',preset:'deepseek-v4-pro'},
  // One key for models from many companies. Its model list and prices are public, so they load without a key.

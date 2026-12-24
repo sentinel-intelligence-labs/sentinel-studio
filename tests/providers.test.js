@@ -226,8 +226,11 @@ test('prompt cache reads count as input and are priced at the cached rate',()=>{
   assert.deepEqual(usageTokens({promptTokenCount:1000,candidatesTokenCount:10,cachedContentTokenCount:500}),{input:1000,output:10,cached:500})
   assert.deepEqual(usageTokens({input_tokens:100,output_tokens:10,cache_read_input_tokens:900,cache_creation_input_tokens:0}),{input:1000,output:10,cached:900})
   assert.deepEqual(usageTokens({input_tokens:100,output_tokens:10,cache_creation_input_tokens:900}),{input:1000,output:10,written:900})
-  // Claude: reads cost a tenth of input and writes a quarter more. Others use the cached price, else the input price.
-  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,cached:1e6}),0.2)
+  // Claude: reads cost the listed cached price, else a tenth of input, and writes a quarter more. Others use the
+  // cached price, else the input price.
+  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,cached:1e6}),0.1)
+  assert.equal(usageCost('Anthropic','claude-opus-5-6',{input:1e6,output:1e6,cached:5e5}),22.1)
+  assert.equal(usageCost('Anthropic','claude-opus-5',{input:1e6,output:0,cached:1e6}),0.5)
   assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,written:1e6}),2.5)
   const prices={'DeepSeek/deepseek-chat':{input:0.5,output:2,cached:0.05}}
   assert.equal(usageCost('DeepSeek','deepseek-chat',{input:1e6,output:0,cached:8e5},prices),0.14)

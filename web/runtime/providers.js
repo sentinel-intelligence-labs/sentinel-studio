@@ -349,10 +349,12 @@ async function agentTurn(r,key,signal,url,reserve){
  return {...reply,stop:choice?.finish_reason}
 }
 
-// List prices in USD per million tokens, checked December 2026. Teams and users can add or override prices.
+// List prices in USD per million tokens, from Anthropic's pricing page in December 2026. cached is the price of a
+// prompt cache read where it is not a tenth of input. Teams and users can add or override prices.
 const listPrices={
- 'Anthropic/claude-opus-5-5':{input:4,output:20},'Anthropic/claude-sonnet-5-5':{input:2,output:10},'Anthropic/claude-haiku-5-5':{input:0.1,output:0.5},
- 'Anthropic/claude-fable-5-2':{input:8,output:40},'Anthropic/claude-opus-5':{input:5,output:25},'Anthropic/claude-sonnet-5':{input:2,output:10}
+ 'Anthropic/claude-opus-5-6':{input:4,output:20,cached:0.2},'Anthropic/claude-sonnet-5-6':{input:2,output:10,cached:0.1},
+ 'Anthropic/claude-opus-5-5':{input:4,output:20,cached:0.2},'Anthropic/claude-sonnet-5-5':{input:2,output:10,cached:0.1},'Anthropic/claude-haiku-5-5':{input:0.1,output:0.5},
+ 'Anthropic/claude-fable-5-2':{input:8,output:40,cached:0.2},'Anthropic/claude-opus-5':{input:5,output:25},'Anthropic/claude-sonnet-5':{input:2,output:10}
 }
 // input counts every input token; cached is the part the provider read from its prompt cache (DeepSeek, OpenAI and
 // Gemini count it inside the prompt, Claude beside it), written the part Claude stored in its cache.
@@ -364,7 +366,7 @@ function usageTokens(u){
  return {input,output,...(cached>0&&cached<=input?{cached}:{}),...(prompt==null&&write>0?{written:write}:{})}
 }
 // Cost in USD of one call, 0 on this computer, or null when the price or usage is unknown.
-// Cached input costs the price's cached rate (Claude: a tenth of input; others: input unless a cached price is set),
+// Cached input costs the price's cached rate (Claude: a tenth of input unless listed; others: input unless a cached price is set),
 // and input Claude writes to its cache a quarter more.
 function usageCost(provider,model,usage,prices){
  if(provider==='On device'||provider==='Local')return 0
