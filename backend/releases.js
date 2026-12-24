@@ -3,10 +3,12 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {localServices,attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage,speechSettings,synthesizeSpeech}=require('../web/runtime/remote')
 const security=require('./security')
 const {startTriggers,triggerState}=require('../web/runtime/triggers')
+const {channelKinds,startChannels,channelState}=require('../web/runtime/channels')
+const {runFailure}=require('../web/runtime/agent-server')
 const {connectorServices}=require('../web/runtime/connectors')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENROUTER_API_KEY:'your OpenRouter key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
- TAVILY_API_KEY:'a Tavily key for web research',STUDIO_HTTP_HOSTS:'approved API hosts in Connections',STUDIO_MCP_URL:'an MCP server (set STUDIO_MCP_URL)',STUDIO_MCP_TOOLS:'approved MCP tools (set STUDIO_MCP_TOOLS)'}
+ TAVILY_API_KEY:'a Tavily key for web research',TELEGRAM_BOT_TOKEN:'your Telegram bot token in Keys & connections → Services',SLACK_BOT_TOKEN:'your Slack bot token in Keys & connections → Services',SLACK_APP_TOKEN:'your Slack app token in Keys & connections → Services',STUDIO_HTTP_HOSTS:'approved API hosts in Connections',STUDIO_MCP_URL:'an MCP server (set STUDIO_MCP_URL)',STUDIO_MCP_TOOLS:'approved MCP tools (set STUDIO_MCP_TOOLS)'}
 // env() returns this computer's settings and remembered keys. Without it, only installed models and offline tools run.
 // workspaces() returns Studio's agent workspaces and code sandbox, for autonomous agents.
 module.exports=function releases(device,root=path.join(__dirname,'..','studio-data','releases'),env,onShare,workspaces){
@@ -30,7 +32,8 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  const readRuns=id=>{try{return JSON.parse(fs.readFileSync(runsFile(id),'utf8'))}catch{return []}}
  const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{}),...(r.mcp?{mcp:r.mcp.key}:{}),...(r.hook?{hook:r.hook.key}:{}),
    schedules:(live(r).schedules||[]).map(s=>({name:s.name,next:r.status==='Live'?new Date(nextRun(s)).toISOString():null})),
-   triggers:(live(r).triggers||[]).map(t=>({name:t.name,watches:t.kind==='folder'?t.folder||'':connectorServices[t.service].name+' inbox'})),runs:readRuns(r.id).slice(-5).reverse()})
+   triggers:(live(r).triggers||[]).map(t=>({name:t.name,watches:t.kind==='folder'?t.folder||'':connectorServices[t.service].name+' inbox'})),
+   channels:(live(r).channels||[]).map(c=>({name:channelKinds[c.kind].title,people:c.users?.length||0})),runs:readRuns(r.id).slice(-5).reverse()})
  const save=r=>{
    fs.mkdirSync(root,{recursive:true})
    fs.writeFileSync(file(r.id)+'.tmp',JSON.stringify(r),{mode:0o600})
@@ -43,6 +46,9 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  async function compile(project,owner){
    const spec=deploymentSpec(project)
    const settings=env?await env():{}
+   // WhatsApp and Teams send messages to a public HTTPS address, which this computer doesn't have.
+   const hosted=(spec.project.channels||[]).filter(c=>channelKinds[c.kind].webhook)
+   if(hosted.length)throw Error(hosted.map(c=>channelKinds[c.kind].title).join(' and ')+' send messages to a public HTTPS address. Deploy the agent to a server for '+(hosted.length>1?'them':'it')+', or remove '+(hosted.length>1?'them':'it')+' in Deploy → Chat apps.')
    // Studio runs local models, Whisper, Z-Image and search by meaning itself.
    const missing=spec.requirements.filter(k=>!localServices.includes(k)&&!settings[k]&&!(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)&&settings[k.replace(/_URL$/,'_COMMAND')]))
    if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
@@ -105,7 +111,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    }else if(data.action==='delete'){
      // Delete stops a live agent too: its link, sharing, webhook and schedules end with it.
      fs.unlinkSync(file(r.id));writeTeams(r.id,[]);running.delete(r.id)
-     fs.rmSync(runsFile(r.id),{force:true});fs.rmSync(path.join(root,r.id+'.triggers'),{force:true});arm(r.id)
+     fs.rmSync(runsFile(r.id),{force:true});fs.rmSync(path.join(root,r.id+'.triggers'),{force:true});fs.rmSync(path.join(root,r.id+'.channels'),{force:true});arm(r.id)
      return {deleted:true}
    }else throw Error('Unsupported deployment action.')
    r.name=r.versions.find(v=>v.number===r.live).project.name
@@ -132,6 +138,26 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      stops.push(startTriggers(project.triggers,({message,attachments,source,error})=>background(id,message,source,attachments,error),
        {state:triggerState(path.join(root,id+'.triggers')),env:settings,store:settings.connectorStore,report:(t,e)=>record(id,{date:new Date().toISOString(),source:t.name,error:e.message})}))
    }).catch(e=>record(id,{date:new Date().toISOString(),source:'Triggers',error:e.message}))
+   // Chat apps that connect out from this computer: Telegram and Slack.
+   if(project.channels?.length)Promise.resolve(env?env():{}).then(settings=>{
+     if(ended)return
+     const files=url=>{const [, , run,...rest]=url.split('/');try{return workspaces?.().read(run,rest.map(decodeURIComponent).join('/'))}catch{return null}}
+     stops.push(startChannels(project.channels,(data,overrides,who)=>chat(id,data,overrides,who),{env:settings,state:channelState(path.join(root,id+'.channels')),files,greeting:project.page?.greeting,webhooks:false,
+       report:(t,e)=>record(id,{date:new Date().toISOString(),source:t,error:e.message})}).stop)
+   }).catch(e=>record(id,{date:new Date().toISOString(),source:'Chat apps',error:e.message}))
+ }
+ // One message from a chat app, answered like the chat page: sessions, approvals and attachments.
+ async function chat(id,data,overrides){
+   const r=read(id)
+   if(r?.status!=='Live')return {error:'This agent is paused.'}
+   if((inflight.get(id)||0)>=4)return {error:'The agent is busy answering four requests. Try again shortly.'}
+   inflight.set(id,(inflight.get(id)||0)+1)
+   try{
+     if(!running.has(id))running.set(id,await compile(live(r),id))
+     const settings=await runSettings()
+     return await runConversation(running.get(id),data,AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run,undefined,undefined,overrides)
+   }catch(e){return {error:e.attachments?e.message:runFailure(e?.status)}}
+   finally{inflight.set(id,inflight.get(id)-1)}
  }
  function record(id,entry){
    if(!read(id))return

@@ -383,7 +383,14 @@ const serviceInfo={
  Tavily:{label:'Tavily API key',env:'TAVILY_API_KEY',link:'https://app.tavily.com/home',purpose:'Web search for agents and Web research',
    without:'Without a key, Studio searches DuckDuckGo and reads the pages itself. That works, but keyless searches are rate limited and may stop for a while.'},
  GitHub:{label:'GitHub token',env:'GITHUB_TOKEN',link:'https://github.com/settings/personal-access-tokens/new',purpose:'Finding skills in GitHub repositories',
-   without:'Without a token, GitHub allows 60 requests an hour from this computer. Skill searches stop until the limit resets. A fine-grained token with read access to public repositories is enough.'}
+   without:'Without a token, GitHub allows 60 requests an hour from this computer. Skill searches stop until the limit resets. A fine-grained token with read access to public repositories is enough.'},
+ // Chat apps (Deploy → Chat apps) for agents published on this computer.
+ Telegram:{label:'Telegram bot token',env:'TELEGRAM_BOT_TOKEN',link:'https://t.me/BotFather',purpose:'Agents that answer in Telegram',
+   without:'Needed only for agents with Telegram in Deploy → Chat apps. Create a bot with @BotFather and paste its token.'},
+ 'Slack bot':{label:'Slack bot token (xoxb-…)',env:'SLACK_BOT_TOKEN',link:'https://api.slack.com/apps',purpose:'Agents that answer in Slack',
+   without:'Needed only for agents with Slack in Deploy → Chat apps, with the Slack app token. Find it under OAuth & Permissions in your Slack app.'},
+ 'Slack app':{label:'Slack app token (xapp-…)',env:'SLACK_APP_TOKEN',link:'https://api.slack.com/apps',purpose:'Slack Socket Mode, so no public address is needed',
+   without:'Needed only for agents with Slack in Deploy → Chat apps. Turn on Socket Mode in your Slack app and create an app-level token with connections:write.'}
 }
 // The services a workflow can use, including its library workflows.
 function servicesFor(g){

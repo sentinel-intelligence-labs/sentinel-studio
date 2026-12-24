@@ -298,6 +298,14 @@ if(/Saved/.test(await txt('#triggerBox .scheduleStatus'))){
  assert.equal(await p.evaluate(()=>graph.triggers),undefined)
 }
 await c('#triggerBox summary')
+// Chat apps: add Telegram for two people, save it with the project, then remove it again.
+await c('#channelBox summary');await c('#channelBox [data-add]')
+await f('#channelBox [data-k="users"]','123, @alice');await c('#channelBox [data-save]')
+assert.match(await txt('#channelBox .scheduleStatus'),/Saved/)
+assert.deepEqual(await p.evaluate(()=>graph.channels),[{kind:'telegram',users:['123','@alice']}])
+await c('#channelBox [data-remove="0"]');await c('#channelBox [data-save]')
+assert.equal(await p.evaluate(()=>graph.channels),undefined)
+await c('#channelBox summary')
 await p.setViewportSize({width:1080,height:640})
 assert.ok(await p.locator('#deployAction').evaluate(b=>b.getBoundingClientRect().bottom<innerHeight))
 await p.setViewportSize({width:1440,height:900})

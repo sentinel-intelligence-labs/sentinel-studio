@@ -86,7 +86,7 @@ async function sessionScript({res,teamOrigin}){
  res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'})
  if(!desktop||teamOrigin)return res.end('window.studioTeam=null')
  let disk
- try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),customEndpoints:[...new Set([...desktop.connections.summary().models.map(m=>m.name),...require('./backend/connections').customServers(process.env)])],folder:dataDir}}
+ try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN',Telegram:'TELEGRAM_BOT_TOKEN','Slack bot':'SLACK_BOT_TOKEN','Slack app':'SLACK_APP_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),customEndpoints:[...new Set([...desktop.connections.summary().models.map(m=>m.name),...require('./backend/connections').customServers(process.env)])],folder:dataDir}}
  catch{disk={error:'Could not read workspace.json in the Studio data folder. Restore workspace.previous.json or move the file aside, then reload.'}}
  return res.end('window.studioTeam=null;window.studioDisk=JSON.parse('+JSON.stringify(JSON.stringify(disk))+')')
 }

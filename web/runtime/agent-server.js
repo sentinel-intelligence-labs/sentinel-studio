@@ -7,6 +7,7 @@ if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,c
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
 if(typeof checkTriggers!=='function')var {checkTriggers,startTriggers,triggerState,triggerSlug}=require('./triggers')
+if(typeof checkChannels!=='function')var {channelKinds,checkChannels,channelRequirements,startChannels,channelState}=require('./channels')
 // Node only: databases are reached from the Studio server and deployed agents, never from the page.
 if(typeof databaseRequest!=='function'&&typeof require==='function')var {databaseRequest}=require('./database')
 if(typeof connectorRequest!=='function'&&typeof require==='function')var {connectorRequest,connectorRequirements,connectorTokenStore}=require('./connectors')
@@ -107,6 +108,11 @@ function deploymentSpec(source,depth=0){
    project.triggers=checkTriggers(source.triggers)
    for(const t of project.triggers)if(t.kind==='email')connectorRequirements(t.service).forEach(k=>requirements.add(k))
  }
+ // Chat apps: Telegram, Slack, WhatsApp and Microsoft Teams, each with its tokens in the server settings.
+ if(depth===0&&source.channels?.length){
+   project.channels=checkChannels(source.channels)
+   channelRequirements(project.channels).forEach(k=>requirements.add(k))
+ }
  // Workflows used as tools travel with the project in one flat library.
  const flows=[...new Set(nodes.filter(n=>n.type==='tool'&&n.value==='Workflow').map(n=>n.flow))]
  if(flows.length){
@@ -156,6 +162,8 @@ function deploymentSpec(source,depth=0){
  if(JSON.stringify(project).length>4000000)throw Error('Workflow too large. Reduce the connected notes to under 4 MB.')
  // Autonomous agents need a workspace, and a code sandbox unless code is turned off for every one of them.
  const autonomous=[...nodes,...Object.values(project.library||{}).flatMap(p=>p.nodes)].filter(n=>n.type==='agent'&&n.toolMode==='Autonomous')
+ // Anyone who finds an open bot can chat with it, so an agent that runs code on this server lists who may.
+ if(autonomous.length&&project.channels?.some(c=>!c.users))throw Error('A chat app open to everyone cannot include autonomous agents. List the people who may chat in '+project.channels.filter(c=>!c.users).map(c=>channelKinds[c.kind].title).join(' and ')+', or choose Automatic tools for the agent.')
  return {project,workflow,levels,requirements:[...requirements],...(autonomous.length?{autonomous:{code:autonomous.some(n=>n.code!==false),...(autonomous.some(n=>n.code!==false&&n.extensions?.packages)?{packages:true}:{}),...(autonomous.some(n=>n.extensions?.sources||n.extensions?.github)?{skills:true}:{}),...(autonomous.some(n=>n.extensions?.github)?{github:true}:{})}}:{})}
 }
 
@@ -703,6 +711,15 @@ function createAgentServer(env,folder){
  const watch=()=>startTriggers(active.project.triggers,triggerRun,{state:triggerState(path.join(folder,'triggers.json')),env,store:agentConnectorStore,seconds:{folder:watchSeconds,email:Math.max(60,watchSeconds)},
    folderFor:t=>env['WATCH_'+triggerSlug(t)+'_FOLDER']||path.join(folder,'inbox',triggerSlug(t).toLowerCase())})
  let stopTriggers=watch()
+ // Chat apps answer like the chat page. Telegram and Slack connect out; WhatsApp and Teams post to /bot/<app>.
+ const channelAsk=(data,overrides,who)=>converse(data,who,undefined,quiet,false,undefined,()=>{},overrides).then(([,reply])=>reply)
+ const sharedFor=url=>{
+   const [, , id,...rest]=url.split('/')
+   try{return active.workspaces?.read(id,rest.map(decodeURIComponent).join('/'))}catch{return null}
+ }
+ const publicBase=/^https:\/\/[^/\s]+\/?$/.test(env.PUBLIC_URL||'')?env.PUBLIC_URL:undefined
+ const talk=()=>startChannels(active.project.channels,channelAsk,{env,state:channelState(path.join(folder,'channels.json')),files:sharedFor,base:publicBase,greeting:active.project.page?.greeting,report:(t,e)=>console.error(e.message)})
+ let channels=talk()
  const visitors=new Map()
  const cleanup=setInterval(()=>{
    for(const [id,pause] of active.pending)if(pause.until<Date.now())active.pending.delete(id)
@@ -742,7 +759,7 @@ function createAgentServer(env,folder){
  }
  // Runs one chat message for the chat page, API clients and MCP clients alike: checks, spending caps, the run, the transcript.
  // Returns [status, reply]. With stream, progress and step lines are written to res before the reply.
- async function converse(data,who,origin,res,stream,traceparent,setUsage){
+ async function converse(data,who,origin,res,stream,traceparent,setUsage,live){
    if(data?.review){
      if(typeof data.approved!=='boolean'||(data.text!==undefined&&(typeof data.text!=='string'||data.text.length>250000)))return [400,{error:'Choose a review action.'}]
    }else if(typeof data?.message!=='string'||!data.message.trim()&&!hasAudio(data)||data.message.length>20000)return [400,{error:'Enter a message.'}]
@@ -767,7 +784,7 @@ function createAgentServer(env,folder){
    if(stream){
      res.writeHead(200,{'Content-Type':'application/x-ndjson'})
      ;({progress,overrides:step}=chatStream(res,who))
-   }
+   }else if(live)step=live
    try{
      const response=await runConversation(active,data,AbortSignal.any([controller.signal,AbortSignal.timeout(chatTimeout(active))]),meteredGenerate(meter,who,()=>controller.abort()),env,undefined,undefined,progress,step)
      if(typeof response.answer==='string'){
@@ -795,7 +812,7 @@ function createAgentServer(env,folder){
  // what it used, for the request log.
 
  // One JSON line per request on standard output. Message content is never logged.
- const loggedRoutes=['/','/health','/ready','/widget.js','/metrics','/chat','/mcp','/feedback','/speak','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me']
+ const loggedRoutes=['/','/health','/ready','/widget.js','/metrics','/chat','/mcp','/feedback','/speak','/admin/workflow','/admin/transcripts','/login','/logout','/auth/me','/bot/whatsapp','/bot/teams']
  function logRequest(c){
    const {req,res}=c,begun=Date.now()
    res.on('finish',()=>{
@@ -904,7 +921,7 @@ function createAgentServer(env,folder){
    c.who='sso:'+user
  }
  // The deployment as Studio's Deploy panel shows it.
- const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:10,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
+ const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:11,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
    configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),...[...new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))].sort().map(n=>'STUDIO_MCP_SERVER_'+n+'_URL'),...Object.keys(env).filter(k=>/^STUDIO_DB_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),'GITHUB_TOKEN','STUDIO_GOOGLE_CLIENT_ID','STUDIO_GOOGLE_CLIENT_SECRET','STUDIO_GOOGLE_REFRESH_TOKEN','STUDIO_MICROSOFT_CLIENT_ID','STUDIO_MICROSOFT_REFRESH_TOKEN','STUDIO_NOTION_TOKEN','STUDIO_ATLASSIAN_URL','STUDIO_ATLASSIAN_EMAIL','STUDIO_ATLASSIAN_TOKEN'].filter(k=>settingPresent(env,k))})
  function transcripts({req,res,json}){
@@ -924,6 +941,7 @@ function createAgentServer(env,folder){
      log.saveThreads(active.version,active.threads)
      stopSchedules();stopSchedules=startSchedules(active.project.schedules,s=>background(s.message,'schedule'))
      stopTriggers();stopTriggers=watch()
+     channels.stop();channels=talk()
    }catch{return json(500,{error:'Cannot save workflow. Check the server data directory.'})}
    return json(200,deploymentStatus())
  }
@@ -971,6 +989,14 @@ function createAgentServer(env,folder){
    if(req.method==='GET'&&req.url.startsWith('/files/')&&active.workspaces)return sharedFile(c)
    if(req.url==='/mcp')return mcpRoute(c)
    if(req.url.startsWith('/hook/'))return hookRoute(c)
+   if(/^\/bot\/(whatsapp|teams)(\?|$)/.test(req.url)){
+     c.who=req.url.slice(5).split('?')[0]
+     const body=req.method==='POST'?await readBody(req,1000000):''
+     if(body===null)return json(413,{error:'Request too large.'})
+     const [status,reply,type]=await channels.webhook(c.who,req,body)
+     if(type){res.writeHead(status,{'Content-Type':type});return res.end(reply)}
+     return json(status,reply)
+   }
    if(!manage&&!['/chat','/feedback','/speak'].includes(req.url))return json(404,{error:'Unknown route.'})
    const visitor=!manage&&origins.has(req.headers.origin)
    if(visitor){
@@ -1004,10 +1030,10 @@ function createAgentServer(env,folder){
    const [code,reply]=await converse(data,c.who,visitor?req.headers.origin:undefined,res,data.stream===true,req.headers.traceparent,m=>c.usage=m)
    return json(code,reply)
  })
- server.on('close',()=>{clearInterval(cleanup);stopSchedules();stopTriggers()})
+ server.on('close',()=>{clearInterval(cleanup);stopSchedules();stopTriggers();channels.stop()})
  // Stops new chats, waits for running ones (up to ms), then saves chat memory.
  server.drain=async(ms=30000)=>{
-   closing=true;stopSchedules();stopTriggers()
+   closing=true;stopSchedules();stopTriggers();channels.stop()
    const until=Date.now()+ms
    while(inFlight>0&&Date.now()<until)await new Promise(r=>setTimeout(r,200))
    log.saveThreads(active.version,active.threads)
@@ -1199,4 +1225,4 @@ $('form').onsubmit=async e=>{
  return code.replaceAll('#3267ef;color:#fff',color+';color:'+ink).replace("script.dataset.title||'Chat with us'",()=>'script.dataset.title||'+JSON.stringify(title))
 }
 
-if(typeof module!=='undefined')module.exports={localServices,deploymentSpec,chatStream,runConversation,agentRunSpace,createAgent,pageDesign,generateForServer,conversationLog,webhookMessage,mcpTool,mcpAnswer,serverSettings,spendingLedger,readBody,createAgentServer,singleSignOn,traceExporter,chatWidget}
+if(typeof module!=='undefined')module.exports={localServices,deploymentSpec,runFailure,chatStream,runConversation,agentRunSpace,createAgent,pageDesign,generateForServer,conversationLog,webhookMessage,mcpTool,mcpAnswer,serverSettings,spendingLedger,readBody,createAgentServer,singleSignOn,traceExporter,chatWidget}

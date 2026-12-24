@@ -25,6 +25,8 @@ function connections(dir,keys,base=process.env){
    for(const p of ['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter']){const v=keys.get(p);if(v)out[providerKey(p)]=v}
    if(keys.get('Tavily'))out.TAVILY_API_KEY=keys.get('Tavily')
    if(keys.get('GitHub'))out.GITHUB_TOKEN=keys.get('GitHub')
+   // Chat apps that connect out from this computer.
+   for(const [name,k] of [['Telegram','TELEGRAM_BOT_TOKEN'],['Slack bot','SLACK_BOT_TOKEN'],['Slack app','SLACK_APP_TOKEN']])if(keys.get(name))out[k]=keys.get(name)
    for(const name of keys.list().filter(k=>k.startsWith('conn:'))){
      const id=name.slice(5)
      out['STUDIO_HTTP_KEY_'+id]=keys.get(name)

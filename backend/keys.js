@@ -3,7 +3,7 @@
 // Where Linux has no Secret Service (a server without a desktop), that key is a file only the user can read.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {execFile}=require('node:child_process')
-const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Tavily','GitHub']
+const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Tavily','GitHub','Telegram','Slack bot','Slack app']
 // Connection secrets for API tools and actions use conn:NAME, for example conn:SLACK_SUPPORT.
 const allowed=name=>names.includes(name)||typeof name==='string'&&/^(conn|mcp|mcpenv|model|db|acct):[A-Z0-9_]{1,40}$/.test(name)
 // DPAPI through PowerShell. Values travel over stdin, never on the command line.
