@@ -561,7 +561,7 @@ function serverSettings(env){
  }
  const timeout=setting('CHAT_TIMEOUT',120,10,1800)*1000,capacity=setting('MAX_CONCURRENT',4,1,64)
  // Spending caps in US dollars per UTC day: DAILY_BUDGET_USD for the server, CLIENT_DAILY_BUDGET_USD for each app key,
- // each signed-in person, and public visitors together. Claude list prices are built in; MODEL_PRICES adds others.
+ // each signed-in person, and public visitors together, priced with MODEL_PRICES.
  const money=name=>{
    if(env[name]===undefined||env[name]==='')return null
    const v=Number(env[name])

@@ -207,12 +207,12 @@ test('automatic agents send their tool list and run the chosen tool',async()=>{
   assert.equal(requests.at(-1).tools,undefined)
 })
 
-test('token usage is normalized and priced from list prices or overrides',()=>{
+test('token usage is normalized and priced only from prices someone set',()=>{
   const {usageTokens,usageCost}=require('../web/runtime/remote')
   assert.deepEqual(usageTokens({input_tokens:1000,output_tokens:200}),{input:1000,output:200})
   assert.deepEqual(usageTokens({prompt_tokens:10,completion_tokens:3}),{input:10,output:3})
   assert.equal(usageTokens({}),null)
-  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:1e6}),12)
+  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:1e6}),null)
   assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0},{'Anthropic/claude-sonnet-5-5':{input:1,output:1}}),1)
   assert.equal(usageCost('On device','Qwen/Qwen3.5-2B',null),0)
   assert.equal(usageCost('OpenAI','gpt-4.1-mini',{input:5,output:5}),null)
@@ -226,12 +226,10 @@ test('prompt cache reads count as input and are priced at the cached rate',()=>{
   assert.deepEqual(usageTokens({promptTokenCount:1000,candidatesTokenCount:10,cachedContentTokenCount:500}),{input:1000,output:10,cached:500})
   assert.deepEqual(usageTokens({input_tokens:100,output_tokens:10,cache_read_input_tokens:900,cache_creation_input_tokens:0}),{input:1000,output:10,cached:900})
   assert.deepEqual(usageTokens({input_tokens:100,output_tokens:10,cache_creation_input_tokens:900}),{input:1000,output:10,written:900})
-  // Claude: reads cost the listed cached price, else a tenth of input, and writes a quarter more. Others use the
-  // cached price, else the input price.
-  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,cached:1e6}),0.1)
-  assert.equal(usageCost('Anthropic','claude-opus-5-6',{input:1e6,output:1e6,cached:5e5}),22.1)
-  assert.equal(usageCost('Anthropic','claude-opus-5',{input:1e6,output:0,cached:1e6}),0.5)
-  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,written:1e6}),2.5)
+  // Cached input costs the cached price when one is set, else the input price; cache writes cost the input price.
+  const claude={'Anthropic/claude-sonnet-5-5':{input:2,output:10,cached:0.1}}
+  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,cached:1e6},claude),0.1)
+  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,written:1e6},claude),2)
   const prices={'DeepSeek/deepseek-chat':{input:0.5,output:2,cached:0.05}}
   assert.equal(usageCost('DeepSeek','deepseek-chat',{input:1e6,output:0,cached:8e5},prices),0.14)
   assert.equal(usageCost('DeepSeek','deepseek-chat',{input:1e6,output:0,cached:8e5},{'DeepSeek/deepseek-chat':{input:0.5,output:2}}),0.5)

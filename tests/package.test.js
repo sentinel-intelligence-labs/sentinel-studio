@@ -20,8 +20,8 @@ test('the server package runs from code and its tests run in CI',async t=>{
   assert.ok(!('tests.json' in builder()(spec,'x')))
   for(const [name,text] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});fs.writeFileSync(path.join(dir,name),text)}
   const {createAgent,createAgentServer}=require(path.join(dir,'runtime.cjs'))
-  // The bundle carries the production settings' helpers and the Claude price list.
-  createAgentServer({AGENT_TOKEN:'t'.repeat(40),DAILY_BUDGET_USD:'1',FALLBACK_MODEL:'claude:claude-haiku-5-5',ANTHROPIC_API_KEY:'k',OTEL_EXPORTER_OTLP_ENDPOINT:'http://127.0.0.1:9',
+  // The bundle carries the production settings' helpers.
+  createAgentServer({AGENT_TOKEN:'t'.repeat(40),DAILY_BUDGET_USD:'1',MODEL_PRICES:'Anthropic/claude-haiku-5-5=0.1/0.5',FALLBACK_MODEL:'claude:claude-haiku-5-5',ANTHROPIC_API_KEY:'k',OTEL_EXPORTER_OTLP_ENDPOINT:'http://127.0.0.1:9',
     OIDC_ISSUER:'https://login.example.com',OIDC_CLIENT_ID:'app',PUBLIC_URL:'http://localhost:8080',OIDC_ALLOW_ALL:'1'},path.join(dir,'data')).close()
   const agent=createAgent(JSON.parse(files['data/workflow.json']),{})
   assert.match((await agent.chat('When does the museum open?')).answer,/opens at 9/)

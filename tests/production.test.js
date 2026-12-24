@@ -27,7 +27,7 @@ function fakeClaude(t,reply){
 }
 const ok=(text,input=1000000,output=0)=>[200,{content:[{type:'text',text}],usage:{input_tokens:input,output_tokens:output}}]
 async function start(t,data,env){
-  const server=createAgentServer({AGENT_TOKEN:key,DEPLOY_TOKEN:admin,ANTHROPIC_API_KEY:'k',LOG_REQUESTS:'0',...env},data)
+  const server=createAgentServer({AGENT_TOKEN:key,DEPLOY_TOKEN:admin,ANTHROPIC_API_KEY:'k',LOG_REQUESTS:'0',MODEL_PRICES:'Anthropic/claude-haiku-5-5=0.1/0.5',...env},data)
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
   t.after(()=>server.close())
   const url='http://127.0.0.1:'+server.address().port

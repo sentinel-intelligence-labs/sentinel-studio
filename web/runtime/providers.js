@@ -349,13 +349,9 @@ async function agentTurn(r,key,signal,url,reserve){
  return {...reply,stop:choice?.finish_reason}
 }
 
-// List prices in USD per million tokens, from Anthropic's pricing page in December 2026. cached is the price of a
-// prompt cache read where it is not a tenth of input. Teams and users can add or override prices.
-const listPrices={
- 'Anthropic/claude-opus-5-6':{input:4,output:20,cached:0.2},'Anthropic/claude-sonnet-5-6':{input:2,output:10,cached:0.1},
- 'Anthropic/claude-opus-5-5':{input:4,output:20,cached:0.2},'Anthropic/claude-sonnet-5-5':{input:2,output:10,cached:0.1},'Anthropic/claude-haiku-5-5':{input:0.1,output:0.5},
- 'Anthropic/claude-fable-5-2':{input:8,output:40,cached:0.2},'Anthropic/claude-opus-5':{input:5,output:25},'Anthropic/claude-sonnet-5':{input:2,output:10}
-}
+// Studio keeps no price list of its own: prices change, and accounts get their own rates. Costs come from the prices
+// people set, and from prices a provider publishes with its model list (OpenRouter), which the page adds here.
+const listPrices={}
 // input counts every input token; cached is the part the provider read from its prompt cache (DeepSeek, OpenAI and
 // Gemini count it inside the prompt, Claude beside it), written the part Claude stored in its cache.
 function usageTokens(u){
@@ -366,14 +362,12 @@ function usageTokens(u){
  return {input,output,...(cached>0&&cached<=input?{cached}:{}),...(prompt==null&&write>0?{written:write}:{})}
 }
 // Cost in USD of one call, 0 on this computer, or null when the price or usage is unknown.
-// Cached input costs the price's cached rate (Claude: a tenth of input unless listed; others: input unless a cached price is set),
-// and input Claude writes to its cache a quarter more.
+// Cached input costs the cached price when one is set, else the input price; input written to a cache, the input price.
 function usageCost(provider,model,usage,prices){
  if(provider==='On device'||provider==='Local')return 0
  const p=prices?.[provider+'/'+model]||listPrices[provider+'/'+model]
  if(!p||!usage)return null
- const claude=provider==='Anthropic',cached=usage.cached||0,written=usage.written||0
- const hit=p.cached??(claude?p.input/10:p.input)
- return ((usage.input-cached-written)*p.input+cached*hit+written*p.input*(claude?1.25:1)+usage.output*p.output)/1e6
+ const cached=usage.cached||0
+ return ((usage.input-cached)*p.input+cached*(p.cached??p.input)+usage.output*p.output)/1e6
 }
 if(typeof module!=='undefined')module.exports={providerKey,customModel,customEndpoint,claudeSchema,chatEndpoint,sizedForCost,providerError,claudeHeaders,compatibleRequest,outputLimit,postProvider,providerReply,chatCompletion,agentMessages,toolInput,textToolCalls,agentReply,contextTokens,agentTools,streamedReply,streams,agentTurn,listPrices,usageTokens,usageCost}

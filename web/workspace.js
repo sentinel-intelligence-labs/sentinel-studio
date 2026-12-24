@@ -364,18 +364,18 @@ const hasKey=p=>p==='Custom'?customEndpoints.size>0:keys.has(p)||savedKeys.has(p
 // Whether a model can run here: its provider's key, or for a custom endpoint, that endpoint.
 const modelConnected=v=>provider(v)==='Custom'?customEndpoints.has(modelId(v).split(':')[0]):hasKey(provider(v))
 // The API providers: the company, then the models it is known for. Model lists load live from each provider, so
-// they stay current; the preset is only the starting choice before a key is added.
+// they stay current, and the newest model is chosen once the list loads.
 const providerInfo={
- Anthropic:{title:'Anthropic (Claude)',env:'ANTHROPIC_API_KEY',link:'https://console.anthropic.com/settings/keys',preset:'claude-opus-5-6'},
- Gemini:{title:'Google (Gemini)',env:'GEMINI_API_KEY',link:'https://aistudio.google.com/apikey',preset:'gemini-3.5-flash'},
- OpenAI:{title:'OpenAI (GPT)',env:'OPENAI_API_KEY',link:'https://platform.openai.com/api-keys',preset:'gpt-4.1-mini'},
- DeepSeek:{title:'DeepSeek (DeepSeek V4)',env:'DEEPSEEK_API_KEY',link:'https://platform.deepseek.com/api_keys',preset:'deepseek-v4-pro'},
+ Anthropic:{title:'Anthropic (Claude)',env:'ANTHROPIC_API_KEY',link:'https://console.anthropic.com/settings/keys'},
+ Gemini:{title:'Google (Gemini)',env:'GEMINI_API_KEY',link:'https://aistudio.google.com/apikey'},
+ OpenAI:{title:'OpenAI (GPT)',env:'OPENAI_API_KEY',link:'https://platform.openai.com/api-keys'},
+ DeepSeek:{title:'DeepSeek (DeepSeek V4)',env:'DEEPSEEK_API_KEY',link:'https://platform.deepseek.com/api_keys'},
  // One key for models from many companies. Its model list and prices are public, so they load without a key.
- OpenRouter:{title:'OpenRouter (models from every major lab)',env:'OPENROUTER_API_KEY',link:'https://openrouter.ai/settings/keys',preset:''},
+ OpenRouter:{title:'OpenRouter (models from every major lab)',env:'OPENROUTER_API_KEY',link:'https://openrouter.ai/settings/keys'},
  // Hugging Face serves thousands of models, so it takes a model ID instead of a list.
- 'Hugging Face':{title:'Hugging Face (open models such as Qwen)',env:'HF_TOKEN',link:'https://huggingface.co/settings/tokens',preset:'Qwen/Qwen3.5-9B',typed:true},
+ 'Hugging Face':{title:'Hugging Face (open models such as Qwen)',env:'HF_TOKEN',link:'https://huggingface.co/settings/tokens',typed:true},
  // Any OpenAI-compatible chat API you name: a server on this computer or your company's, or another cloud.
- Custom:{title:'Custom endpoint (Ollama, LM Studio, vLLM, Azure, Mistral, Groq…)',env:'CUSTOM_NAME_URL',link:'',preset:''}
+ Custom:{title:'Custom endpoint (Ollama, LM Studio, vLLM, Azure, Mistral, Groq…)',env:'CUSTOM_NAME_URL',link:''}
 }
 // Services that work without a key at a lower limit. Studio asks for a key the first time a workflow needs one;
 // choosing to go without is remembered per workspace. Keys & connections changes either later.
@@ -762,7 +762,7 @@ function setupModel(target=node(selected)){
    if(c==='Custom'){customSetup(initial);return}
    const p=providerInfo[c],remembered=savedKeys.has(c),fromEnv=envKeys.has(c)&&!remembered&&!keys.has(c)
    // An agent already on this provider keeps its model; otherwise the newest model is chosen once the list loads.
-   const kept=provider(initial)===c,preset=kept?modelId(initial):p.preset
+   const kept=provider(initial)===c,preset=kept?modelId(initial):''
    // One layout for every provider: the key with its link, a note on charges, the optional price, then the model.
    $('providerFields').innerHTML=`
    <label class="field" for="key">API key · <a href="${p.link}" target="_blank" rel="noopener noreferrer">Get a key</a></label>
@@ -806,7 +806,7 @@ function setupModel(target=node(selected)){
    }
    $('key').addEventListener('change',()=>{if($('key').value.trim()){liveModels.delete(c);load()}})
    load()
-   // Your own price is for models without a list price, such as DeepSeek, or a negotiated rate. It sets costs in runs
+   // Your own price for the model, as your account is billed. It sets costs in runs
    // and tests, and MODEL_PRICES in deployments. The fields open when the model already has one.
    const showPrice=()=>{
      const own=workspace.prices?.[c+'/'+$('modelName').value.trim()]
