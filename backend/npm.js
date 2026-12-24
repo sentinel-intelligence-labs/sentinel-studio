@@ -9,11 +9,17 @@ const {config}=require('./config')
 const folder=()=>path.join(config.localFolder,'npm')
 const own=()=>path.join(folder(),'package','bin')
 // npm next to the Node that runs Studio (an installed Node) or the copy Studio downloaded.
-function npmFound(){
+function npmDir(){
  const dir=path.dirname(process.execPath)
- return [path.join(dir,'node_modules','npm','bin'),path.join(dir,'..','lib','node_modules','npm','bin'),own()].some(d=>fs.existsSync(path.join(d,'npx-cli.js')))
+ return [path.join(dir,'node_modules','npm','bin'),path.join(dir,'..','lib','node_modules','npm','bin'),own()].find(d=>fs.existsSync(path.join(d,'npx-cli.js')))
 }
+const npmFound=()=>!!npmDir()
 let pending=null
+// npm's command-line script, downloaded first if this Node has none.
+async function npmCli(){
+ if(!npmFound()){pending??=install().finally(()=>{pending=null});await pending}
+ return path.join(npmDir(),'npm-cli.js')
+}
 // Called before an MCP program starts: only npx and npm need this, and only once.
 async function prepareMcpProgram(args){
  if(!/^(npx|npm)(\.cmd)?$/i.test(args[0]||''))return
@@ -44,4 +50,4 @@ async function install(){
  }finally{fs.rmSync(archive,{force:true});fs.rmSync(temp,{recursive:true,force:true})}
  process.env.STUDIO_NPM_DIR=own()
 }
-module.exports={prepareMcpProgram,npmFound}
+module.exports={prepareMcpProgram,npmFound,npmCli}

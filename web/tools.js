@@ -18,6 +18,7 @@ function installTools(list){
 function placeTool(m){add('tool',null,null,null,{value:'Plugin',name:m.name,plugin:structuredClone(m)})}
 function toolWhere(m){
  if(m.runs.kind==='mcp')return 'MCP server '+m.runs.server
+ if(m.runs.kind==='sql')return 'Database '+m.runs.connection
  if(m.runs.kind==='http'){try{return 'API · '+new URL(m.runs.url.replace(/\{\{\w+\}\}/g,'x')).host}catch{return 'API'}}
  if(m.runs.kind==='steps'||m.runs.where==='device')return 'Runs on this device'
  return m.runs.where==='server'?'Runs on the Studio server':'Online service'
@@ -29,13 +30,14 @@ function toolInputsText(m){
 // The Tools dialog: Studio's tools, My tools and the two ways to bring in existing tools.
 function toolSources(){
  return '<div class="toolSources"><button id="apiWizard" class="outline full">Create a tool from OpenAPI</button><button id="importMcp" class="outline full">'+icon('Cable',16)+'Add tools from an MCP server</button>'+
-   '<button id="importToolFile" class="outline full">'+icon('Upload',16)+'Import a tool file</button><input type="file" id="toolFile" accept=".json,application/json" hidden></div>'+
-   (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join(''):'')+
+   '<button id="addDatabaseTools" class="outline full">'+icon('Database',16)+'Add database tools</button><button id="importToolFile" class="outline full">'+icon('Upload',16)+'Import a tool file</button><input type="file" id="toolFile" accept=".json,application/json" hidden></div>'+
+   (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':m.runs.kind==='sql'?'Database':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join(''):'')+
    '<h3 class="toolHeading">Studio tools</h3>'
 }
 function bindToolSources(){
  $('apiWizard').onclick=apiWizard
  $('importMcp').onclick=()=>importMcpTools()
+ $('addDatabaseTools').onclick=()=>databaseTools()
  $('importToolFile').onclick=()=>$('toolFile').click()
  $('toolFile').onchange=async e=>{
    const file=e.target.files[0]
@@ -99,6 +101,105 @@ async function importMcpTools(){
  select.onchange=load
  load()
 }
+// Tools for a database in Keys & connections: Tables lists tables and columns, Query runs one read-only statement, and
+// Change data runs statements that change rows, each run approved by a person. Agents write the SQL themselves.
+function databaseManifests(name,engine,{tables=true,query=true,change=false}={}){
+ const id=name.toLowerCase().replace(/_/g,'-'),label=name.replace(/_/g,' ')
+ const dialect={postgres:'PostgreSQL',mysql:'MySQL or MariaDB',sqlserver:'SQL Server (T-SQL)',sqlite:'SQLite'}[engine]
+ const sql={type:'string',description:'One SQL statement'+(dialect?' in '+dialect+' syntax':'')}
+ return [
+   tables&&{sentinelTool:1,id:'db.'+id+'.tables',name:label+' tables',description:'Lists the tables and columns of the '+label+' database'+(dialect?' ('+dialect+')':'')+'. Use it before writing SQL for '+label+' query.',
+     inputs:{type:'object',properties:{table:{type:'string',description:'Optional. Part of a table name, to show only matching tables. Leave empty to list every table.'}}},effects:'read',runs:{kind:'sql',connection:name,schema:true}},
+   query&&{sentinelTool:1,id:'db.'+id+'.query',name:label+' query',description:'Runs one read-only SQL query on the '+label+' database'+(dialect?' ('+dialect+')':'')+' and returns up to 200 rows. Check the columns with '+label+' tables first. Prefer aggregates and filters to reading whole tables.',
+     inputs:{type:'object',properties:{sql},required:['sql']},effects:'read',runs:{kind:'sql',connection:name}},
+   change&&{sentinelTool:1,id:'db.'+id+'.change',name:label+' change',description:'Runs one SQL statement that changes data in the '+label+' database'+(dialect?' ('+dialect+')':'')+', such as INSERT, UPDATE or DELETE. A person approves each statement before it runs.',
+     inputs:{type:'object',properties:{sql},required:['sql']},effects:'write',runs:{kind:'sql',connection:name}}
+ ].filter(Boolean)
+}
+async function databaseTools(){
+ dialog('Add database tools','<p>Agents look up the tables, then write their own SQL. Queries only read, in a read-only transaction, and return up to 200 rows.</p>'+
+   '<label class="field">Database<select id="dbPick" disabled><option>Loading…</option></select></label><div id="dbToolChoice"></div>','Add tools',()=>{
+     const d=found.find(x=>x.name===$('dbPick').value)
+     if(!d)return false
+     const chosen=databaseManifests(d.name,d.engine,{tables:$('dbTables').checked,query:$('dbQuery').checked,change:!!$('dbChange')?.checked})
+     if(!chosen.length){toast('Choose at least one tool');return false}
+     const added=installTools(chosen)
+     const agentId=node(selected)?.type==='agent'?selected:null
+     if(agentId&&$('dbAttach')?.checked){added.forEach(m=>{selected=agentId;placeTool(m)});show(agentId)}
+     toast('Added '+added.map(m=>m.name).join(', ')+' to My tools'+(agentId&&$('dbAttach')?.checked?' and connected them':''))
+   })
+ let found=[]
+ const box=$('dbToolChoice'),select=$('dbPick')
+ if(graph.offline){box.textContent='Local-only mode is enabled for this project. Turn it off in Permissions to use databases.';select.innerHTML='';return}
+ try{
+   const response=await fetch('/database',{method:'POST',headers:studioHeaders(),body:'{"list":true}',signal:AbortSignal.timeout(10000)})
+   const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+   if(!response.ok)throw Error(data.error)
+   found=data.databases
+ }catch(e){box.textContent=e.message;return}
+ if(!found.length){
+   select.innerHTML='<option>No databases yet</option>'
+   box.innerHTML='<p>'+(diskSession&&!teamSession?'Add a database in Keys & connections first.':'Ask the server administrator to set STUDIO_DB_NAME_URL for each database.')+'</p>'+(diskSession&&!teamSession?'<button class="outline" id="dbConnect">Open Keys & connections</button>':'')
+   if($('dbConnect'))$('dbConnect').onclick=()=>connections(null,'databases')
+   return
+ }
+ select.innerHTML=found.map(d=>'<option>'+esc(d.name)+'</option>').join('')
+ select.disabled=false
+ const agent=node(selected)?.type==='agent'?node(selected):null
+ function choices(){
+   const d=found.find(x=>x.name===select.value)
+   const label=d.name.replace(/_/g,' ')
+   box.innerHTML='<label class="check toolPick"><input type="checkbox" id="dbTables" checked><span><b>'+esc(label)+' tables</b><br><small>Lists tables and columns · reads data</small></span></label>'+
+     '<label class="check toolPick"><input type="checkbox" id="dbQuery" checked><span><b>'+esc(label)+' query</b><br><small>Runs one read-only SQL query · reads data</small></span></label>'+
+     (d.write?'<label class="check toolPick"><input type="checkbox" id="dbChange"><span><b>'+esc(label)+' change</b><br><small>Runs INSERT, UPDATE or DELETE · can change data, so a person approves each run</small></span></label>':'<p class="hint">'+esc(label)+' is read-only for agents. Allow changes in Keys & connections to add a tool that changes data.</p>')+
+     (agent?'<label class="check"><input type="checkbox" id="dbAttach" checked> Connect the chosen tools to '+esc(agent.name)+'</label>':'')
+ }
+ select.onchange=choices
+ choices()
+}
+// Databases in Keys & connections (desktop). The connection string is kept with the encrypted keys; the page sees names.
+async function databaseConnections(){
+ const status=$('dbStatus')
+ const engines={postgres:'PostgreSQL',mysql:'MySQL or MariaDB',sqlserver:'SQL Server',sqlite:'SQLite'}
+ async function call(body){
+   const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify(body)})
+   const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+   if(!response.ok)throw Error(data.error)
+   return data
+ }
+ // Lists the tables, which proves the address, the password and the driver.
+ async function test(name){
+   status.textContent='Connecting to '+name+'… The first connection can take a minute while Studio downloads the driver.'
+   try{
+     const r=await requestDatabase({connection:name,schema:true},{},AbortSignal.timeout(150000))
+     status.textContent='Connected to '+name+' · '+r.data.tables.length+' table'+(r.data.tables.length===1?'':'s')+'. Choose Add database tools to let agents use it.'
+   }catch(e){status.textContent=e.name==='TimeoutError'?name+' did not answer in time.':e.message}
+ }
+ function render(data){
+   if(!$('dbList'))return
+   $('dbList').replaceChildren(...(data.databases||[]).map(d=>{
+     const row=document.createElement('div')
+     row.className='resourceLine'
+     row.innerHTML='<b>'+esc(d.name)+'<br><small>'+esc(engines[d.engine]||d.engine)+' · '+(d.write?'changes allowed with approval':'read-only')+'</small></b><button class="outline" data-do="test">Test</button><button class="outline" data-do="write">'+(d.write?'Read-only':'Allow changes')+'</button><button class="outline" data-do="remove">Remove</button>'
+     row.querySelector('[data-do=test]').onclick=()=>test(d.name)
+     row.querySelector('[data-do=write]').onclick=()=>call({action:'db-save',name:d.name,write:!d.write}).then(x=>{render(x);status.textContent=d.name+(d.write?' is read-only for agents.':' allows changes; each one waits for approval.')},e=>status.textContent=e.message)
+     row.querySelector('[data-do=remove]').onclick=()=>call({action:'db-forget',name:d.name}).then(x=>{render(x);status.textContent='Removed '+d.name+'.'},e=>status.textContent=e.message)
+     return row
+   }))
+   if(data.serverDatabases?.length)status.textContent='Also set by the server environment: '+data.serverDatabases.join(', ')
+ }
+ try{render(await call({action:'list'}))}catch(e){status.textContent=e.message;return}
+ if(!$('saveDb'))return
+ $('saveDb').onclick=async()=>{
+   const name=$('dbName').value.trim().toUpperCase()
+   try{
+     status.textContent='Saving…'
+     render(await call({action:'db-save',name,url:$('dbUrl').value.trim(),write:$('dbWrite').checked}))
+     $('dbName').value=$('dbUrl').value='';$('dbWrite').checked=false
+     await test(name)
+   }catch(e){status.textContent=e.message}
+ }
+}
 // MCP servers in Keys & connections (desktop). Addresses are kept with the other connections, tokens with the keys.
 async function mcpConnections(){
  const status=$('mcpStatus')
@@ -157,9 +258,9 @@ function pluginSettings(n){
    const values=Object.fromEntries([...$('pluginSettings').querySelectorAll('[data-try]')].map(el=>[el.dataset.try,el.value]))
    button.disabled=true;out.textContent='Running…'
    try{
-     const result=await createWorkflow(graph).tryTool(n,{args:values},{signal:AbortSignal.timeout(35000),mcp:requestMcp,http:requestHttp,script:runScript})
+     const result=await createWorkflow(graph).tryTool(n,{args:values},{signal:AbortSignal.timeout(m.runs.kind==='sql'?150000:35000),mcp:requestMcp,http:requestHttp,database:requestDatabase,script:runScript})
      out.textContent=result.answer||'(no text)'
-   }catch(e){out.textContent=e.name==='TimeoutError'?'The tool did not answer within 35 seconds.':e.message}
+   }catch(e){out.textContent=e.name==='TimeoutError'?'The tool did not answer in time.':e.message}
    finally{button.disabled=false}
  }
 }

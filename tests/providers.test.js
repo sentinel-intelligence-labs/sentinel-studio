@@ -190,6 +190,9 @@ test('OpenAI-style tool calls convert to the engine decision; Hugging Face keeps
   const hf=t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:'{"tool":1,"query":"x"}'}}]}))
   assert.equal((await chatCompletion({...base,provider:'Hugging Face',model:'m',tools:toolList},'h',AbortSignal.timeout(1000))).answer,'{"tool":1,"query":"x"}')
   assert.equal(JSON.parse(hf.mock.calls[0].arguments[1].body).tools,undefined)
+  // A call without arguments, such as listing every table, is still a call.
+  t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:null,tool_calls:[{type:'function',function:{name:'tool_2',arguments:'{}'}}]}}]}))
+  assert.deepEqual(JSON.parse((await chatCompletion({...base,provider:'Gemini',model:'gemini-test',tools:toolList},'g',AbortSignal.timeout(1000))).answer),{calls:[{tool:2,query:'',args:{}}]})
 })
 test('automatic agents send their tool list and run the chosen tool',async()=>{
   const nodes=[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Agent',model:'claude:claude-opus-5-5',toolMode:'Automatic',calls:'2',instructions:'Answer.'},

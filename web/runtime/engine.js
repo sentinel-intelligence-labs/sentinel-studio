@@ -542,6 +542,9 @@ async function runPlugin(tool,input,hooks){
  if(m.runs.kind==='mcp'){
    if(!hooks.mcp)throw Error(m.name+' needs the Studio server or a deployed agent.')
    result=await hooks.mcp({server:m.runs.server,tool:m.runs.tool,write:m.effects==='write'},args,hooks.signal)
+ }else if(m.runs.kind==='sql'){
+   if(!hooks.database)throw Error(m.name+' needs the Studio server or a deployed agent.')
+   result=await hooks.database({connection:m.runs.connection,query:m.runs.query,schema:m.runs.schema,write:m.effects==='write'},args,hooks.signal)
  }else{
    if(!hooks.http)throw Error(m.name+' needs the Studio server or a deployed agent.')
    result=await hooks.http({name:m.name,method:m.runs.method,url:m.runs.url,body:m.runs.body,field:m.runs.pick,credential:m.runs.credential},args,hooks.signal)
@@ -664,7 +667,7 @@ async function subflow(n,tool,query,hooks){
  if(!g)throw Error('Choose a workflow for '+tool.name+'.')
  const chain=[...(graph.chain||[]),graph.id].filter(Boolean)
  const sub=createWorkflow({...g,library:graph.library,chain:[...chain,tool.flow],offline:graph.offline||g.offline})
- const it=sub.execute(query,new Map(),{signal:hooks.signal,generate:hooks.generate,searchDocuments:hooks.searchDocuments,lookupStarted:hooks.lookupStarted,search:hooks.search,mcp:hooks.mcp,http:hooks.http,script:hooks.script,action:hooks.action,
+ const it=sub.execute(query,new Map(),{signal:hooks.signal,generate:hooks.generate,searchDocuments:hooks.searchDocuments,lookupStarted:hooks.lookupStarted,search:hooks.search,mcp:hooks.mcp,http:hooks.http,database:hooks.database,script:hooks.script,action:hooks.action,
    activity:(m,text)=>hooks.activity?.(n,tool.name+' › '+m.name+' · '+text)})
  const {done,value}=await it.next()
  if(!done){await it.return?.();throw Error(g.name+' paused for approval. Remove approval steps from workflows used as tools.')}
@@ -1819,10 +1822,25 @@ createWorkflow.toolManifest=function(m,{firstParty=false}={}){
      if(!ops.includes(s?.op)||[s.a,s.b].some(v=>v!=null&&(typeof v!=='string'||v.length>4000)))fail('Check the function steps.')
      return {op:s.op,...(s.a!=null?{a:s.a}:{}),...(s.b!=null?{b:s.b}:{})}
    })}
+ }else if(r.kind==='sql'){
+   // A database named in Keys & connections. Without a fixed query the tool takes the SQL itself in an input named sql.
+   const connection=typeof r.connection==='string'?r.connection.trim().toUpperCase():''
+   if(!/^[A-Z0-9_]{1,40}$/.test(connection))fail('Name the database with letters, numbers or _, as in Keys & connections.')
+   if(r.schema===true)runs={kind:'sql',connection,schema:true}
+   else{
+     const query=text(r.query,20000,'the SQL query',true)
+     if(query){
+       const used=[...query.replace(/'(?:[^']|'')*'/g,"''").replace(/--[^\n]*/g,'').matchAll(/(?<![:\w]):([A-Za-z_]\w*)/g)].map(x=>x[1])
+       const unknown=used.find(k=>!Object.hasOwn(inputs.properties,k))
+       if(unknown)fail(':'+unknown+' in the query is not one of the inputs.')
+     }else if(!Object.hasOwn(inputs.properties,'sql'))fail('Give the tool a fixed query, or an input named sql for the statement.')
+     runs={kind:'sql',connection,...(query?{query}:{})}
+   }
  }else if(r.kind==='builtin'&&firstParty)runs={kind:'builtin',where:['device','online','server'].includes(r.where)?r.where:'online'}
- else fail('Set runs.kind to mcp, http or steps.')
- // A POST can change data whatever the file says.
- const effects=m.effects==='write'||runs.kind==='http'&&runs.method==='POST'?'write':'read'
+ else fail('Set runs.kind to mcp, http, sql or steps.')
+ // A POST can change data whatever the file says, and so can a fixed query that is not a read.
+ const changes=runs.kind==='sql'&&runs.query&&!/^[\s(]*(SELECT|WITH|VALUES|TABLE|SHOW|EXPLAIN|DESCRIBE|DESC)\b/i.test(runs.query.replace(/--[^\n]*/g,'').replace(/\/\*[\s\S]*?\*\//g,''))
+ const effects=m.effects==='write'||changes||runs.kind==='http'&&runs.method==='POST'?'write':'read'
  const out={sentinelTool:1,id,name,version,description}
  if(summary)out.summary=summary
  out.inputs=inputs

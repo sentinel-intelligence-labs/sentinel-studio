@@ -39,7 +39,8 @@ backend/                  Node only
   search-models.js        Search by meaning on this computer: embedding and reranking servers, passage vectors kept in the data folder
   gguf.js                 Reads GGUF model metadata for memory estimates
   storage.js, keys.js     Projects file and encrypted key store (desktop)
-  connections.js          Approved API hosts, headers and MCP servers (desktop)
+  connections.js          Approved API hosts, headers, MCP servers, model endpoints and databases (desktop)
+  drivers.js              Database drivers for SQL tools, installed with npm on first use
   releases.js             Local deployments under /apps and network sharing (desktop)
   sources.js              Connected folders and web pages (desktop)
   functions.cjs           Optional Python and JavaScript steps

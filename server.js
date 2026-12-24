@@ -27,6 +27,7 @@ function networkAddresses(){
 const remote=require('./web/runtime/remote'),{chatCompletion,providerKey,usageTokens}=remote
 // MCP servers started with npx get npm first when Studio's Node has none; they stop when Studio exits.
 require('./web/runtime/mcp-stdio').setMcpPrepare(args=>require('./backend/npm').prepareMcpProgram(args))
+remote.setDatabaseDrivers((name,version)=>require('./backend/drivers').loadDriver(name,version))
 // Desktop keeps projects and remembered keys in a per-user folder that survives installing a new version.
 // The team server has its own storage.
 const dataDir=config.dataFolder
@@ -303,7 +304,7 @@ async function runAgent(c){
  const env=await serviceEnv(teamOrigin)
  const hooks={builtin:(name,input)=>remote.builtinTool(name,input,signal),
    search:(q,s,focus)=>focus==='News search'?remote.newsSearch(q,signal):remote.paperSearch(q,focus,signal),
-   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal)}
+   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal),database:(request,input)=>remote.databaseRequest(env,request,input,signal)}
  // Service keys: one entered for this session, else one saved on this computer, else the server environment.
  const services=b.serviceKeys
  if(services!==undefined&&!(services&&typeof services==='object'&&Object.entries(services).every(([k,v])=>['Tavily','GitHub'].includes(k)&&(v==null||typeof v==='string'&&v.length<=400))))return json(400,{error:'Check the service keys.'})
@@ -358,6 +359,21 @@ async function callMcp({res,json,data,input,teamOrigin}){
  const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
  try{return json(200,await remote.mcpRequest(env,data.name,input,signal))}
  catch(e){return json(502,{error:/^(MCP |Use HTTPS|Set STUDIO_|Select an approved|Choose an MCP|Provide the inputs|The MCP server program|Close the quote|Enter the program|Write the MCP server|An MCP server can)|reported an error: |is set by Studio for MCP/.test(e.message)?e.message:'Could not connect to the configured MCP service.'})}
+}
+// SQL tools: the server holds the connection string, so a page only names the database.
+async function callDatabase({res,json,data,input,teamOrigin}){
+ const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
+ // The databases this server knows, with their engine and whether tools may change them; never their addresses.
+ if(data?.list===true)return json(200,{databases:Object.keys(env).map(k=>k.match(/^STUDIO_DB_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean).sort().map(name=>{
+   let engine='unknown'
+   try{engine=remote.databaseTarget(env['STUDIO_DB_'+name+'_URL']).engine}catch{}
+   return {name,engine,write:env['STUDIO_DB_'+name+'_WRITE']==='1'}
+ })})
+ const r=data?.request
+ if(!r||typeof r!=='object'||Array.isArray(r)||typeof r.connection!=='string'||r.query!=null&&(typeof r.query!=='string'||r.query.length>20000))return json(400,{error:'Check the database request.'})
+ const request={connection:r.connection,...(r.query?{query:r.query}:{}),...(r.schema===true?{schema:true}:{}),write:r.write===true}
+ try{return json(200,await remote.databaseRequest(env,request,input&&typeof input==='object'&&!Array.isArray(input)?input:{},signal))}
+ catch(e){return json(502,{error:e.message})}
 }
 async function research({res,json,input,focus,key,options,secret}){
  const signal=stopOnClose(res)
@@ -478,7 +494,7 @@ async function generate(c){
 
 // The settings routes carry no model output settings, so they skip that check.
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels}
-const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,
+const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,
  '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
 // Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.

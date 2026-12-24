@@ -421,6 +421,22 @@ Every tool an agent can use is a plugin: a short JSON description of what the to
 
 The tools go to **My tools** in the Tools dialog, ready for any project. Each import shows whether a tool reads data or can change it. Tools with nested inputs are listed but not supported yet.
 
+**Add database tools.** Agents can look up data in PostgreSQL, MySQL or MariaDB, SQL Server and SQLite.
+
+1. Open **Keys & connections → Databases → Add a database**. Give it a name such as SALES and its connection string: `postgres://user:password@host:5432/sales` (add `?sslmode=require` for TLS), `mysql://user:password@host:3306/sales`, `sqlserver://user:password@host:1433/sales` (add `?trustServerCertificate=true` for a server with a self-signed certificate), or the full path of a SQLite file. Choose **Save and test**: Studio lists the tables to prove the connection. The first time, Studio downloads the driver from the npm registry (pg, mysql2 or tedious, at pinned versions, without running install scripts). SQLite is built in.
+2. Choose **Add database tools**, or **Tools → Add database tools** on the canvas, and pick the database. **SALES tables** lists tables and columns; **SALES query** runs one SQL statement that the agent writes. With an agent selected, Studio also connects them to it.
+
+Queries only read. Each one is a single statement in a read-only transaction (SQLite opens the file read-only; SQL Server runs it in a transaction that is always rolled back and refuses statements that change data). A query stops after 30 seconds and returns up to 200 rows, so agents should filter and aggregate. To let agents change data, turn on **Allow changes** for the database: Add database tools then offers **SALES change**, which runs INSERT, UPDATE or DELETE and, like other tools that change data, needs a Human approval step. The connection string is encrypted with your keys and never saved in projects. For the strongest protection, give agents a database user that may only read the tables they need.
+
+A tool file can also hold a fixed query whose inputs are bound as values, never pasted into the SQL:
+
+```json
+{ "sentinelTool": 1, "id": "acme.customer-orders", "name": "Customer orders",
+  "description": "Lists a customer's orders since a date.",
+  "inputs": { "type": "object", "properties": { "customer": { "type": "string" }, "since": { "type": "string", "description": "YYYY-MM-DD" } }, "required": ["customer", "since"] },
+  "runs": { "kind": "sql", "connection": "SALES", "query": "SELECT id, total, placed FROM orders WHERE customer = :customer AND placed >= :since ORDER BY placed" } }
+```
+
 **Import a tool file.** In the Tools dialog, choose **Import a tool file** and select a .json file with one tool or a tool pack. Importing a tool with the same id replaces the older version in My tools; tools already placed on a canvas keep their own copy. To share a tool, open it on the canvas and choose **Export tool file**. [examples/Tool-pack-example.json](../examples/Tool-pack-example.json) has one tool that runs on this device and one that calls a public API. Use it as a template for your own.
 
 **Try a tool.** Select a placed tool and open **Try this tool**. Enter its inputs and choose **Run** to check it works before an agent uses it.
@@ -462,12 +478,15 @@ The tools go to **My tools** in the Tools dialog, ready for any project. Each im
   - `{"kind":"mcp","server":"SHOP","tool":"find_orders"}` runs a tool on a named MCP server.
   - `{"kind":"http","method":"GET","url":"https://api.example.com/orders?c={{customer}}","credential":"CRM","pick":"data.status"}` calls an approved API host. Use {{input}} names in the address, or in a JSON body for POST. The credential is a secret saved in Keys & connections.
   - `{"kind":"steps","steps":[{"op":"Multiply","a":"1.2"}]}` runs Studio code steps on this device.
+  - `{"kind":"sql","connection":"SALES","query":"SELECT … WHERE id = :id"}` runs a fixed query on a database in Keys & connections, with `:name` for each input. Without `query` the tool takes the SQL itself in an input named `sql`; `"schema": true` lists tables and columns instead. A query that is not a read (INSERT, UPDATE, DELETE and so on) makes the tool one that changes data.
 
 A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools.
 
 ### Plugins on servers and deployments
 
 Servers read MCP servers from their settings, where NAME is the server name in the tool. A server on the web is STUDIO_MCP_SERVER_NAME_URL (Streamable HTTP) and, optionally, STUDIO_MCP_SERVER_NAME_TOKEN. A server that runs as a program (stdio) is STUDIO_MCP_SERVER_NAME_COMMAND, such as `npx -y @modelcontextprotocol/server-filesystem /data` or `uvx mcp-server-git`, and, optionally, STUDIO_MCP_SERVER_NAME_ENV with its variables as `KEY=value` lines (or separated by `;`, or a JSON object). The program starts on first use, keeps running for later calls and stops after ten idle minutes. It gets the variables in _ENV and a minimal environment (paths, temp and profile folders, proxy settings), not the server's own keys. `node`, `npm` and `npx` use the Node that runs Studio or the agent; where it has no npm (Studio's desktop app), Studio downloads npm from the npm registry once and checks its checksum. Other programs, such as uvx or docker, must be installed and on the PATH. STUDIO_MCP_SERVER_NAME_TOOLS, a comma-separated list, limits which of its tools are offered. The server set with STUDIO_MCP_URL is available as DEFAULT. On the team server, prefix these settings with TEAM_AGENT_ for published agents. Deploy lists the settings a project's plugins need, and publishing on this computer uses the servers in Keys & connections.
+
+Databases are STUDIO_DB_NAME_URL, the connection string, and STUDIO_DB_NAME_WRITE=1 to let tools that change data run. A server package lists the drivers its databases need in package.json: Docker builds install them, and with Node run `npm install --omit=dev` once in the package folder.
 
 ## Connected workflows
 

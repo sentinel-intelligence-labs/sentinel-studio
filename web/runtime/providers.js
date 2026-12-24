@@ -105,7 +105,8 @@ async function chatCompletion(r,key,signal,url,onDelta,reserve){
  const decision=(calls,text)=>{
    const id=c=>Number(String(c.name).replace(/^tool_/,''))
    calls=(calls||[]).filter(Boolean)
-   if(calls.length===1&&Object.keys(calls[0].input||{}).every(k=>k==='query'))return JSON.stringify({tool:id(calls[0]),query:String(calls[0].input?.query??'')})
+   // A call with no arguments, such as a list of tables, keeps its empty arguments so it still counts as a call.
+   if(calls.length===1&&Object.keys(calls[0].input||{}).length&&Object.keys(calls[0].input).every(k=>k==='query'))return JSON.stringify({tool:id(calls[0]),query:String(calls[0].input?.query??'')})
    if(calls.length)return JSON.stringify({calls:calls.map(c=>({tool:id(c),query:String(c.input?.query??Object.values(c.input||{})[0]??''),args:c.input||{}}))})
    try{JSON.parse(String(text).trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g,''));return text}catch{return '{"tool":0}'}
  }

@@ -1,14 +1,15 @@
-// Desktop connections: approved API hosts, header names, MCP server and custom model addresses in a plain file, secrets and
-// MCP tokens in the encrypted key store.
+// Desktop connections: approved API hosts, header names, MCP server and custom model addresses and database settings in a
+// plain file; secrets, MCP tokens and database connection strings in the encrypted key store.
 // env() gives deployed and draft runs the same variables a server would read, so tools work without restarts.
 const fs=require('node:fs'),path=require('node:path')
 const {providerKey}=require('../web/runtime/remote')
 const {hostPattern,checkAddress}=require('./security')
 const {mcpCommandLine,mcpEnvironment}=require('../web/runtime/mcp-stdio')
+const {databaseTarget}=require('../web/runtime/database')
 function connections(dir,keys,base=process.env){
  const file=path.join(dir,'connections.json')
- let data={hosts:[],headers:{},mcp:{},models:{}}
- try{if(fs.existsSync(file))data={hosts:[],headers:{},mcp:{},models:{},...JSON.parse(fs.readFileSync(file,'utf8'))}}
+ let data={hosts:[],headers:{},mcp:{},models:{},databases:{}}
+ try{if(fs.existsSync(file))data={hosts:[],headers:{},mcp:{},models:{},databases:{},...JSON.parse(fs.readFileSync(file,'utf8'))}}
  catch{console.error('connections.json could not be read. Approve API hosts again in Connections.')}
  function save(){
    fs.mkdirSync(dir,{recursive:true})
@@ -42,6 +43,12 @@ function connections(dir,keys,base=process.env){
      out['CUSTOM_'+id+'_URL']=s.url
      if(keys.get('model:'+id))out['CUSTOM_'+id+'_KEY']=keys.get('model:'+id)
    }
+   // Databases: the connection string is a secret; STUDIO_DB_NAME_WRITE=1 lets approved tools change data.
+   for(const [id,s] of Object.entries(data.databases||{})){
+     if(!keys.get('db:'+id))continue
+     out['STUDIO_DB_'+id+'_URL']=keys.get('db:'+id)
+     if(s.write)out['STUDIO_DB_'+id+'_WRITE']='1';else delete out['STUDIO_DB_'+id+'_WRITE']
+   }
    return out
  }
  function summary(){
@@ -49,7 +56,9 @@ function connections(dir,keys,base=process.env){
      mcp:Object.entries(data.mcp||{}).map(([name,s])=>s.command?{name,command:s.command,env:!!keys.get('mcpenv:'+name)}:{name,url:s.url,token:!!keys.get('mcp:'+name)}),
      serverMcp:[...new Set(Object.keys(base).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))],
      models:Object.entries(data.models||{}).map(([name,s])=>({name,url:s.url,key:!!keys.get('model:'+name)})),
-     serverModels:customServers(base)}
+     serverModels:customServers(base),
+     databases:Object.entries(data.databases||{}).map(([name,s])=>({name,engine:s.engine,write:!!s.write,saved:!!keys.get('db:'+name)})),
+     serverDatabases:databaseServers(base)}
  }
  async function change(body){
    const {action}=body||{}
@@ -97,6 +106,21 @@ function connections(dir,keys,base=process.env){
      else if(body.key===null&&keys.get('model:'+name))await keys.change('forget','model:'+name)
      data.models[name]={url:url.href};save();return summary()
    }
+   // A database: its connection string is kept with the secrets; the engine and whether tools may change data are not secret.
+   if(action==='db-save'){
+     const given=typeof body.url==='string'&&body.url.trim()
+     if(!given&&!keys.get('db:'+name))throw Error('Enter the connection string, such as postgres://user:password@host:5432/sales.')
+     const target=databaseTarget(given||keys.get('db:'+name))
+     if(target.engine==='sqlite'&&!path.isAbsolute(target.file))throw Error('Give the full path of the SQLite file.')
+     if(target.url&&target.url.protocol!=='sqlite:'&&!target.url.hostname)throw Error('Add the database server’s host name to the connection string.')
+     if(Object.keys(data.databases).length>=20&&!data.databases[name])throw Error('Remove a database before adding another.')
+     if(given)await keys.change('save','db:'+name,given)
+     data.databases[name]={engine:target.engine,write:body.write===true};save();return summary()
+   }
+   if(action==='db-forget'){
+     if(keys.get('db:'+name))await keys.change('forget','db:'+name)
+     delete data.databases[name];save();return summary()
+   }
    if(action==='model-forget'){
      if(keys.get('model:'+name))await keys.change('forget','model:'+name)
      delete data.models[name];save();return summary()
@@ -118,4 +142,6 @@ function connections(dir,keys,base=process.env){
 }
 // Custom model endpoints set in the server environment (CUSTOM_NAME_URL).
 function customServers(env){return Object.keys(env).map(k=>k.match(/^CUSTOM_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}
-module.exports={connections,customServers}
+// Databases set in the server environment (STUDIO_DB_NAME_URL).
+function databaseServers(env){return Object.keys(env).map(k=>k.match(/^STUDIO_DB_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}
+module.exports={connections,customServers,databaseServers}

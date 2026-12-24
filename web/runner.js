@@ -742,6 +742,13 @@ async function requestAction(n,text,signal){
  return data
 }
 const noAction=async n=>({answer:'Test run · '+n.value+' not sent.'})
+// SQL tools run on the Studio server, which holds each database's connection string.
+async function requestDatabase(request,input,signal){
+ const response=await fetch('/database',{method:'POST',headers:studioHeaders(),body:JSON.stringify({request,input}),signal})
+ const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+ if(!response.ok)throw Error(data.error)
+ return data
+}
 async function requestMcp(name,input,signal){
  const response=await fetch('/mcp',{method:'POST',headers:studioHeaders(),body:JSON.stringify({name,input}),signal})
  const data=await response.json()
@@ -901,7 +908,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      }
    },
    originalQuestion:q,reusePapers:reuse,planSearches:!reuse&&!!$('planSearches')?.checked,
-   signal,gate,activity,script:runScript,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:requestAction,searchDocuments,record:!!trace,
+   signal,gate,activity,script:runScript,mcp:requestMcp,http:requestHttp,database:requestDatabase,builtin:requestBuiltin,action:requestAction,searchDocuments,record:!!trace,
    facts:savedFacts(project),
    cachePapers:(focus,result)=>collected.set(focus,result),
    async search(input,signal,focus,options){

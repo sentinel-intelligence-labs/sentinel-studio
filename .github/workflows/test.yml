@@ -55,3 +55,39 @@ jobs:
           STUDIO_NO_OPEN=1 PORT=4190 STUDIO_DATA=$RUNNER_TEMP/data ./start-sentinel-studio.sh &
           for i in $(seq 1 30); do curl -s http://127.0.0.1:4190/studio-status | grep -q pilot-1 && exit 0; sleep 1; done
           exit 1
+  # SQL tools against real PostgreSQL, MySQL and SQL Server, with the driver versions Studio pins.
+  databases:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-password-1
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-password-1
+          MYSQL_DATABASE: studio
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pci-password-1" --health-interval 5s --health-retries 30
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: Ci-Password-1
+        ports: ['1433:1433']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --no-save --no-audit --no-fund --ignore-scripts pg@8.23.1 mysql2@3.27.0 tedious@20.6.0
+      - name: Wait for SQL Server
+        run: for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/1433) 2>/dev/null && sleep 10 && exit 0; sleep 2; done; exit 1
+      - run: node --test --test-timeout=120000 tests/database-servers.test.js
+        env:
+          STUDIO_TEST_POSTGRES_URL: postgres://postgres:ci-password-1@127.0.0.1:5432/postgres
+          STUDIO_TEST_MYSQL_URL: mysql://root:ci-password-1@127.0.0.1:3306/studio
+          STUDIO_TEST_SQLSERVER_URL: sqlserver://sa:Ci-Password-1@127.0.0.1:1433/master?trustServerCertificate=true
