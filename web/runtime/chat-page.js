@@ -78,6 +78,7 @@ body.sideClosed #topName{display:block}
 .files{font-size:13px;color:var(--soft);margin-top:4px}
 .shot{display:block;margin:8px 0 4px}.shot img{display:block;max-width:min(100%,512px);border-radius:12px;border:1px solid var(--line)}
 .heard{font-size:13px;color:var(--soft);margin-top:4px;max-width:85%;text-align:right;white-space:pre-wrap}
+#talk.rec{color:#c4434c}
 #mic.rec{color:#c4434c;gap:4px;font-size:13px;font-variant-numeric:tabular-nums}
 .md{overflow-wrap:anywhere}
 .md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
@@ -208,6 +209,7 @@ body.sideClosed #topName{display:block}
 <textarea id="entry" rows="1" maxlength="20000" placeholder="Message" aria-label="Message"></textarea>
 <button type="button" id="decline" hidden>Decline</button>
 <button type="button" id="mic" class="icon" title="Record a voice message" aria-label="Record a voice message" hidden><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
+<button type="button" id="talk" class="icon" title="Talk with the agent" aria-label="Talk with the agent" hidden><svg viewBox="0 0 24 24"><path d="M3 11h2v2H3z"/><path d="M7 8h2v8H7z"/><path d="M11 5h2v14h-2z"/><path d="M15 8h2v8h-2z"/><path d="M19 11h2v2h-2z"/></svg></button>
 <button id="send" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button></div></form>
 <div id="starters" translate="no" data-list="__STARTERS__">__STARTER_BUTTONS__</div>
 </div><p class="fine"><span id="notice">AI answers can be wrong. Check important information.</span> · <a class="built" href="https://github.com/sentinel-intelligence-labs/sentinel-studio" target="_blank" rel="noopener">Built with Sentinel Studio</a></p></div>
@@ -482,12 +484,15 @@ function stopSpeaking(){
  if(playing){playing.pause();playing=null}
  document.querySelectorAll('button[data-speak].on').forEach(function(b){b.classList.remove('on');b.innerHTML=ICON.speaker;b.title='Read aloud'})
 }
-async function speakAnswer(text,button){
+// onEnd runs once when the answer has been read, or could not be.
+async function speakAnswer(text,button,onEnd){
  var again=button.classList.contains('on');stopSpeaking();if(again)return
- var words=speakableText(text);if(!words)return
+ var finish=function(){if(onEnd){var f=onEnd;onEnd=null;f()}}
+ var words=speakableText(text);if(!words){finish();return}
  button.classList.add('on');button.innerHTML=ICON.stop;button.title='Stop reading'
- var done=function(){if(button.classList.contains('on')){button.classList.remove('on');button.innerHTML=ICON.speaker;button.title='Read aloud'}}
- if(speech.engine==='device'){
+ var done=function(){if(button.classList.contains('on')){button.classList.remove('on');button.innerHTML=ICON.speaker;button.title='Read aloud'}finish()}
+ // Without a speech setting (live voice), the device's own voices read the answer.
+ if(!speech||speech.engine==='device'){
   if(!window.speechSynthesis){statusLine.textContent='This browser cannot read aloud.';done();return}
   // Browsers stop long utterances part way, so the text is spoken a few sentences at a time.
   var chunks=[],part=''
@@ -640,6 +645,7 @@ function setAccepts(list){
  clip.title='Attach '+(names.length>1?names.slice(0,-1).join(', ')+' or '+names[names.length-1]:names[0])
  // Recording needs a microphone and a secure page (https, or this computer).
  by('mic').hidden=accepts.indexOf('audio')<0||!(navigator.mediaDevices&&window.MediaRecorder)
+ by('talk').hidden=by('mic').hidden||!(window.AudioContext||window.webkitAudioContext)
 }
 try{setAccepts(JSON.parse(by('files').dataset.accepts))}catch(e){}
 async function addFiles(list){
@@ -683,6 +689,66 @@ by('mic').onclick=async function(){
  var show=function(){var s=Math.floor((Date.now()-began)/1000);mic.innerHTML=ICON.stop+'<span>'+Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+'</span>';if(s>=600&&recorder)recorder.stop()}
  show();tick=setInterval(show,500);setSend()
 }
+// Live voice: press Talk and speak. The page listens, sends when you stop speaking, reads the answer aloud and listens
+// again; speaking over the answer stops it. Press Talk again, or Escape, to end. The room's own noise sets how loud
+// speech must be.
+var live=null
+function liveNote(text){statusLine.textContent=text;statusLine.className='note'}
+async function liveStart(){
+ var stream
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){statusLine.textContent='Allow the microphone in your browser to talk with the agent.';return}
+ var ctx=new (window.AudioContext||window.webkitAudioContext)(),meter=ctx.createAnalyser(),samples=new Float32Array(1024)
+ meter.fftSize=1024;ctx.createMediaStreamSource(stream).connect(meter)
+ live={stream:stream,ctx:ctx,floor:0.005,timer:null,rec:null,state:'',
+  level:function(){meter.getFloatTimeDomainData(samples);var s=0;for(var i=0;i<samples.length;i++)s+=samples[i]*samples[i];return Math.sqrt(s/samples.length)}}
+ var b=by('talk');b.classList.add('rec');b.title='End the conversation';b.setAttribute('aria-pressed','true')
+ liveListen()
+}
+function liveStop(note){
+ if(!live)return
+ clearInterval(live.timer)
+ if(live.rec&&live.rec.state!=='inactive'){live.rec.onstop=null;live.rec.stop()}
+ live.stream.getTracks().forEach(function(t){t.stop()});live.ctx.close();live=null
+ stopSpeaking()
+ var b=by('talk');b.classList.remove('rec');b.title=b.getAttribute('aria-label');b.setAttribute('aria-pressed','false')
+ statusLine.textContent=note||'';statusLine.className=note?'note':''
+}
+function liveListen(){
+ if(!live)return
+ clearInterval(live.timer)
+ live.state='listening';liveNote('Listening…')
+ var chunks=[],rec=new MediaRecorder(live.stream),voiced=0,quiet=0,began=Date.now()
+ live.rec=rec
+ rec.ondataavailable=function(e){if(e.data.size)chunks.push(e.data)}
+ rec.onstop=async function(){
+  if(!live)return
+  live.state='thinking';liveNote('Thinking…')
+  await addFiles([new File(chunks,'Voice message.webm',{type:(rec.mimeType||'audio/webm').split(';')[0]})])
+  if(live)submit()
+ }
+ rec.start(250)
+ live.timer=setInterval(function(){
+  var v=live.level(),loud=Math.max(0.015,live.floor*3)
+  if(v>loud){voiced+=100;quiet=0}else{if(!voiced)live.floor=live.floor*0.9+v*0.1;else quiet+=100}
+  // A short sound is not speech; a pause of a second and a bit ends what was said.
+  if(voiced>=300&&(quiet>=1200||Date.now()-began>120000)){clearInterval(live.timer);rec.stop()}
+  else if(!voiced&&Date.now()-began>30000){clearInterval(live.timer);rec.onstop=null;rec.stop();liveListen()}
+ },100)
+}
+function liveSpeak(turn){
+ if(!live)return
+ if(!speakableText(turn.record.text))return liveListen()
+ live.state='speaking';liveNote('Speaking… talk to interrupt.')
+ var loud=0
+ // Agents without a speech setting have no Read aloud button; live voice reads with the device's voices.
+ speakAnswer(turn.record.text,turn.say||document.createElement('button'),function(){if(live&&live.state==='speaking')liveListen()})
+ clearInterval(live.timer)
+ live.timer=setInterval(function(){
+  if(live.level()>Math.max(0.04,live.floor*6)){loud+=100;if(loud>=400){live.state='';stopSpeaking();liveListen()}}else loud=0
+ },100)
+}
+by('talk').onclick=function(){if(live)liveStop();else liveStart()}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&live)liveStop()})
 entry.addEventListener('paste',function(e){var list=pastedImages(e.clipboardData);if(list.length){e.preventDefault();addFiles(list)}})
 by('composer').addEventListener('dragover',function(e){if(e.dataTransfer&&[].indexOf.call(e.dataTransfer.types,'Files')>=0)e.preventDefault()})
 by('composer').addEventListener('drop',function(e){if(e.dataTransfer&&e.dataTransfer.files.length){e.preventDefault();addFiles(e.dataTransfer.files)}})
@@ -712,6 +778,8 @@ async function run(body,turn){
   else if(part.act==='think')turn.think(part);else if(part.act==='code')turn.code(part);else if(part.act==='out')turn.out(part)
   else if(part.act==='ask')turn.ask(part);else if(part.act==='asked')turn.asked(part)
   else if(part.act==='run'){steerRun=part.run;entry.disabled=false;setSend()}
+  // The result carries what was heard too, so it is recognised first.
+  else if(part.answer!==undefined||part.review||part.error)data=part
   else if(part.heard)heardNow(part.heard)
   else if(part.progress)turn.progress(part.progress);else if(!part.step)data=part
  }
@@ -781,14 +849,15 @@ async function submit(ok){
   if(data.heard&&!heardShown)heardNow(data.heard)
   turn.done(false)
   entry.value='';attachments=[];showChips()
-  if(data.review){review=data.review;entry.value=data.draft||'';entry.maxLength=250000;showReview(turn,data)}
+  if(data.review){review=data.review;entry.value=data.draft||'';entry.maxLength=250000;showReview(turn,data);liveStop('The agent needs your review below.')}
   else{
    review=undefined;entry.maxLength=20000;session=data.session
    turn.record.text=data.answer;if(MODE==='server'&&data.turn)turn.record.turn=data.turn
    if(Array.isArray(data.memory)){saveFacts(data.memory);statusLine.textContent='Memory updated. See what the agent remembers in the sidebar.';statusLine.className='note';setTimeout(function(){if(statusLine.className==='note'){statusLine.textContent='';statusLine.className=''}},6000)}
    showAnswer(turn);current.turns.push(turn.record)
    // A voice message gets a spoken answer when the agent is set to answer aloud.
-   if(speech&&speech.auto&&turn.say&&body.attachments&&body.attachments.some(function(a){return kindOf(a.type)==='audio'}))speakAnswer(turn.record.text,turn.say)
+   if(live&&live.state==='thinking')liveSpeak(turn)
+   else if(speech&&speech.auto&&turn.say&&body.attachments&&body.attachments.some(function(a){return kindOf(a.type)==='audio'}))speakAnswer(turn.record.text,turn.say)
    if(MODE==='local'&&remember.checked&&session)localStorage.setItem(storageKey,JSON.stringify({session:session,revision:info.revision}))
   }
  }catch(e){
@@ -796,6 +865,8 @@ async function submit(ok){
   statusLine.textContent=e.message==='Failed to fetch'?'Could not reach the agent.':e.message
   if(!wasReview&&!entry.value)entry.value=message
   if(wasReview&&(!e.status||[409,502].includes(e.status))){review=undefined;entry.value=''}
+  // In a live conversation the error stays on screen for a moment, then the page listens again.
+  if(live){var said=statusLine.textContent;live.state='';setTimeout(function(){if(live&&!busy){liveListen();if(said)statusLine.textContent=said+' · Listening…'}},2500)}
  }finally{busy=false;steerRun=null;store();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=false;fit();setSend();entry.focus()}
 }
 async function forgetTeam(){

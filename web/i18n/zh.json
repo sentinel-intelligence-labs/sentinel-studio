@@ -107,7 +107,13 @@
   "Action": "操作",
   "Add to task": "添加到任务",
   "Write a message.": "请输入消息。",
-  "The message could not be added.": "无法添加该消息。"
+  "The message could not be added.": "无法添加该消息。",
+  "Talk with the agent": "与智能体对话",
+  "End the conversation": "结束对话",
+  "Listening…": "正在听…",
+  "Speaking… talk to interrupt.": "正在朗读…说话即可打断。",
+  "Allow the microphone in your browser to talk with the agent.": "请在浏览器中允许使用麦克风，以便与智能体对话。",
+  "The agent needs your review below.": "智能体需要你在下方审核。"
  },
  "studio": {
   "Sentinel": "",

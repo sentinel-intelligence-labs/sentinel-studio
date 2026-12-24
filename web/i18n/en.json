@@ -107,7 +107,13 @@
   "Action": "Action",
   "Add to task": "Add to task",
   "Write a message.": "Write a message.",
-  "The message could not be added.": "The message could not be added."
+  "The message could not be added.": "The message could not be added.",
+  "Talk with the agent": "Talk with the agent",
+  "End the conversation": "End the conversation",
+  "Listening…": "Listening…",
+  "Speaking… talk to interrupt.": "Speaking… talk to interrupt.",
+  "Allow the microphone in your browser to talk with the agent.": "Allow the microphone in your browser to talk with the agent.",
+  "The agent needs your review below.": "The agent needs your review below."
  },
  "studio": {
   "Sentinel": "Sentinel",
