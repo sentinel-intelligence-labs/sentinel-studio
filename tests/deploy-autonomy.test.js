@@ -236,3 +236,20 @@ test('a deployed autonomous agent reads a message the chat adds while it works',
   assert.ok(lines.some(l=>l.act==='run'))
   assert.equal(lines.at(-1).answer,'Heights in metres.')
 })
+test('a deployed agent says why the model provider refused, without its error text',async t=>{
+  const dir=write(builder()(remote.deploymentSpec(project({code:false})),'x',{}))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}))
+  let status=402
+  const model=http.createServer((req,res)=>{req.resume();req.on('end',()=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{message:'Credits depleted for private@example.com'}}))})})
+  await new Promise(r=>model.listen(0,'127.0.0.1',r));t.after(()=>model.close())
+  const {createAgentServer}=require(path.join(dir,'runtime.cjs'))
+  const server=createAgentServer({AGENT_TOKEN:key,LOCAL_MODEL_URL:'http://127.0.0.1:'+model.address().port+'/v1/chat/completions',LOG_REQUESTS:'0'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close())
+  const ask=async()=>{const r=await fetch('http://127.0.0.1:'+server.address().port+'/chat',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({message:'Hello'})});return [r.status,(await r.json()).error]}
+  let [code,error]=await ask()
+  assert.equal(code,502)
+  assert.match(error,/out of credits/)
+  assert.doesNotMatch(error,/private@example\.com/)
+  status=429;[code,error]=await ask()
+  assert.match(error,/request limit or quota/)
+})

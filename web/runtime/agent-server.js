@@ -152,6 +152,16 @@ function deploymentSpec(source,depth=0){
 
 // Messages a chat adds to the autonomous task it is running, by run id, with the chat's owner. Shared like the
 // shell's approvals, so the chat's own POST finds them.
+// What a failed run tells the caller. Only the provider's status is used: its error text can echo private inputs.
+function runFailure(status){
+ if(status===401)return 'Run failed: the model provider did not accept the key. Replace it in the agent settings.'
+ if(status===402)return 'Run failed: the model provider account is out of credits. Check billing with the provider.'
+ if(status===403)return 'Run failed: the key has no access to this model.'
+ if(status===404)return 'Run failed: the model provider does not offer this model. Check the model ID.'
+ if(status===429)return 'Run failed: the model provider\'s request limit or quota was reached. Wait, or check the quota with the provider.'
+ if(status>=500)return 'Run failed: the model provider could not complete the request. Try again later.'
+ return 'Run failed. Check model access and input length.'
+}
 function agentSteering(){return globalThis.studioAgentSteering??=new Map()}
 // The chat's own message for its running task: [status, reply].
 function steerTask(data,owner){
@@ -755,7 +765,7 @@ function createAgentServer(env,folder){
    }catch(e){
      metrics.chats++;metrics.failures++
      if(meter.capped){metrics.capped++;return [code=429,{error:'This call exceeds the remaining daily spending limit. Try a smaller request or wait for other calls to finish.'}]}
-     return [code=502,{error:/timeout|aborted/i.test(e?.name+' '+e?.message)&&!controller.signal.aborted?'The run took longer than CHAT_TIMEOUT allows.':'Run failed. Check model access and input length.'}]
+     return [code=502,{error:/timeout|aborted/i.test(e?.name+' '+e?.message)&&!controller.signal.aborted?'The run took longer than CHAT_TIMEOUT allows.':runFailure(e?.status)}]
    }
    finally{
      metrics.seconds+=(Date.now()-started)/1000;controller.abort();inFlight--
