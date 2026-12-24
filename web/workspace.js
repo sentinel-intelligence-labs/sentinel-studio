@@ -484,11 +484,21 @@ async function fetchModels(name){
  const response=await fetch('/provider-models',{method:'POST',headers:studioHeaders(),body:JSON.stringify({provider:name,key:$('key')?.value.trim()||keys.get(name)})})
  const data=await response.json().catch(()=>({}))
  if(!response.ok)throw Error(data.error||'Could not load the '+name+' model list.')
- const result={models:data.models,names:data.names||{}}
+ const result={models:data.models,names:data.names||{},abilities:data.abilities}
  // Prices the provider publishes (OpenRouter) count as list prices for costs in runs and deployments.
  for(const [id,price] of Object.entries(data.prices||{}))listPrices[name+'/'+id]??=price
  liveModels.set(name,result)
  return result
+}
+// What the key can make besides chat, as its model list shows: checked before a run finds out the hard way.
+function showAbilities(c,abilities){
+ const box=$('abilities')
+ if(!box)return
+ const kinds=[['images','Create images'],['video','Create videos'],...(c==='OpenAI'?[['speech','Speak answers']]:[])]
+ box.hidden=!abilities
+ if(!abilities)return
+ box.innerHTML='<span>With this key:</span> '+kinds.map(([k,label])=>(abilities[k]?.length?icon('Check',13):icon('X',13))+'<span>'+label+'</span>').join(' · ')+
+   (abilities.video?.length?'':' <span>'+(c==='Gemini'?'Video needs a Google project with billing.':'Video needs a verified OpenAI organisation.')+'</span>')
 }
 // The latest models: dated snapshots, previews and aliases are left out of the short list (Other model ID has them all).
 const latestModels=ids=>{
@@ -784,7 +794,7 @@ function setupModel(target=node(selected)){
    <label class="field" ${p.typed?'hidden':''}>Model<select id="modelPick"></select></label>
    <label class="field" id="modelIdField" hidden>Model ID<input type="text" id="modelName" list="suggestions" value="${esc(preset)}" autocomplete="off" ${p.typed?'placeholder="owner/model, for example Qwen/Qwen3.5-9B"':''}></label>
    <datalist id="suggestions"></datalist>
-   <p id="availability" class="hint" aria-live="polite"></p>
+   <p id="availability" class="hint" aria-live="polite"></p><p id="abilities" class="hint" hidden></p>
    ${location.protocol!=='file:'?'<button id="testKey" class="outline">Test connection</button><p id="keyStatus" role="status"></p>':'<p class="danger">Run node server.js and open the local URL to use cloud models.</p>'}`
    // The Model list shows the latest models by name; Other model ID takes any ID the provider offers.
    const fill=(ids,names={})=>{
@@ -810,7 +820,7 @@ function setupModel(target=node(selected)){
    const load=()=>{
      if(location.protocol==='file:'||p.typed)return
      $('availability').textContent='Loading the latest models…'
-     fetchModels(c).then(({models:ids,names})=>{if($('modelPick')?.isConnected&&active===c){fill(ids,names);$('availability').textContent=''}})
+     fetchModels(c).then(({models:ids,names,abilities})=>{if($('modelPick')?.isConnected&&active===c){fill(ids,names);$('availability').textContent='';showAbilities(c,abilities)}})
        .catch(e=>{if($('availability')?.isConnected)$('availability').textContent=e.message})
    }
    $('key').addEventListener('change',()=>{if($('key').value.trim()){liveModels.delete(c);load()}})
@@ -1066,6 +1076,51 @@ const menus={
 }
 menus.Settings.push('-',['Settings2','Language',languageSettings])
 if(!teamSession&&location.protocol==='http:')menus.Help.push('-',['Download','Updates',studioUpdates])
+if(!teamSession&&location.protocol==='http:')menus.Settings.push(['Power','Run in the background',backgroundSettings])
+// Settings → Run in the background: keep Studio running without a window, start it at sign-in, or quit it.
+async function backgroundCall(action,extra={}){
+ const r=await fetch('/background',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,...extra})})
+ const data=await r.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+ if(!r.ok)throw Error(data.error)
+ return data
+}
+function backgroundSettings(){
+ dialog('Run in the background','<div id="backgroundBox"><p>Checking…</p></div>')
+ const stopped=text=>{const box=$('backgroundBox');if(box)box.innerHTML='<p role="status">'+esc(text)+'</p>'}
+ async function draw(){
+   const box=$('backgroundBox')
+   if(!box)return
+   let s
+   try{s=await backgroundCall('status')}catch(e){box.innerHTML='<p class="danger">'+esc(e.message)+'</p>';return}
+   box.innerHTML='<p>While Studio runs, schedules, triggers, chat apps and shared links keep working. When it stops, they stop too.</p>'+
+     '<p><b>'+(s.background?'Studio is running in the background.':'Studio is running in a window. Closing that window stops Studio.')+'</b></p>'+
+     (s.packaged?'<label class="check"><input type="checkbox" id="bgLogin"'+(s.atLogin?' checked':'')+'> Start Studio in the background when I sign in</label>'+
+       (s.elsewhere?'<p class="hint">Sign-in starts a Studio in another folder. Turn this off and on to start this one.</p>':''):
+       '<p class="hint">Starting at sign-in and running without a window need the downloaded Studio package. This copy runs from source.</p>')+
+     '<p class="hint">To open Studio, use the Start file or this address. If Studio is already running, the Start file only opens it.</p>'+
+     '<div class="releaseButtons">'+(s.packaged&&!s.background?'<button class="primary" id="bgMove">Move to the background now</button>':'')+'<button class="outline" id="bgQuit">Quit Studio</button></div>'
+   if($('bgLogin'))$('bgLogin').onchange=async e=>{
+     try{await backgroundCall('login',{on:e.target.checked});toast(e.target.checked?'Studio starts in the background when you sign in.':'Studio no longer starts when you sign in.');draw()}
+     catch(err){toast(err.message);e.target.checked=!e.target.checked}
+   }
+   if($('bgMove'))$('bgMove').onclick=async()=>{
+     try{await backgroundCall('move')}catch(e){return toast(e.message)}
+     stopped('Moving Studio to the background…')
+     await new Promise(r=>setTimeout(r,2000))
+     for(let i=0;i<60;i++){
+       try{const r=await fetch('/studio-status',{cache:'no-store'});if(r.ok){location.reload();return}}catch{}
+       await new Promise(r=>setTimeout(r,1000))
+     }
+     stopped('Studio did not come back. Start it again with the Start file.')
+   }
+   $('bgQuit').onclick=async()=>{
+     if(!confirm('Quit Studio? Schedules, triggers, chat apps and shared links stop until you start it again.'))return
+     try{await backgroundCall('quit')}catch(e){return toast(e.message)}
+     stopped('Studio has stopped. Start it again with the Start file.')
+   }
+ }
+ draw()
+}
 // Help → Updates: signed updates of the packaged desktop edition (backend/updates.js).
 async function updateCall(action){
  const r=await fetch('/updates',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})})

@@ -21,6 +21,11 @@ async function configure(){
  if(!ready())throw Error('Check function runtime files.')
  return {ready:true}
 }
+// Python ends its traceback with the error; QuickJS prints the error first, then the stack.
+function failure(error,python){
+ const lines=error.trim().split('\n').map(l=>l.trim()).filter(Boolean)
+ return (python?lines.slice(-2):lines.filter(l=>!l.startsWith('at ')).slice(0,2)).join(' ').slice(0,350)
+}
 async function run(op,source,input,signal){
  if(!['Python','JavaScript'].includes(op)||typeof input!=='string'||input.length>50000||typeof source!=='string'||!source.trim()||source.length>4000)throw Error('Use a script of 1–4,000 characters and input up to 50,000 characters.')
  if(jobs>=2||setup)throw Error('Function runtime busy. Try again shortly.')
@@ -44,7 +49,7 @@ async function run(op,source,input,signal){
    child.on('close',code=>{
      clearTimeout(timer)
      if(stopped)return reject(Error(stopped))
-     if(code!==0||/Traceback \(most recent/.test(error))return reject(Error(/fuel|interrupt|timeout/i.test(error)?'Function exceeded its execution limit.':'Function failed. '+error.trim().split('\n').slice(-2).join(' ').slice(0,350)))
+     if(code!==0||/Traceback \(most recent/.test(error))return reject(Error(/fuel|interrupt|timeout/i.test(error)?'Function exceeded its execution limit.':'Function failed. '+failure(error,python)))
      if(!out.trim())return reject(Error('Print a result with print(...).'))
      resolve(out.replace(/\r?\n$/,''))
    })

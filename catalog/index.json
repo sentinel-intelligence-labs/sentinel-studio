@@ -22,6 +22,16 @@
    "reviewed": true
   },
   {
+   "id": "studio.text-and-dates",
+   "kind": "tool",
+   "name": "Text statistics and Date difference",
+   "description": "Two code tools that run in Studio’s sandbox: words and reading time of a text, and calendar and working days between two dates.",
+   "author": "Sentinel Studio",
+   "url": "tools/text-and-dates.json",
+   "sha256": "a5204f43be7051a657a51f6afba15fa8f6320972341b8cffeee8a5ff2942553c",
+   "reviewed": true
+  },
+  {
    "id": "studio.tool-pack-example",
    "kind": "tool",
    "name": "Price with VAT and Book search",

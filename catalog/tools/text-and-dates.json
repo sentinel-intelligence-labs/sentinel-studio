@@ -1,0 +1,48 @@
+{
+ "sentinelToolPack": 1,
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.text-statistics",
+   "name": "Text statistics",
+   "version": "1.0",
+   "description": "Counts the words, sentences and characters of a text and estimates its reading time. Use it when the user asks how long a text is or how long it takes to read.",
+   "summary": "Python code that runs in Studio's sandbox on this computer, without internet or access to your files.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "text": { "type": "string", "description": "The text to measure" }
+    },
+    "required": ["text"]
+   },
+   "fields": ["words", "sentences", "characters", "minutes"],
+   "runs": {
+    "kind": "code",
+    "language": "Python",
+    "source": "import json, re, math\ntext = json.loads(text)['text']\nwords = len(re.findall(r\"\\w+(?:['-]\\w+)*\", text))\nsentences = len([s for s in re.split(r'[.!?]+(?:\\s|$)', text) if s.strip()])\nprint(json.dumps({'words': words, 'sentences': sentences, 'characters': len(text), 'minutes': max(1, math.ceil(words / 230)) if words else 0}))"
+   }
+  },
+  {
+   "sentinelTool": 1,
+   "id": "community.date-difference",
+   "name": "Date difference",
+   "version": "1.0",
+   "description": "Counts the calendar days and the working days (Monday to Friday) between two dates. Use it for deadlines, notice periods and project plans.",
+   "summary": "JavaScript code that runs in Studio's sandbox on this computer, without internet or access to your files. Public holidays are not taken off.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "start": { "type": "string", "description": "The first date, as YYYY-MM-DD" },
+     "end": { "type": "string", "description": "The last date, as YYYY-MM-DD" }
+    },
+    "required": ["start", "end"]
+   },
+   "fields": ["days", "workdays"],
+   "runs": {
+    "kind": "code",
+    "language": "JavaScript",
+    "source": "const {start, end} = JSON.parse(text)\nconst day = s => { if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) throw Error('Use dates like 2027-03-01, not ' + s); return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) }\nlet a = day(start), b = day(end), sign = 1\nif (b < a) { [a, b] = [b, a]; sign = -1 }\nlet workdays = 0\nfor (let t = a; t < b; t += 86400000) { const w = new Date(t).getUTCDay(); if (w > 0 && w < 6) workdays++ }\nprint(JSON.stringify({days: sign * Math.round((b - a) / 86400000), workdays: sign * workdays}))"
+   }
+  }
+ ]
+}

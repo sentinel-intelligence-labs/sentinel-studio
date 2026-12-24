@@ -1,6 +1,6 @@
 # Sentinel Studio user guide
 
-**Windows:** Extract the full Windows ZIP and double-click **Start Sentinel Studio.cmd**. **macOS:** Unpack the macOS package (Apple silicon or Intel), right-click **Start Sentinel Studio.command** and choose **Open**; the package is not signed, so macOS asks once. **Linux:** Unpack the Linux package (x64 or arm64) with `tar -xzf` and run `./start-sentinel-studio.sh`. Keep the launcher open while using the app. No separate Node.js installation is needed.
+**Windows:** Extract the full Windows ZIP and double-click **Start Sentinel Studio.cmd**. **macOS:** Unpack the macOS package (Apple silicon or Intel), right-click **Start Sentinel Studio.command** and choose **Open**; the package is not signed, so macOS asks once. **Linux:** Unpack the Linux package (x64 or arm64) with `tar -xzf` and run `./start-sentinel-studio.sh`. Keep the launcher open while using the app, or choose **Settings → Run in the background** (see [Keep Studio running](#keep-studio-running)). No separate Node.js installation is needed.
 
 **Docker:** Build the image from the repository (`docker build -t sentinel-studio .`) and run it with `docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio`. Open the link with `?access=…` that the container prints; it sets a cookie, so later visits need no link. Set STUDIO_ACCESS_TOKEN (at least 24 characters) to choose the token. Keep the `127.0.0.1:` prefix and the same port on both sides: this is Studio for one person, with that person's keys and shell, not a team server. Local models run on the processor unless you pass a graphics card to the container.
 
@@ -17,6 +17,8 @@ Choose **Explore templates → General assistant**. With **Work autonomously** o
 ## Autonomous agents
 
 An autonomous agent works through a task by itself, the way a coding agent does. Give it a request such as “Download a year of daily prices for five companies, calculate the correlations of their returns and make an Excel report with charts.” It plans the steps, searches the web for a data source, downloads the data, writes and runs Python, reads errors and fixes its code, and shares the finished file. You don't set up any of these steps beforehand.
+
+**When a step fails.** Studio keeps track of the steps that failed and never worked later in the task, such as a form that was not sent or a file that was not written. Before the agent finishes, it is told about them and either does them another way or says plainly in its answer what was not done and why. The chat also shows a **Not done** line for each one, from what Studio saw, whatever the answer says.
 
 **Turn it on.** **General assistant** starts with **Work autonomously** selected. For any agent with an AI model, select **Work autonomously** under Resources, or choose **Lookup tools → Autonomous** in Advanced view. Advanced view also sets the number of steps per task (40 by default, up to 60), and whether the agent may run code. A general assistant that works autonomously starts with only chat input, the assistant, memory and chat output. It finds the tools it needs while it works, so you don't pick tools in advance.
 
@@ -183,6 +185,16 @@ Choose Edit → Check workflow for suggestions. Selecting a connection suggestio
 
 Select Step through this run before sending a test message to pause between stages. Parallel branches execute together. Inspect the outputs and choose Next step, Run to end or Stop. Step inspection does not change the run's recorded activity. Actual services run during testing.
 
+## Keep Studio running
+
+Schedules, triggers, chat apps such as Telegram, and shared links work only while Studio runs. Choose **Settings → Run in the background**:
+
+- **Start Studio in the background when I sign in** starts Studio without a window each time you sign in to the computer. On Windows this is a file in your Startup folder, on macOS a login item in ~/Library/LaunchAgents, and on Linux an autostart entry in ~/.config/autostart. Clear the option to remove it.
+- **Move to the background now** starts a copy without a window, which takes over from the one in the launcher window; the page reloads when it is ready, and the launcher window closes.
+- **Quit Studio** stops Studio wherever it runs. Start it again with the Start file. If Studio is already running, the Start file only opens it in your browser.
+
+Starting at sign-in and running without a window need the downloaded package; a copy run from source keeps its terminal.
+
 ## Running from source
 
 Run `node server.js` with Node.js 24. Open [Sentinel Studio](http://127.0.0.1:4180). No package installation is needed. You can also open web/index.html in Chrome for offline use. That uses a separate browser workspace.
@@ -238,6 +250,8 @@ Studio downloads the llama.cpp build for the computer: Vulkan for Windows x64 an
 ## Connect a provider
 
 Choose **Models** in the toolbar, then **API**, or choose **Connect API** on the home page. Every provider has the same layout. Select the provider, such as **Anthropic (Claude)** or **Google (Gemini)**. Paste your key under **API key**; **Get a key** opens the provider's key page. As soon as there is a key, Studio asks the provider for its models and **Model** lists the latest by name, newest first, so the list stays current without a Studio update. **Other model ID…** takes any other model the provider offers. Choose **Test connection** to send a one-word test message. Under **Apply to**, pick one agent to change only that agent, **All agents** to change every agent in the project and new ones, or **New agents only**.
+
+Below the model list, **With this key** shows what the key can do besides chat, read from the models it lists: **Create images**, **Create videos** and, for OpenAI, **Speak answers**. A video engine in the Chat output's settings says the same before you run. Video needs a Google Cloud project with billing for Gemini (Veo), and a verified organisation for OpenAI (Sora).
 
 If a test uses a model that isn't connected, the test panel says so and offers **Connect** before you send anything. A key set as an environment variable on the Studio server (such as `ANTHROPIC_API_KEY`) counts as connected.
 
@@ -532,6 +546,7 @@ File tools read Google Docs, Sheets and Slides, PDF, Word, Excel, PowerPoint, HT
   - `{"kind":"mcp","server":"SHOP","tool":"find_orders"}` runs a tool on a named MCP server.
   - `{"kind":"http","method":"GET","url":"https://api.example.com/orders?c={{customer}}","credential":"CRM","pick":"data.status"}` calls an approved API host. Use {{input}} names in the address, or in a JSON body for POST. The credential is a secret saved in Keys & connections.
   - `{"kind":"steps","steps":[{"op":"Multiply","a":"1.2"}]}` runs Studio code steps on this device.
+  - `{"kind":"code","language":"Python","source":"import json\nargs = json.loads(text)\nprint(args['city'].upper())"}` runs your own Python or JavaScript, up to 4,000 characters, in Studio's sandbox on this computer: no internet, no files, 64 MB of memory and a few seconds. The inputs arrive as a JSON object in `text`; what the code prints is the answer, and a printed JSON object fills the tool's **fields**. Code tools only read, work in Local-only mode, and need the function runtimes (**Install runtimes** in a code step's editor). A team server has no sandbox.
   - `{"kind":"connector","service":"github","operation":"github_search"}` uses a connected account. Add account tools writes these files; the operation, not the file, decides whether the tool changes data.
   - `{"kind":"sql","connection":"SALES","query":"SELECT … WHERE id = :id"}` runs a fixed query on a database in Keys & connections, with `:name` for each input. Without `query` the tool takes the SQL itself in an input named `sql`; `"schema": true` lists tables and columns instead. A query that is not a read (INSERT, UPDATE, DELETE and so on) makes the tool one that changes data.
 
@@ -553,6 +568,7 @@ Install templates, tools and skills other people share: **File → Community cat
 - Tools go to **My tools**, skills to **My blocks** and templates to **My templates**. Tools that change data wait for the agent's **Approvals** setting, and tools that call a website need that website approved in **Keys & connections**.
 - **Reviewed** items were checked by the Studio team. Everything else is labelled **Community**.
 - Every item is pinned to its file's SHA-256 hash, so Studio refuses an item whose file changed after it was listed.
+- **Search** finds items by name, description or author. Cards show **Installed**, or **Update available** when the item's file changed since you installed it. Open an installed item to update it, install it again or **Remove** it.
 - To use another catalog, such as your team's, enter its https:// address under **Catalog address**.
 
 To share your own, see [catalog/README.md](../catalog/README.md).

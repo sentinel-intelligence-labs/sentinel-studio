@@ -771,3 +771,4 @@ body.running :is(#panel,#settings) #compose .example,body.running :is(#panel,#se
 @media(max-width:820px){.pageDesign{grid-template-columns:1fr}#pgPreview{height:420px}}
 #designPage{display:inline-flex;align-items:center;gap:6px}
 .factRow input{flex:1;min-width:0;font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line,#e5e7eb);border-radius:6px}
+.enterpriseCard b span.catalogState{margin-left:auto;background:#e7f6ee;color:#0b6b3a;border-radius:999px;padding:2px 8px}.enterpriseCard b span.catalogState.update{background:#fff4e0;color:#8a4b00}

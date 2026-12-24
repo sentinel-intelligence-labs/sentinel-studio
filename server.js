@@ -221,7 +221,14 @@ async function listModels({json,provider,key,secret,data,teamOrigin}){
    if(provider==='OpenAI')list.sort((a,b)=>b.created-a.created)
    if(provider==='Gemini')list.sort((a,b)=>version(b.id)-version(a.id))
    const ids=modelCatalog.order([...new Set(list.map(m=>m.id))],known)
-   return json(200,{models:ids,names:{...modelCatalog.names(known),...Object.fromEntries(list.filter(m=>m.name).map(m=>[m.id,m.name]))},source:'provider'})
+   // What else the key can make (images, video, speech), so Models shows it before a run finds out.
+   let abilities
+   if(provider==='OpenAI')abilities=remote.keyAbilities('OpenAI',data?.data)
+   if(provider==='Gemini')try{
+     const native=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':token},redirect:'error',signal:AbortSignal.timeout(15000)})
+     if(native.ok)abilities=remote.keyAbilities('Gemini',(await native.json()).models)
+   }catch{}
+   return json(200,{models:ids,names:{...modelCatalog.names(known),...Object.fromEntries(list.filter(m=>m.name).map(m=>[m.id,m.name]))},source:'provider',...(abilities?{abilities}:{})})
  }catch{return json(502,{error:'Could not load the '+provider+' model list.'})}
 }
 
@@ -326,7 +333,9 @@ async function runAgent(c){
  const env=await serviceEnv(teamOrigin)
  const hooks={builtin:(name,input)=>remote.builtinTool(name,input,signal),
    search:(q,s,focus)=>focus==='News search'?remote.newsSearch(q,signal):remote.paperSearch(q,focus,signal),
-   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal),database:(request,input)=>remote.databaseRequest(env,request,input,signal),connector:(request,input)=>remote.connectorRequest(env,request,input,signal,accountStore(teamOrigin))}
+   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal),database:(request,input)=>remote.databaseRequest(env,request,input,signal),connector:(request,input)=>remote.connectorRequest(env,request,input,signal,accountStore(teamOrigin)),
+   // Code tools run in the sandbox on this computer; a team server has no sandbox.
+   ...(teamOrigin||hosted?{}:{script:(op,source,input,s)=>require('./backend/functions.cjs').run(op,source,input,s||signal)})}
  // Service keys: one entered for this session, else one saved on this computer, else the server environment.
  const services=b.serviceKeys
  if(services!==undefined&&!(services&&typeof services==='object'&&Object.entries(services).every(([k,v])=>['Tavily','GitHub'].includes(k)&&(v==null||typeof v==='string'&&v.length<=400))))return json(400,{error:'Check the service keys.'})
@@ -354,7 +363,7 @@ async function runAgent(c){
      generateVideo:(request,how,signal)=>remote.generateVideo(request,how,{OPENAI_API_KEY:typeof b.filmKey==='string'&&how.engine==='OpenAI'&&b.filmKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.filmKey==='string'&&how.engine==='Gemini'&&b.filmKey||saved('Gemini')||undefined},signal),
      vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,computer,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
    const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
-   line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
+   line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,failed:result.failed,...(tokens?{usage:tokens}:{})})
  }catch(e){
    // The on-device engine runs on this computer, so its own reason is shown; provider text is filtered.
    line({error:e.status&&!device?failure(provider,model,e.status,e.data):signal.aborted?'Stopped.':String(e.message||'The agent stopped unexpectedly.')})
@@ -611,7 +620,19 @@ async function changeUpdates({json,action,teamOrigin}){
  }catch(e){return json(502,{...u.status(),error:e.message})}
  return json(400,{error:'Choose an update action.'})
 }
-const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels,'/updates':changeUpdates}
+// Settings → Run in the background: start at sign-in, move to the background now, or quit.
+function runInBackground({json,data,action,teamOrigin}){
+ if(!desktop||teamOrigin)return json(403,{error:'The server administrator runs this Studio.'})
+ const b=require('./backend/background').background({root:__dirname})
+ try{
+   if(action==='status')return json(200,b.status())
+   if(action==='login')return json(200,b.setAtLogin(data.on===true))
+   if(action==='move')return json(200,b.moveNow())
+   if(action==='quit')return json(200,b.quit())
+   return json(400,{error:'Unknown action.'})
+ }catch(e){return json(400,{error:e.message})}
+}
+const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels,'/updates':changeUpdates,'/background':runInBackground}
 const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
  '/research':research,'/user-templates':userTemplates,'/catalog':communityCatalog,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.

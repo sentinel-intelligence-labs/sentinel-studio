@@ -21,6 +21,7 @@ function toolWhere(m){
  if(m.runs.kind==='sql')return 'Database '+m.runs.connection
  if(m.runs.kind==='connector')return connectorServices[m.runs.service]?.name||'Account'
  if(m.runs.kind==='http'){try{return 'API · '+new URL(m.runs.url.replace(/\{\{\w+\}\}/g,'x')).host}catch{return 'API'}}
+ if(m.runs.kind==='code')return 'Runs in a sandbox on this device'
  if(m.runs.kind==='steps'||m.runs.where==='device')return 'Runs on this device'
  return m.runs.where==='server'?'Runs on the Studio server':'Online service'
 }
@@ -245,7 +246,7 @@ function pluginFields(n){
  return '<div id="pluginSettings"><p><b>'+esc(m.name)+'</b> · version '+esc(m.version)+'<br><small>'+esc(toolWhere(m))+' · '+(m.effects==='write'?'can change data, so it waits for the agent\'s Approvals setting':'reads data')+'</small></p>'+
    '<p>'+esc(m.summary||m.description)+'</p>'+
    (m.summary?'<p class="hint">Agents see: '+esc(m.description)+'</p>':'')+
-   '<details><summary>Try this tool</summary><p class="hint">Runs the tool once with these inputs. '+(m.runs.kind==='steps'?'Nothing leaves this computer.':'The inputs are sent to '+esc(toolWhere(m))+'.')+'</p>'+
+   '<details><summary>Try this tool</summary><p class="hint">Runs the tool once with these inputs. '+(['steps','code'].includes(m.runs.kind)?'Nothing leaves this computer.':'The inputs are sent to '+esc(toolWhere(m))+'.')+'</p>'+
    (props.length?props.map(([k,p])=>'<label class="field">'+esc(k)+(m.inputs.required.includes(k)?'':' · optional')+(p.description?' · '+esc(p.description):'')+
      (p.enum?'<select data-try="'+esc(k)+'"><option value=""></option>'+p.enum.map(v=>'<option>'+esc(v)+'</option>').join('')+'</select>':'<input data-try="'+esc(k)+'" placeholder="'+esc(p.type==='array'?'Values separated by commas':p.type==='boolean'?'yes or no':p.type)+'">')+'</label>').join(''):'<p>This tool takes no inputs.</p>')+
    '<button class="outline" id="tryTool">Run</button><pre id="tryResult" class="tryResult" role="status"></pre></details>'+
@@ -315,7 +316,7 @@ async function chooseCapabilities(agent){
  const list=online=>allowed.filter(m=>(m.runs.where!=='device')===online).map(m=>
    '<label><input type="checkbox" name="capability" value="'+esc(m.name)+'" '+(recommended.includes(m.name)?'checked':'')+'><span>'+esc(m.name)+'<small>'+esc(m.description)+'</small></span></label>').join('')
  const local=list(false),online=restricted?'':list(true)
- const installed=myTools().filter(m=>m.effects==='read'&&(!restricted||m.runs.kind==='steps')&&!existing.some(t=>t.plugin?.id===m.id))
+ const installed=myTools().filter(m=>m.effects==='read'&&(!restricted||['steps','code'].includes(m.runs.kind))&&!existing.some(t=>t.plugin?.id===m.id))
  const choice='<div id="capabilities"><p>'+esc(modelLabel(model))+' &middot; The model can answer directly, choose a tool or combine several results.</p>'+
    (!agent?'<label class="check autonomy"><input type="checkbox" id="startAutonomous" checked><span><b>Work autonomously</b><small>The assistant plans, searches the web, downloads data, writes and runs code in a sandbox and creates files such as Excel reports. It finds Studio\'s tools by itself when it needs them, and each step appears on the canvas as it works. Works best with Claude, Gemini or another strong model.</small></span></label>':'')+
    (!agent?extensionFields({specialists:3}):'')+

@@ -238,6 +238,7 @@ function plan(){
        try{m=createWorkflow.toolManifest(t.plugin)}catch(e){throw Error(e.message.startsWith(t.name+' · ')?e.message:t.name+' · '+e.message)}
        if(modelFor(n)===models[0]&&m.inputs.required.length>1)throw Error(m.name+' has several inputs. Choose an AI model for '+n.name+' so it can fill them.')
        if(m.runs.kind==='steps'){validateSteps(m.runs.steps);continue}
+       if(m.runs.kind==='code')continue
        if(n.noOnline)throw Error(n.name+' blocks online tools. Check agent permissions.')
        if(graph.offline)throw Error('Local-only mode blocks '+m.name+'. Check Permissions.')
        continue
@@ -543,9 +544,13 @@ async function runPlugin(tool,input,hooks){
    const keys=Object.keys(args)
    return {answer:String(await runSteps(m.runs.steps,keys.length===1?String(args[keys[0]]):JSON.stringify(args),null,hooks))}
  }
- if(graph.offline)throw Error('Online tools are disabled.')
  let result
- if(m.runs.kind==='mcp'){
+ if(m.runs.kind==='code'){
+   // The sandbox has no network or files, so code tools work offline too.
+   if(!hooks.script)throw Error(m.name+' runs code, which needs Studio on your computer with the function runtimes installed.')
+   result={answer:String(await hooks.script(m.runs.language,m.runs.source,JSON.stringify(args),hooks.signal))}
+ }else if(graph.offline)throw Error('Online tools are disabled.')
+ else if(m.runs.kind==='mcp'){
    if(!hooks.mcp)throw Error(m.name+' needs the Studio server or a deployed agent.')
    result=await hooks.mcp({server:m.runs.server,tool:m.runs.tool,write:m.effects==='write'},args,hooks.signal)
  }else if(m.runs.kind==='sql'){
@@ -1912,10 +1917,15 @@ createWorkflow.toolManifest=function(m,{firstParty=false}={}){
    const ops=createWorkflow({nodes:[],edges:[]}).operations
    runs={kind:'steps',steps:r.steps.map(s=>{
      // Code steps run scripts on the computer, so tool files cannot carry them.
-     if(['Python','JavaScript'].includes(s?.op))fail('Tool files cannot contain Python or JavaScript steps.')
+     if(['Python','JavaScript'].includes(s?.op))fail('Tool files cannot contain Python or JavaScript steps. Use runs.kind code.')
      if(!ops.includes(s?.op)||[s.a,s.b].some(v=>v!=null&&(typeof v!=='string'||v.length>4000)))fail('Check the function steps.')
      return {op:s.op,...(s.a!=null?{a:s.a}:{}),...(s.b!=null?{b:s.b}:{})}
    })}
+ }else if(r.kind==='code'){
+   // Code that runs in Studio's sandbox: no files, no network, limited memory and time. It reads the inputs as JSON in text and prints the answer.
+   if(!['Python','JavaScript'].includes(r.language))fail('Set runs.language to Python or JavaScript.')
+   const source=text(r.source,4000,'the code')
+   runs={kind:'code',language:r.language,source}
  }else if(r.kind==='sql'){
    // A database named in Keys & connections. Without a fixed query the tool takes the SQL itself in an input named sql.
    const connection=typeof r.connection==='string'?r.connection.trim().toUpperCase():''
@@ -1936,10 +1946,11 @@ createWorkflow.toolManifest=function(m,{firstParty=false}={}){
    if(!service||!Object.hasOwn(service.operations,r.operation))fail('Name a connected account operation, as Add tools lists them.')
    runs={kind:'connector',service:r.service,operation:r.operation}
  }else if(r.kind==='builtin'&&firstParty)runs={kind:'builtin',where:['device','online','server'].includes(r.where)?r.where:'online'}
- else fail('Set runs.kind to mcp, http, sql, connector or steps.')
+ else fail('Set runs.kind to mcp, http, sql, connector, steps or code.')
  // A POST can change data whatever the file says, and so can a fixed query that is not a read.
  const changes=runs.kind==='sql'&&runs.query&&!/^[\s(]*(SELECT|WITH|VALUES|TABLE|SHOW|EXPLAIN|DESCRIBE|DESC)\b/i.test(runs.query.replace(/--[^\n]*/g,'').replace(/\/\*[\s\S]*?\*\//g,''))
- const effects=m.effects==='write'||changes||runs.kind==='http'&&runs.method==='POST'||runs.kind==='connector'&&connectorServices[runs.service].operations[runs.operation].effects==='write'?'write':'read'
+ // Sandboxed code cannot reach files or the network, so it only reads.
+ const effects=runs.kind!=='code'&&(m.effects==='write'||changes||runs.kind==='http'&&runs.method==='POST'||runs.kind==='connector'&&connectorServices[runs.service].operations[runs.operation].effects==='write')?'write':'read'
  const out={sentinelTool:1,id,name,version,description}
  if(summary)out.summary=summary
  out.inputs=inputs

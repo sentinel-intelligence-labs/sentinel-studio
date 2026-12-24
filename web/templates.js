@@ -117,17 +117,21 @@ async function openCatalog(kind='all'){
  if(!userTemplatesHere())return toast('Use Studio on your computer to browse the community catalog.')
  dialog('Community catalog','<p>Templates, tools and skills people share. Studio shows what each one can do before you install it.</p>'+
    '<div class="catalogKinds">'+[['all','All'],['template','Templates'],['tool','Tools'],['skill','Skills']].map(([k,label])=>'<button class="outline" data-kind="'+k+'" aria-pressed="'+(k===kind)+'">'+label+'</button>').join('')+'</div>'+
+   '<label class="field">Search<input id="catalogSearch" type="search" placeholder="Name, description or author"></label>'+
    '<div id="catalogList" role="status">Loading…</div>'+
    '<details class="otherKits"><summary>Catalog address</summary><p>Use another catalog, such as your team’s. Leave it empty for Studio’s own.</p><label class="field">Address<input id="catalogSource" placeholder="https://…/index.json" value="'+esc(workspace.catalogSource||'')+'"></label><button class="outline" id="catalogLoad">Use this catalog</button></details>')
  let items=[],official=true
  const box=$('catalogList')
  const draw=()=>{
-   const shown=items.filter(i=>kind==='all'||i.kind===kind)
-   box.innerHTML=shown.length?'<div class="enterpriseGrid">'+shown.map(i=>'<button class="enterpriseCard" data-item="'+esc(i.id)+'"><span>'+icon(catalogKinds[i.kind][0],17)+catalogKinds[i.kind][1]+'</span><strong>'+esc(i.name)+'</strong><small>'+esc(i.description)+'</small><b>'+(i.reviewed?icon('ShieldCheck',14)+'<span>Reviewed</span>':'<span>Community</span>')+(i.author?'<span> · '+esc(i.author)+'</span>':'')+'</b></button>').join('')+'</div>'
-     :'<p>'+(items.length?'Nothing of this kind yet.':'This catalog is empty.')+'</p>'
+   const words=$('catalogSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+   const shown=items.filter(i=>(kind==='all'||i.kind===kind)&&words.every(w=>(i.name+' '+i.description+' '+i.author).toLowerCase().includes(w)))
+   const state={installed:'<span class="catalogState">Installed</span>',update:'<span class="catalogState update">Update available</span>'}
+   box.innerHTML=shown.length?'<div class="enterpriseGrid">'+shown.map(i=>'<button class="enterpriseCard" data-item="'+esc(i.id)+'"><span>'+icon(catalogKinds[i.kind][0],17)+catalogKinds[i.kind][1]+'</span><strong>'+esc(i.name)+'</strong><small>'+esc(i.description)+'</small><b>'+(i.reviewed?icon('ShieldCheck',14)+'<span>Reviewed</span>':'<span>Community</span>')+(i.author?'<span> · '+esc(i.author)+'</span>':'')+(state[catalogState(i)]||'')+'</b></button>').join('')+'</div>'
+     :'<p>'+(!items.length?'This catalog is empty.':words.length?'Nothing matches your search.':'Nothing of this kind yet.')+'</p>'
    if(!official)box.insertAdjacentHTML('afterbegin','<p class="hint">Items from this catalog are not reviewed by Studio.</p>')
-   box.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>installFromCatalog(items.find(i=>i.id===b.dataset.item)))
+   box.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>installFromCatalog(items.find(i=>i.id===b.dataset.item),()=>openCatalog(kind)))
  }
+ $('catalogSearch').oninput=draw
  const load=async()=>{
    box.textContent='Loading…'
    try{({items,official}=await requestCatalog('list'));draw()}catch(e){box.textContent=e.message}
@@ -149,7 +153,7 @@ function catalogEffects(item,content){
    return list.map(raw=>{
      const m=createWorkflow.toolManifest(raw),r=m.runs
      const host=toolWhere(m).replace(/^API · /,'')
-     const where=r.kind==='steps'?m.name+': runs on this computer.':r.kind==='http'?m.name+': sends its inputs to '+host+(r.credential?' with your '+r.credential+' key.':'.'):r.kind==='mcp'?m.name+': uses your MCP server named '+r.server+'.':r.kind==='sql'?m.name+': uses your database named '+r.connection+'.':m.name+': uses your '+toolWhere(m)+' account.'
+     const where=r.kind==='steps'?m.name+': runs on this computer.':r.kind==='code'?m.name+': runs its own '+r.language+' code in a sandbox on this computer, without internet or access to your files.':r.kind==='http'?m.name+': sends its inputs to '+host+(r.credential?' with your '+r.credential+' key.':'.'):r.kind==='mcp'?m.name+': uses your MCP server named '+r.server+'.':r.kind==='sql'?m.name+': uses your database named '+r.connection+'.':m.name+': uses your '+toolWhere(m)+' account.'
      return [where,m.effects==='write'?'Can change data, so each call waits for the agent’s Approvals setting.':'Reads only.',...(r.kind==='http'?['Approve '+host+' in Keys & connections before first use.']:[])]
    })
  }
@@ -168,25 +172,63 @@ function catalogEffects(item,content){
  if(sends.length)out.push(['Sends results on: '+sends.join(', ')+'.'])
  return out
 }
-async function installFromCatalog(item){
+// What Studio installed from catalogs, by item id: the file's hash and what it became, so updates and removal find it.
+function catalogInstalled(){
+ if(!workspace.catalogInstalled||typeof workspace.catalogInstalled!=='object')workspace.catalogInstalled={}
+ return workspace.catalogInstalled
+}
+// none, installed or update. A tool or skill removed by hand since counts as not installed.
+function catalogState(item){
+ const had=catalogInstalled()[item.id]
+ if(!had||had.kind!==item.kind)return 'none'
+ const present=item.kind==='tool'?(had.tools||[]).some(id=>myTools().some(t=>t.id===id)):item.kind==='skill'?(workspace.blocks||[]).some(b=>b.type==='skill'&&b.name===had.name):!!had.file
+ if(!present)return 'none'
+ return had.sha256===item.sha256?'installed':'update'
+}
+async function removeFromCatalog(item){
+ const had=catalogInstalled()[item.id]
+ if(!had)return
+ if(had.kind==='tool'){workspace.tools=myTools().filter(t=>!(had.tools||[]).includes(t.id))}
+ else if(had.kind==='skill'){workspace.blocks=(workspace.blocks||[]).filter(b=>!(b.type==='skill'&&b.name===had.name));library()}
+ else await userTemplates('delete',{file:had.file})
+ delete catalogInstalled()[item.id]
+ persistProjects()
+ toast('Removed '+item.name)
+}
+async function installFromCatalog(item,back){
  let content,effects
  try{({content}=await requestCatalog('get',{id:item.id}));effects=catalogEffects(item,content)}catch(e){return toast(e.message)}
- dialog('Install '+item.name,'<p>'+esc(item.description)+'</p><p><b>'+(item.reviewed?'Reviewed by Studio':'Community item, not reviewed by Studio')+'</b>'+(item.author?' · <span>'+esc(item.author)+'</span>':'')+'</p>'+
+ const state=catalogState(item)
+ const remember=extra=>{catalogInstalled()[item.id]={kind:item.kind,sha256:item.sha256,...extra};persistProjects()}
+ dialog((state==='update'?'Update ':'Install ')+item.name,'<p>'+esc(item.description)+'</p><p><b>'+(item.reviewed?'Reviewed by Studio':'Community item, not reviewed by Studio')+'</b>'+(item.author?' · <span>'+esc(item.author)+'</span>':'')+'</p>'+
    '<h3>What it can do</h3><ul>'+effects.map(parts=>'<li>'+parts.map(p=>'<span>'+esc(p)+'</span>').join(' ')+'</li>').join('')+'</ul>'+
-   (item.kind==='skill'?'<label class="field">Instructions<textarea rows="10" readonly id="catalogSkill"></textarea></label>':''),'Install',()=>{
+   (item.kind==='skill'?'<label class="field">Instructions<textarea rows="10" readonly id="catalogSkill"></textarea></label>':'')+
+   (state==='none'?'':'<p class="hint">'+(state==='update'?'You have an older version. Updating replaces it.':'This is installed.')+'</p><button class="outline full" id="catalogRemove">Remove</button>'),state==='update'?'Update':state==='installed'?'Install again':'Install',()=>{
    try{
      if(item.kind==='tool'){
        const list=content.sentinelToolPack===1?content.tools:Array.isArray(content)?content:[content]
        const added=installTools(list)
+       remember({tools:added.map(m=>m.id)})
        toast('Added '+added.map(m=>m.name).join(', ')+' to My tools')
      }else if(item.kind==='skill'){
-       saveBlock({type:'skill',value:'Markdown instructions',name:item.name,description:item.description,guide:skillText(content)})
+       const guide=skillText(content),same=(workspace.blocks||[]).find(b=>b.type==='skill'&&b.name===item.name)
+       // An update replaces the installed skill's instructions in place.
+       if(same&&state!=='none'){Object.assign(same,{description:item.description,guide,version:(same.version||1)+1});persistProjects();library();toast('Updated '+item.name)}
+       else saveBlock({type:'skill',value:'Markdown instructions',name:item.name,description:item.description,guide})
+       remember({name:item.name})
      }else{
-       userTemplates('save',{template:content}).then(()=>{toast('Added '+content.name+' to your templates.');templates()},e=>toast(e.message))
+       const old=catalogInstalled()[item.id]?.file
+       userTemplates('save',{template:content}).then(async({file})=>{
+         if(old&&old!==file)await userTemplates('delete',{file:old}).catch(()=>{})
+         remember({file});toast('Added '+content.name+' to your templates.');templates()
+       },e=>toast(e.message))
      }
    }catch(e){toast(e.message);return false}
  })
  if(item.kind==='skill')$('catalogSkill').value=skillText(content)
+ if(state!=='none')$('catalogRemove').onclick=async()=>{
+   try{await removeFromCatalog(item);$('modal').close();back?.()}catch(e){toast(e.message)}
+ }
 }
 // A SKILL.md without its front matter, as Import SKILL.md reads it.
 function skillText(text){
