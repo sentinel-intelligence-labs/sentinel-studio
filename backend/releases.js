@@ -2,6 +2,8 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {localServices,attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage,speechSettings,synthesizeSpeech}=require('../web/runtime/remote')
 const security=require('./security')
+const {startTriggers,triggerState}=require('../web/runtime/triggers')
+const {connectorServices}=require('../web/runtime/connectors')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENROUTER_API_KEY:'your OpenRouter key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
  TAVILY_API_KEY:'a Tavily key for web research',STUDIO_HTTP_HOSTS:'approved API hosts in Connections',STUDIO_MCP_URL:'an MCP server (set STUDIO_MCP_URL)',STUDIO_MCP_TOOLS:'approved MCP tools (set STUDIO_MCP_TOOLS)'}
@@ -27,7 +29,8 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  const runsFile=id=>path.join(root,id+'.runs')
  const readRuns=id=>{try{return JSON.parse(fs.readFileSync(runsFile(id),'utf8'))}catch{return []}}
  const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{}),...(r.mcp?{mcp:r.mcp.key}:{}),...(r.hook?{hook:r.hook.key}:{}),
-   schedules:(live(r).schedules||[]).map(s=>({name:s.name,next:r.status==='Live'?new Date(nextRun(s)).toISOString():null})),runs:readRuns(r.id).slice(-5).reverse()})
+   schedules:(live(r).schedules||[]).map(s=>({name:s.name,next:r.status==='Live'?new Date(nextRun(s)).toISOString():null})),
+   triggers:(live(r).triggers||[]).map(t=>({name:t.name,watches:t.kind==='folder'?t.folder||'':connectorServices[t.service].name+' inbox'})),runs:readRuns(r.id).slice(-5).reverse()})
  const save=r=>{
    fs.mkdirSync(root,{recursive:true})
    fs.writeFileSync(file(r.id)+'.tmp',JSON.stringify(r),{mode:0o600})
@@ -102,7 +105,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    }else if(data.action==='delete'){
      // Delete stops a live agent too: its link, sharing, webhook and schedules end with it.
      fs.unlinkSync(file(r.id));writeTeams(r.id,[]);running.delete(r.id)
-     fs.rmSync(runsFile(r.id),{force:true});arm(r.id)
+     fs.rmSync(runsFile(r.id),{force:true});fs.rmSync(path.join(root,r.id+'.triggers'),{force:true});arm(r.id)
      return {deleted:true}
    }else throw Error('Unsupported deployment action.')
    r.name=r.versions.find(v=>v.number===r.live).project.name
@@ -114,33 +117,46 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(data.action==='share')onShare?.()
    return summary(r)
  }
- // Schedules of live deployments run while Studio is open.
+ // Schedules and triggers of live deployments run while Studio is open.
  const timers=new Map()
  function arm(id){
    timers.get(id)?.();timers.delete(id)
    const r=read(id)
-   if(r?.status==='Live'&&live(r).schedules?.length)timers.set(id,startSchedules(live(r).schedules,s=>background(id,s.message,'Schedule · '+s.name)))
+   if(r?.status!=='Live')return
+   const project=live(r),stops=[]
+   let ended=false
+   timers.set(id,()=>{ended=true;stops.forEach(stop=>stop())})
+   if(project.schedules?.length)stops.push(startSchedules(project.schedules,s=>background(id,s.message,'Schedule · '+s.name)))
+   if(project.triggers?.length)Promise.resolve(env?env():{}).then(settings=>{
+     if(ended)return
+     stops.push(startTriggers(project.triggers,({message,attachments,source,error})=>background(id,message,source,attachments,error),
+       {state:triggerState(path.join(root,id+'.triggers')),env:settings,store:settings.connectorStore,report:(t,e)=>record(id,{date:new Date().toISOString(),source:t.name,error:e.message})}))
+   }).catch(e=>record(id,{date:new Date().toISOString(),source:'Triggers',error:e.message}))
  }
- async function background(id,message,source){
+ function record(id,entry){
+   if(!read(id))return
+   fs.writeFileSync(runsFile(id)+'.tmp',JSON.stringify([...readRuns(id),entry].slice(-20)),{mode:0o600})
+   fs.renameSync(runsFile(id)+'.tmp',runsFile(id))
+ }
+ async function background(id,message,source,attachments,error){
    const r=read(id)
    if(r?.status!=='Live')return
    const entry={date:new Date().toISOString(),source}
-   if((inflight.get(id)||0)>=4)entry.error='Busy: the agent was already answering four requests.'
+   if(error)entry.error=error
+   else if((inflight.get(id)||0)>=4)entry.error='Busy: the agent was already answering four requests.'
    else{
      inflight.set(id,(inflight.get(id)||0)+1)
      try{
        if(!running.has(id))running.set(id,await compile(live(r),id))
        const settings=await runSettings()
-       const reply=await runConversation(running.get(id),{message},AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
+       const reply=await runConversation(running.get(id),{message,...(attachments?{attachments}:{})},AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
        if(reply.error)entry.error=reply.error
        else if(typeof reply.answer==='string'&&!reply.review)entry.answer=reply.answer.slice(0,20000)
        else entry.error='The run stopped for a review, which needs a person.'
      }catch(e){entry.error=e.code?'Check the Studio data folder.':e.message}
      finally{inflight.set(id,inflight.get(id)-1)}
    }
-   if(!read(id))return
-   fs.writeFileSync(runsFile(id)+'.tmp',JSON.stringify([...readRuns(id),entry].slice(-20)),{mode:0o600})
-   fs.renameSync(runsFile(id)+'.tmp',runsFile(id))
+   record(id,entry)
  }
  if(fs.existsSync(root))for(const n of fs.readdirSync(root))if(n.endsWith('.json')&&valid(n.slice(0,-5)))try{arm(n.slice(0,-5))}catch{console.error('Could not start the schedules of a deployment. Check the Studio data folder.')}
  // A webhook from an app on this computer: POST /apps/<id>/hook/<key>. Browsers are refused, so websites cannot use it.

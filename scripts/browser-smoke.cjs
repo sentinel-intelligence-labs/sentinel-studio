@@ -287,6 +287,17 @@ assert.deepEqual(await p.evaluate(()=>graph.schedules),[{name:'Schedule 1',every
 await c('#scheduleBox [data-remove="0"]');await c('#scheduleBox [data-save]')
 assert.equal(await p.evaluate(()=>graph.schedules),undefined)
 await c('#scheduleBox summary')
+// Triggers: add an email trigger, save it with the project, then remove it again.
+await c('#triggerBox summary');await c('#triggerBox [data-add]')
+await p.selectOption('#triggerBox [data-k="kind"]','email');await f('#triggerBox [data-k="words"]','invoice')
+await c('#triggerBox [data-save]')
+assert.match(await txt('#triggerBox .scheduleStatus'),/Saved|approve/)
+if(/Saved/.test(await txt('#triggerBox .scheduleStatus'))){
+ assert.deepEqual(await p.evaluate(()=>graph.triggers.map(t=>[t.name,t.kind,t.service,t.words])),[['New email','email','google','invoice']])
+ await c('#triggerBox [data-remove="0"]');await c('#triggerBox [data-save]')
+ assert.equal(await p.evaluate(()=>graph.triggers),undefined)
+}
+await c('#triggerBox summary')
 await p.setViewportSize({width:1080,height:640})
 assert.ok(await p.locator('#deployAction').evaluate(b=>b.getBoundingClientRect().bottom<innerHeight))
 await p.setViewportSize({width:1440,height:900})

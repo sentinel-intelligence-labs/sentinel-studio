@@ -31,7 +31,7 @@ function zipFiles(files){
 // The files of a deployed agent's runtime.cjs, in the order Studio's page loads them. Each works alone in Node and
 // together in one script, as in the page; add a new runtime file here.
 const runtimeFiles=['runtime/security.js',...['weather','calculator','date-time','table','read-web-page','currency','index'].map(f=>'runtime/tools/'+f+'.js'),
- 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/pdf.js','runtime/workspace.js']
+ 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','triggers','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/pdf.js','runtime/workspace.js']
 async function runtimeSources(){
  return Object.fromEntries(await Promise.all(runtimeFiles.map(async f=>{
    const res=await fetch(f,{cache:'no-store'})
@@ -203,6 +203,7 @@ If you do not already run an HTTPS proxy, the package includes one that obtains 
 
 - **Several apps.** Set ACCESS_KEYS to name:key pairs separated by commas, for example ACCESS_KEYS=support-site:<random key>,crm:<random key>, with keys of at least 32 characters. Each app sends its own key as a Bearer token. Transcripts and logs record the app name, and removing a pair revokes that app. AGENT_TOKEN keeps working as the "default" client.
 - **Schedules and webhooks.** Schedules saved in Studio (Deploy → Schedules) run the workflow with their message in the server's time zone; set TZ, for example TZ=Europe/Amsterdam. Set TRIGGER_KEY to a random key of at least 32 letters, digits, - or _ to accept webhooks at POST /hook/<TRIGGER_KEY>: JSON with a "message" field, any other JSON event, or plain text starts a run and the server answers 202 at once. Both count toward the spending limits and appear in transcripts with the client schedule or webhook. Workflows with a Human approval step can't be scheduled.
+- **Triggers.** Triggers saved in Studio (Deploy → Triggers) start a run by themselves. A folder trigger checks a folder every 10 seconds (WATCH_SECONDS changes this) and runs the workflow with each new file attached once it stops changing: on the server the folder is WATCH_<NAME>_FOLDER, for example WATCH_NEW_INVOICE_FOLDER=/srv/invoices for a trigger named New invoice, or else inbox/new_invoice in the data folder. An email trigger checks the Gmail or Outlook inbox of the connected account every minute and runs the workflow with each new email. Files and emails that were there before the trigger started are left alone, and the data folder's triggers.json remembers which were handled. Runs count toward the spending limits and appear in transcripts with the client trigger.
 - **Long runs.** CHAT_TIMEOUT sets the seconds a chat may run (default 120, up to 1800). Multi-agent research often needs 300 to 900. MAX_CONCURRENT sets how many chats run at once (default 4, up to 64). Extra requests get 429.
 - **Logs.** Each request writes one JSON line to standard output with time, route, status, duration and client name, never message content. Set LOG_REQUESTS=0 to turn this off.
 - **Health and metrics.** GET /health is a liveness check. GET /ready returns 503 while shutting down or when the data folder is not writable. GET /metrics returns Prometheus counters for requests, chats, failures and time spent. It needs DEPLOY_TOKEN, or METRICS_TOKEN if set.
@@ -319,7 +320,8 @@ function releaseDetail(r,net){
      '<pre class="mcpSettings">'+esc(mcpSettings(r))+'</pre><button class="outline" data-op="copyMcp">Copy settings</button><small>Paste them into the app\'s MCP settings. The key in them gives access to this agent: keep it private. Turn off and on again for a new key.</small>')+
    feature('Start from a webhook','Scripts and tools on this computer start a run by sending a POST request to a private address.',!!r.hook,'hook','unhook',
      '<div class="dmCopy"><input readonly class="hookAddress" value="'+esc(location.origin+'/apps/'+r.id+'/hook/'+r.hook)+'" aria-label="Webhook address"><button class="outline" data-op="copyHook">Copy</button></div><small>Send JSON such as {"message": "…"}, any other JSON or plain text. Anyone with the address can start the agent. Results appear under Automatic runs.</small>'):''
- const runs=r.schedules?.length||r.runs?.length?'<h4>Automatic runs</h4>'+(r.schedules||[]).map(s=>'<div class="dmRow"><span>'+esc(s.name)+'</span><small>'+(s.next?'Next '+when(s.next):'Paused')+'</small></div>').join('')+
+ const runs=r.schedules?.length||r.triggers?.length||r.runs?.length?'<h4>Automatic runs</h4>'+(r.schedules||[]).map(s=>'<div class="dmRow"><span>'+esc(s.name)+'</span><small>'+(s.next?'Next '+when(s.next):'Paused')+'</small></div>').join('')+
+   (r.triggers||[]).map(t=>'<div class="dmRow"><span>'+esc(t.name)+'</span><small>'+(r.status==='Live'?'Watching '+esc(t.watches):'Paused')+'</small></div>').join('')+
    (r.runs?.length?'<details class="dmMore"><summary>Recent runs · '+r.runs.length+'</summary>'+r.runs.map(x=>'<div class="runRow"><small>'+when(x.date)+' · '+esc(x.source)+'</small><div class="msg">'+(x.error?esc('Stopped: '+x.error):chatText(x.answer))+'</div></div>').join('')+'</details>':''):''
  const versions='<h4>Versions</h4>'+[...r.versions].reverse().map(v=>'<div class="dmRow"><span><b>v'+v.number+'</b> '+when(v.date)+(v.note?'<small class="dmVersionNote">'+esc(v.note)+'</small>':'')+'</span>'+(r.live===v.number?'<small>Current</small>':'<button class="outline" data-op="restore" data-version="'+v.number+'">Restore</button>')+'</div>').join('')
  const history='<details class="dmMore"><summary>Activity history · '+r.events.length+'</summary>'+[...r.events].reverse().map(e=>'<div class="dmRow"><span>'+esc(e.action)+' · v'+e.version+'</span><small>'+when(e.date)+'</small></div>').join('')+'</details>'
@@ -361,6 +363,43 @@ function scheduleBox(changed){
        save();changed?.(clean)
        box.querySelector('summary').textContent='Schedules · '+(clean?.length||'none')
        status.textContent=clean?'Saved. Publish the agent for the schedules to start.':'Schedules removed. Publish the agent to stop them.'
+     }catch(e){status.textContent=e.message}
+   }
+ }
+ draw()
+ return box
+}
+// Triggers start the deployed agent when a file arrives in a folder or an email arrives (runtime/triggers.js). They are
+// saved with the project and start when it is published, here or on a server.
+function triggerBox(changed){
+ const box=document.createElement('details');box.id='triggerBox'
+ const rows=(graph.triggers||[]).map(t=>({...t}))
+ const options=(list,value)=>list.map(([v,l])=>'<option value="'+v+'"'+(String(value)===String(v)?' selected':'')+'>'+l+'</option>').join('')
+ function draw(){
+   box.innerHTML='<summary>Triggers · '+(graph.triggers?.length||'none')+'</summary><p>Start this agent when a file arrives in a folder or an email arrives. Files and emails that are already there are left alone. Results appear under Recent runs in Deployments.</p>'+
+     rows.map((t,i)=>'<div class="scheduleRow triggerRow" data-i="'+i+'"><label class="field">Name<input data-k="name" maxlength="60" value="'+esc(t.name||'')+'"></label><label class="field">Starts when<select data-k="kind">'+options([['folder','A file arrives in a folder'],['email','An email arrives']],t.kind)+'</select></label>'+
+       (t.kind==='folder'?'<label class="field">Folder on this computer<input data-k="folder" maxlength="500" placeholder="C:\\Users\\you\\Invoices" value="'+esc(t.folder||'')+'"><small>On a server, set WATCH_'+esc(triggerSlug({name:t.name||'Trigger'}))+'_FOLDER instead.</small></label>':
+         '<label class="field">Inbox<select data-k="service">'+options([['google','Gmail'],['microsoft','Outlook']],t.service)+'</select><small>Uses the account connected in Keys &amp; connections → Accounts.</small></label><label class="field">Only emails with these words (optional)<input data-k="words" maxlength="200" value="'+esc(t.words||'')+'"></label>')+
+       '<label class="field">Message<textarea data-k="message" rows="2" maxlength="4000" placeholder="'+(t.kind==='folder'?'A new file arrived. Work on it.':'A new email arrived. Work on it.')+'">'+esc(t.message||'')+'</textarea></label><button class="outline" data-remove="'+i+'">Remove</button></div>').join('')+
+     '<div class="releaseButtons">'+(rows.length<10?'<button class="outline" data-add>+ Add trigger</button>':'')+'<button class="outline" data-save>Save triggers</button></div><p class="scheduleStatus" role="status"></p>'
+   const status=box.querySelector('.scheduleStatus')
+   box.querySelectorAll('[data-k]').forEach(el=>el[el.tagName==='SELECT'?'onchange':'oninput']=()=>{
+     const t=rows[el.closest('.triggerRow').dataset.i]
+     t[el.dataset.k]=el.value
+     if(el.dataset.k==='kind'){if(t.kind==='email')t.service??='google';draw();box.open=true}
+   })
+   box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{rows.splice(Number(b.dataset.remove),1);draw();box.open=true})
+   const add=box.querySelector('[data-add]')
+   if(add)add.onclick=()=>{rows.push({name:'',kind:'folder',folder:'',message:''});draw();box.open=true}
+   box.querySelector('[data-save]').onclick=()=>{
+     try{
+       const clean=rows.length?checkTriggers(rows):undefined
+       if(clean&&graph.nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('Runs started by a trigger can\'t stop for a person to approve. Remove the Human approval steps, or turn off confirmation on Action steps.')
+       checkpoint()
+       if(clean)graph.triggers=clean;else delete graph.triggers
+       save();changed?.(clean)
+       box.querySelector('summary').textContent='Triggers · '+(clean?.length||'none')
+       status.textContent=clean?'Saved. Publish the agent for the triggers to start.':'Triggers removed. Publish the agent to stop them.'
      }catch(e){status.textContent=e.message}
    }
  }
@@ -500,6 +539,7 @@ function deploy(standalone){
  $('designPage').onclick=()=>designChatPage(()=>{const page=pageDesign(graph.page);if(page)project.page=page;else delete project.page})
  $('includes').before(readiness(project))
  $('includes').after(scheduleBox(clean=>{if(clean)project.schedules=clean;else delete project.schedules}))
+ $('scheduleBox').after(triggerBox(clean=>{if(clean)project.triggers=clean;else delete project.triggers}))
  const status=$('deployStatus'),action=$('deployAction'),body=$('destination'),setup=$('deploySetup')
  const needs=settings.length?'<p><b>Set on the server</b> · '+settings.map(esc).join(', ')+'.</p>':'<p>Runs without provider keys.</p>'
  const cloud=requirements.some(k=>!localServices.includes(k))
@@ -599,7 +639,7 @@ function deploy(standalone){
          action.onclick=()=>window.open(target.origin,'_blank','noopener,noreferrer')
          return
        }
-       if(!((data.workflowVersion||0)>=9)&&project.nodes.some(n=>n.each||n.retries||n.onError)||!((data.workflowVersion||0)>=8)&&project.nodes.some(n=>n.approvals)||!((data.workflowVersion||0)>=7)&&project.nodes.some(n=>n.type==='tool'&&n.value==='MCP tool'&&n.params)||!((data.workflowVersion||0)>=6)&&project.nodes.some(n=>n.type==='action')||!((data.workflowVersion||0)>=5)&&project.nodes.some(n=>n.behavior||n.toolMode||n.bindings||n.limit||n.temperature||n.noMemory||n.noOnline||n.noCloud||n.field||['approval','decision','tool'].includes(n.type))){
+       if(!((data.workflowVersion||0)>=10)&&project.triggers?.length||!((data.workflowVersion||0)>=9)&&project.nodes.some(n=>n.each||n.retries||n.onError)||!((data.workflowVersion||0)>=8)&&project.nodes.some(n=>n.approvals)||!((data.workflowVersion||0)>=7)&&project.nodes.some(n=>n.type==='tool'&&n.value==='MCP tool'&&n.params)||!((data.workflowVersion||0)>=6)&&project.nodes.some(n=>n.type==='action')||!((data.workflowVersion||0)>=5)&&project.nodes.some(n=>n.behavior||n.toolMode||n.bindings||n.limit||n.temperature||n.noMemory||n.noOnline||n.noCloud||n.field||['approval','decision','tool'].includes(n.type))){
          status.textContent='This server needs the new workflow runtime. Install a fresh server ZIP first.';return
        }
        const missing=requirements.filter(k=>!data.configured.includes(k))

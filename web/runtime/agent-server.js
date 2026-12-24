@@ -6,6 +6,7 @@ if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generate
 if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
+if(typeof checkTriggers!=='function')var {checkTriggers,startTriggers,triggerState,triggerSlug}=require('./triggers')
 // Node only: databases are reached from the Studio server and deployed agents, never from the page.
 if(typeof databaseRequest!=='function'&&typeof require==='function')var {databaseRequest}=require('./database')
 if(typeof connectorRequest!=='function'&&typeof require==='function')var {connectorRequest,connectorRequirements,connectorTokenStore}=require('./connectors')
@@ -100,6 +101,12 @@ function deploymentSpec(source,depth=0){
    project.schedules=checkSchedules(source.schedules)
  }
  const requirements=new Set()
+ // Triggers: a new file in a folder or a new email starts a run, which nobody is there to approve.
+ if(depth===0&&source.triggers?.length){
+   if(nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('Runs started by a trigger can\'t stop for a person to approve. Remove the Human approval steps, or turn off confirmation on Action steps, or remove the triggers.')
+   project.triggers=checkTriggers(source.triggers)
+   for(const t of project.triggers)if(t.kind==='email')connectorRequirements(t.service).forEach(k=>requirements.add(k))
+ }
  // Workflows used as tools travel with the project in one flat library.
  const flows=[...new Set(nodes.filter(n=>n.type==='tool'&&n.value==='Workflow').map(n=>n.flow))]
  if(flows.length){
@@ -688,6 +695,14 @@ function createAgentServer(env,folder){
  const quiet={on(){},writableFinished:true}
  const background=(message,who)=>converse({message},who,undefined,quiet,false,undefined,()=>{}).then(([code,reply])=>{if(code!==200)console.error('The '+who+' run stopped: '+(reply?.error||code))})
  let stopSchedules=startSchedules(active.project.schedules,s=>background(s.message,'schedule'))
+ // Triggers watch WATCH_<NAME>_FOLDER, or inbox/<name> in the data folder, and the connected Gmail or Outlook inbox.
+ const triggerRun=({message,attachments,source,error})=>error?(console.error('Trigger '+source+': '+error),Promise.resolve()):
+   converse({message,...(attachments?{attachments}:{})},'trigger',undefined,quiet,false,undefined,()=>{}).then(([code,reply])=>{if(code!==200)console.error('The trigger run '+source+' stopped: '+(reply?.error||code))})
+ const watchSeconds=env.WATCH_SECONDS?Number(env.WATCH_SECONDS):10
+ if(!Number.isInteger(watchSeconds)||watchSeconds<1||watchSeconds>3600)throw Error('Set WATCH_SECONDS to a whole number of seconds from 1 to 3600.')
+ const watch=()=>startTriggers(active.project.triggers,triggerRun,{state:triggerState(path.join(folder,'triggers.json')),env,store:agentConnectorStore,seconds:{folder:watchSeconds,email:Math.max(60,watchSeconds)},
+   folderFor:t=>env['WATCH_'+triggerSlug(t)+'_FOLDER']||path.join(folder,'inbox',triggerSlug(t).toLowerCase())})
+ let stopTriggers=watch()
  const visitors=new Map()
  const cleanup=setInterval(()=>{
    for(const [id,pause] of active.pending)if(pause.until<Date.now())active.pending.delete(id)
@@ -889,7 +904,7 @@ function createAgentServer(env,folder){
    c.who='sso:'+user
  }
  // The deployment as Studio's Deploy panel shows it.
- const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:9,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
+ const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:10,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
    configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),...[...new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))].sort().map(n=>'STUDIO_MCP_SERVER_'+n+'_URL'),...Object.keys(env).filter(k=>/^STUDIO_DB_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),'GITHUB_TOKEN','STUDIO_GOOGLE_CLIENT_ID','STUDIO_GOOGLE_CLIENT_SECRET','STUDIO_GOOGLE_REFRESH_TOKEN','STUDIO_MICROSOFT_CLIENT_ID','STUDIO_MICROSOFT_REFRESH_TOKEN','STUDIO_NOTION_TOKEN','STUDIO_ATLASSIAN_URL','STUDIO_ATLASSIAN_EMAIL','STUDIO_ATLASSIAN_TOKEN'].filter(k=>settingPresent(env,k))})
  function transcripts({req,res,json}){
@@ -908,6 +923,7 @@ function createAgentServer(env,folder){
      active=next
      log.saveThreads(active.version,active.threads)
      stopSchedules();stopSchedules=startSchedules(active.project.schedules,s=>background(s.message,'schedule'))
+     stopTriggers();stopTriggers=watch()
    }catch{return json(500,{error:'Cannot save workflow. Check the server data directory.'})}
    return json(200,deploymentStatus())
  }
@@ -988,10 +1004,10 @@ function createAgentServer(env,folder){
    const [code,reply]=await converse(data,c.who,visitor?req.headers.origin:undefined,res,data.stream===true,req.headers.traceparent,m=>c.usage=m)
    return json(code,reply)
  })
- server.on('close',()=>{clearInterval(cleanup);stopSchedules()})
+ server.on('close',()=>{clearInterval(cleanup);stopSchedules();stopTriggers()})
  // Stops new chats, waits for running ones (up to ms), then saves chat memory.
  server.drain=async(ms=30000)=>{
-   closing=true;stopSchedules()
+   closing=true;stopSchedules();stopTriggers()
    const until=Date.now()+ms
    while(inFlight>0&&Date.now()<until)await new Promise(r=>setTimeout(r,200))
    log.saveThreads(active.version,active.threads)

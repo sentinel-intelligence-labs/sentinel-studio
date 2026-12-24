@@ -12,7 +12,7 @@ if(typeof attachedFileText!=='function'&&typeof require==='function')var {attach
 if(typeof readPdfText!=='function'&&typeof require==='function')var {readPdfText}=require('./pdf')
 
 // Everything is inside one function, so its helpers stay out of the scope the runtime files share.
-var {connectorServices,connectorOAuth,connectorScopes,connectorManifests,connectorRequirements,connectorRequest,connectorTokenStore,microsoftTenant,adfText,adf}=(function(){
+var {connectorServices,connectorOAuth,connectorScopes,connectorManifests,connectorRequirements,connectorRequest,connectorTokenStore,connectorInbox,microsoftTenant,adfText,adf}=(function(){
 const connectorLimit=15000
 const str=(description,extra={})=>({type:'string',description,...extra})
 // Each service, the settings it needs and what its tools do. scope says which permission the operation needs when
@@ -456,6 +456,27 @@ async function connectorRequest(env,{service,operation},args,signal,store){
    throw Error(s.name+' could not be reached ('+(e?.cause?.code||e?.message||'network error')+').')
  }
 }
+// Emails that arrived in the Gmail or Outlook inbox after since (milliseconds), oldest first, up to 10, for email
+// triggers: [{id, at, from, subject, text}] with text as From, Date and Subject lines, then the message.
+async function connectorInbox(env,service,since,signal,store){
+ if(!['google','microsoft'].includes(service))throw Error('Email triggers read Gmail or Outlook.')
+ const both=signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)
+ try{
+   const access=await connectorAccess(env,service,both,store),o={signal:both}
+   const mail=(id,at,from,to,subject,body)=>({id,at,from,subject,text:fit(['From: '+from,to&&'To: '+to,'Date: '+new Date(at).toUTCString(),'Subject: '+subject].filter(Boolean).join('\n')+'\n\n'+String(body||'').trim())})
+   if(service==='google'){
+     const list=await call(access,'google','/gmail/v1/users/me/messages?'+new URLSearchParams({q:'in:inbox after:'+Math.floor(since/1000),maxResults:'10'}),o)
+     const found=await Promise.all((list.messages||[]).map(m=>call(access,'google','/gmail/v1/users/me/messages/'+m.id+'?format=full',o)))
+     return found.map(m=>mail(m.id,Number(m.internalDate),header(m,'From'),header(m,'To'),header(m,'Subject'),gmailBody(m.payload)||clean(m.snippet))).filter(m=>m.at>since).sort((a,b)=>a.at-b.at)
+   }
+   const data=await call(access,'microsoft','/me/mailFolders/inbox/messages?'+new URLSearchParams({$filter:'receivedDateTime gt '+new Date(since).toISOString(),$orderby:'receivedDateTime asc',$top:'10',$select:'id,subject,from,toRecipients,receivedDateTime,body'}),{...o,headers:{Prefer:'outlook.body-content-type="text"'}})
+   return (data.value||[]).map(m=>mail(m.id,Date.parse(m.receivedDateTime),who(m.from),(m.toRecipients||[]).map(who).join(', '),m.subject||'',m.body?.content)).filter(m=>m.at>since)
+ }catch(e){
+   if(e instanceof ConnectorError)throw Error(e.message)
+   if(e?.name==='TimeoutError')throw Error(connectorServices[service].name+' did not answer within a minute.')
+   throw e
+ }
+}
 // A deployed agent keeps the refresh token Microsoft renews in connector-tokens.json in its data folder, as long as
 // the setting it replaced is unchanged: a new STUDIO_MICROSOFT_REFRESH_TOKEN from the administrator wins.
 function connectorTokenStore(folder,env){
@@ -472,6 +493,6 @@ function connectorTokenStore(folder,env){
    }
  }
 }
-return {connectorServices,connectorOAuth,connectorScopes,connectorManifests,connectorRequirements,connectorRequest,connectorTokenStore,microsoftTenant,adfText,adf}
+return {connectorServices,connectorOAuth,connectorScopes,connectorManifests,connectorRequirements,connectorRequest,connectorTokenStore,connectorInbox,microsoftTenant,adfText,adf}
 })()
-if(typeof module!=='undefined')module.exports={connectorServices,connectorOAuth,connectorScopes,connectorManifests,connectorRequirements,connectorRequest,connectorTokenStore,microsoftTenant,adfText,adf}
+if(typeof module!=='undefined')module.exports={connectorServices,connectorOAuth,connectorScopes,connectorManifests,connectorRequirements,connectorRequest,connectorTokenStore,connectorInbox,microsoftTenant,adfText,adf}
