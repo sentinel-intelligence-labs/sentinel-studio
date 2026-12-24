@@ -98,7 +98,7 @@ Every step is an ordinary block: change the model, the prompts, the number of se
 
 ## Everyday agents
 
-**Templates → More examples → Everyday agents** has nine ready agents for common work tasks. Each one opens with a sample request in the Test panel and a test case under **Tests & limits**. Press **Send** to try it, then replace the sample with your own text.
+**Templates → More examples → Everyday agents** has ten ready agents for common work tasks. Each one opens with a sample request in the Test panel and a test case under **Tests & limits**. Press **Send** to try it, then replace the sample with your own text.
 
 | Agent | Who uses it | What you paste or ask | Tools and knowledge |
 |---|---|---|---|
@@ -111,6 +111,7 @@ Every step is an ordinary block: change the model, the prompts, the number of se
 | Policy and handbook Q&A | HR, operations | A staff question | Staff handbook (sample notes), cited answers |
 | Contract key terms | Legal, procurement | A contract or clause | Date and time, for notice deadlines |
 | Rewrite and translate | Everyone | A text and what to change | Model only |
+| Paper revision | Researchers, students | A section of a paper, with a link to the journal's guidelines if you have one | Read web page |
 
 Replace the sample notes in **Store policies** and **Staff handbook** with your own, or add documents and folders to the knowledge block. The templates use your default model when it's ready, and otherwise the largest model installed on this computer. Agents with tools choose them with **Lookup tools → Automatic**.
 
