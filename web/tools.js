@@ -74,7 +74,7 @@ async function importMcpTools(){
    const {servers}=await requestMcp({servers:true},null,AbortSignal.timeout(10000))
    if(!servers.length){
      select.innerHTML='<option>No MCP servers yet</option>'
-     box.innerHTML='<p>'+(diskSession&&!teamSession?'Add an MCP server in Keys & connections first.':'Ask the server administrator to set STUDIO_MCP_SERVER_NAME_URL for each server.')+'</p>'+(diskSession&&!teamSession?'<button class="outline" id="mcpConnect">Open Keys & connections</button>':'')
+     box.innerHTML='<p>'+(diskSession&&!teamSession?'Add an MCP server in Keys & connections first.':'Ask the server administrator to set STUDIO_MCP_SERVER_NAME_URL or _COMMAND for each server.')+'</p>'+(diskSession&&!teamSession?'<button class="outline" id="mcpConnect">Open Keys & connections</button>':'')
      if($('mcpConnect'))$('mcpConnect').onclick=()=>connections(null,'mcp')
      return
    }
@@ -83,9 +83,9 @@ async function importMcpTools(){
  }catch(e){box.textContent=e.message;return}
  async function load(){
    const server=select.value
-   box.textContent='Asking '+server+' for its tools…'
+   box.textContent='Asking '+server+' for its tools… A program’s first start can take a minute while it downloads.'
    try{
-     const listed=await requestMcp({server,list:true},null,AbortSignal.timeout(32000))
+     const listed=await requestMcp({server,list:true},null,AbortSignal.timeout(150000))
      if(select.value!==server)return
      found=listed.tools.map(t=>{try{return {t,manifest:createWorkflow.fromMcp(listed.server,t)}}catch(e){return {t,error:e.message.replace(/^.*? · /,'')}}})
      const have=new Set(myTools().map(m=>m.id))
@@ -113,7 +113,7 @@ async function mcpConnections(){
    $('mcpList').replaceChildren(...(data.mcp||[]).map(s=>{
      const row=document.createElement('div')
      row.className='resourceLine'
-     row.innerHTML='<b>'+esc(s.name)+'<br><small>'+esc(s.url)+(s.token?' · token saved':'')+'</small></b><button class="outline">Remove</button>'
+     row.innerHTML='<b>'+esc(s.name)+'<br><small>'+(s.command?'Program: '+esc(s.command)+(s.env?' · variables saved':''):esc(s.url)+(s.token?' · token saved':''))+'</small></b><button class="outline">Remove</button>'
      row.querySelector('button').onclick=()=>call({action:'mcp-forget',name:s.name}).then(d=>{render(d);status.textContent='Removed '+s.name+'.'},e=>status.textContent=e.message)
      return row
    }))
@@ -122,11 +122,14 @@ async function mcpConnections(){
  try{render(await call({action:'list'}))}catch(e){status.textContent=e.message;return}
  // The list arrives after a moment; by then the person may have left this view.
  if(!$('saveMcp'))return
+ $('mcpKind').onchange=()=>{const program=$('mcpKind').value==='command';$('mcpUrlFields').hidden=program;$('mcpCommandFields').hidden=!program}
  $('saveMcp').onclick=async()=>{
+   const program=$('mcpKind').value==='command'
    try{
-     render(await call({action:'mcp-save',name:$('mcpName').value.trim(),url:$('mcpUrl').value.trim(),token:$('mcpToken').value.trim()}))
+     status.textContent='Saving…'
+     render(await call(program?{action:'mcp-save',name:$('mcpName').value.trim(),command:$('mcpCommand').value.trim(),env:$('mcpEnv').value}:{action:'mcp-save',name:$('mcpName').value.trim(),url:$('mcpUrl').value.trim(),token:$('mcpToken').value.trim()}))
      status.textContent='Saved '+$('mcpName').value.trim().toUpperCase()+'. Choose Import tools to pick its tools.'
-     $('mcpName').value=$('mcpUrl').value=$('mcpToken').value=''
+     $('mcpName').value=$('mcpUrl').value=$('mcpToken').value=$('mcpCommand').value=$('mcpEnv').value=''
    }catch(e){status.textContent=e.message}
  }
 }

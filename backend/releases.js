@@ -41,7 +41,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    const spec=deploymentSpec(project)
    const settings=env?await env():{}
    // Studio runs local models, Whisper, Z-Image and search by meaning itself.
-   const missing=spec.requirements.filter(k=>!localServices.includes(k)&&!settings[k])
+   const missing=spec.requirements.filter(k=>!localServices.includes(k)&&!settings[k]&&!(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)&&settings[k.replace(/_URL$/,'_COMMAND')]))
    if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
    if(!env&&(spec.requirements.some(k=>!localServices.includes(k))||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
    if(spec.project.nodes.some(n=>n.steps?.some(s=>['Python','JavaScript'].includes(s.op)))&&!require('./functions.cjs').ready())throw Error('Install the function runtimes before publishing.')

@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path')
 const {execFile}=require('node:child_process')
 const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Tavily','GitHub']
 // Connection secrets for API tools and actions use conn:NAME, for example conn:SLACK_SUPPORT.
-const allowed=name=>names.includes(name)||typeof name==='string'&&/^(conn|mcp|model):[A-Z0-9_]{1,40}$/.test(name)
+const allowed=name=>names.includes(name)||typeof name==='string'&&/^(conn|mcp|mcpenv|model):[A-Z0-9_]{1,40}$/.test(name)
 // DPAPI through PowerShell. Values travel over stdin, never on the command line.
 function dpapi(mode,values){
  const script='$ErrorActionPreference="Stop";Add-Type -AssemblyName System.Security;'+
@@ -41,7 +41,9 @@ function keyStore(dir,platform=process.platform,protect=dpapi){
      if(!allowed(name))throw Error('Choose a supported provider.')
      if(action==='save'){
        if(platform!=='win32')throw Error('Saving keys needs Windows. Set the provider key as an environment variable instead.')
-       if(typeof key!=='string'||!key.trim()||key.length>(/^(conn|mcp|model):/.test(name)?4000:500)||/\s/.test(key.trim()))throw Error(/^(conn|mcp|model):/.test(name)?'Paste a single secret without spaces.':'Paste a single provider key.')
+       // An MCP server's variables are KEY=value lines; every other secret is a single value without spaces.
+       if(name.startsWith('mcpenv:')){if(typeof key!=='string'||!key.trim()||key.length>8000)throw Error('Enter up to 8,000 characters of variables.')}
+       else if(typeof key!=='string'||!key.trim()||key.length>(/^(conn|mcp|model):/.test(name)?4000:500)||/\s/.test(key.trim()))throw Error(/^(conn|mcp|model):/.test(name)?'Paste a single secret without spaces.':'Paste a single provider key.')
      }else if(action!=='forget')throw Error('Unknown key action.')
      await ready
      const run=queue.then(async()=>{

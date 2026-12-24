@@ -25,6 +25,8 @@ function networkAddresses(){
  return Object.values(require('node:os').networkInterfaces()).flat().filter(a=>a&&a.family==='IPv4'&&!a.internal).map(a=>'http://'+a.address+':'+networkPort)
 }
 const remote=require('./web/runtime/remote'),{chatCompletion,providerKey,usageTokens}=remote
+// MCP servers started with npx get npm first when Studio's Node has none; they stop when Studio exits.
+require('./web/runtime/mcp-stdio').setMcpPrepare(args=>require('./backend/npm').prepareMcpProgram(args))
 // Desktop keeps projects and remembered keys in a per-user folder that survives installing a new version.
 // The team server has its own storage.
 const dataDir=config.dataFolder
@@ -355,7 +357,7 @@ async function callBuiltinTool({res,json,data:{name},input}){
 async function callMcp({res,json,data,input,teamOrigin}){
  const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
  try{return json(200,await remote.mcpRequest(env,data.name,input,signal))}
- catch(e){return json(502,{error:/^(MCP |Use HTTPS|Set STUDIO_|Select an approved|Choose an MCP|Provide the inputs)|reported an error: /.test(e.message)?e.message:'Could not connect to the configured MCP service.'})}
+ catch(e){return json(502,{error:/^(MCP |Use HTTPS|Set STUDIO_|Select an approved|Choose an MCP|Provide the inputs|The MCP server program|Close the quote|Enter the program|Write the MCP server|An MCP server can)|reported an error: |is set by Studio for MCP/.test(e.message)?e.message:'Could not connect to the configured MCP service.'})}
 }
 async function research({res,json,input,focus,key,options,secret}){
  const signal=stopOnClose(res)

@@ -5,12 +5,53 @@ if(typeof securityRules!=='function')var securityRules=require('./security').sec
 // Server-side only. MCP servers and their tokens come from server settings, never from the project.
 // name is an approved tool on the STUDIO_MCP_URL server (MCP tool blocks), or a request for a named server
 // (tool plugins): {servers:true}, {server,list:true} or {server,tool,write}.
+// A named server is a web address (STUDIO_MCP_SERVER_NAME_URL, Streamable HTTP) or a program on this server
+// (STUDIO_MCP_SERVER_NAME_COMMAND, stdio; see mcp-stdio.js).
+// Every tool a server lists, up to ten pages. send(method,params,notify,tolerant) is the transport's request.
+async function mcpTools(send){
+ const listed=[]
+ let cursor
+ for(let page=0;page<10;page++){
+   const data=await send('tools/list',cursor?{cursor}:{})
+   listed.push(...(Array.isArray(data.tools)?data.tools:[]))
+   cursor=data.nextCursor
+   if(!cursor)break
+ }
+ return listed
+}
+// A named server's tool list, or a call to one of its tools, over either transport.
+async function mcpNamed(name,input,allowed,send,host){
+ const visible=(await mcpTools(send)).filter(t=>typeof t?.name==='string'&&(!allowed||allowed.has(t.name)))
+ if(name.list)return {server:String(name.server).toUpperCase(),host,tools:visible.slice(0,200).map(t=>({name:t.name,title:typeof t.title==='string'?t.title.slice(0,100):undefined,
+   description:String(t.description||'').slice(0,1000),inputSchema:t.inputSchema&&typeof t.inputSchema==='object'?t.inputSchema:{type:'object'},annotations:t.annotations&&typeof t.annotations==='object'?t.annotations:{}}))}
+ const tool=visible.find(t=>t.name===name.tool)
+ if(!tool)throw Error('MCP tool '+String(name.tool).slice(0,128)+' is not available on '+String(name.server).toUpperCase()+'.')
+ // The server's current annotations decide: a tool it does not mark read-only runs only as a write, after a person approves.
+ if(!name.write&&tool.annotations?.readOnlyHint!==true)throw Error('MCP tool '+tool.name+' can change data. Import it again so Studio asks a person to approve each run.')
+ if(!input||typeof input!=='object'||Array.isArray(input)||JSON.stringify(input).length>20000)throw Error('Provide the inputs for '+tool.name+'.')
+ const data=await send('tools/call',{name:tool.name,arguments:input},false,true)
+ const answer=(data.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n')||(data.structuredContent?JSON.stringify(data.structuredContent):'')
+ if(data.isError)throw Error(tool.name+' reported an error: '+(answer||'no details').replace(/\s+/g,' ').slice(0,500))
+ if(!answer)throw Error('MCP returned no text.')
+ const structured=data.structuredContent&&typeof data.structuredContent==='object'&&!Array.isArray(data.structuredContent)?data.structuredContent:undefined
+ return {answer:answer.slice(0,16000),...(structured?{data:structured}:{})}
+}
+// A named server that runs as a program: the same requests over its running stdio connection.
+async function mcpSession(name,input,allowed,connection,signal){
+ const send=async(method,params,notify=false,tolerant=false)=>{
+   const reply=await connection.request(method,params,signal,notify)
+   if(notify)return
+   if(reply.jsonrpc!=='2.0'||!reply.result||reply.result.isError&&!tolerant)throw Error(reply.error?.message?'MCP server error: '+String(reply.error.message).slice(0,300):'MCP server did not return a successful result.')
+   return reply.result
+ }
+ return mcpNamed(name,input,allowed,send,'program on this server')
+}
 async function mcpRequest(env,name,input,signal){
  const named=name&&typeof name==='object'
- let address,token,allowed
+ let address,token,allowed,command
  if(named){
    if(name.servers){
-     const names=new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean))
+     const names=new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))
      if(env.STUDIO_MCP_URL)names.add('DEFAULT')
      return {servers:[...names].sort()}
    }
@@ -18,7 +59,8 @@ async function mcpRequest(env,name,input,signal){
    if(!/^[A-Z0-9_]{1,40}$/.test(server))throw Error('Choose an MCP server.')
    address=env['STUDIO_MCP_SERVER_'+server+'_URL']||(server==='DEFAULT'?env.STUDIO_MCP_URL:'')
    token=env['STUDIO_MCP_SERVER_'+server+'_TOKEN']||(server==='DEFAULT'?env.STUDIO_MCP_TOKEN:'')
-   if(!address)throw Error('Set STUDIO_MCP_SERVER_'+server+'_URL on the server, or add the '+server+' MCP server in Connections.')
+   command=!address&&env['STUDIO_MCP_SERVER_'+server+'_COMMAND']
+   if(!address&&!command)throw Error('Set STUDIO_MCP_SERVER_'+server+'_URL or _COMMAND on the server, or add the '+server+' MCP server in Connections.')
    const list=env['STUDIO_MCP_SERVER_'+server+'_TOOLS']
    if(list)allowed=new Set(list.split(',').map(v=>v.trim()).filter(Boolean))
  }else{
@@ -26,10 +68,16 @@ async function mcpRequest(env,name,input,signal){
    if(!env.STUDIO_MCP_URL||!allowed.size)throw Error('Set STUDIO_MCP_URL and STUDIO_MCP_TOOLS on the Studio server, then restart it.')
    address=env.STUDIO_MCP_URL;token=env.STUDIO_MCP_TOKEN
  }
+ // A program starts once (allowing for a first download) and then has a minute for each request.
+ if(command){
+   const connection=await (typeof mcpStdio==='function'?mcpStdio:require('./mcp-stdio').mcpStdio)(String(name.server).toUpperCase(),command,env['STUDIO_MCP_SERVER_'+String(name.server).toUpperCase()+'_ENV'])
+   signal?.throwIfAborted()
+   return mcpSession(name,input,allowed,connection,AbortSignal.any([signal,AbortSignal.timeout(60000)].filter(Boolean)))
+ }
+ const timeout=AbortSignal.any([signal,AbortSignal.timeout(named?30000:20000)].filter(Boolean))
  const url=securityRules().checkAddress(address,'Use HTTPS or a loopback MCP server.')
  const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'}
  if(token)headers.Authorization='Bearer '+token
- const timeout=AbortSignal.any([signal,AbortSignal.timeout(named?30000:20000)])
  let id=0
  async function send(method,params,notify=false,tolerant=false){
    const request={jsonrpc:'2.0',method,params}
@@ -61,36 +109,13 @@ async function mcpRequest(env,name,input,signal){
    if(value.jsonrpc!=='2.0'||value.id!==id||!value.result||value.result.isError&&!tolerant)throw Error('MCP server did not return a successful result.')
    return value.result
  }
- const text=r=>(r.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('\n')
  try{
    const init=await send('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Sentinel Studio',version:'1.0'}})
    if(!['2025-11-25','2025-06-18','2025-03-26'].includes(init.protocolVersion)||!init.capabilities?.tools)throw Error('MCP server must support tools over Streamable HTTP.')
    headers['MCP-Protocol-Version']=init.protocolVersion
    await send('notifications/initialized',{},true)
-   const listed=[]
-   let cursor
-   for(let page=0;page<10;page++){
-     const data=await send('tools/list',cursor?{cursor}:{})
-     listed.push(...(Array.isArray(data.tools)?data.tools:[]))
-     cursor=data.nextCursor
-     if(!cursor)break
-   }
-   if(named){
-     const visible=listed.filter(t=>typeof t?.name==='string'&&(!allowed||allowed.has(t.name)))
-     if(name.list)return {server:String(name.server).toUpperCase(),host:url.host,tools:visible.slice(0,200).map(t=>({name:t.name,title:typeof t.title==='string'?t.title.slice(0,100):undefined,
-       description:String(t.description||'').slice(0,1000),inputSchema:t.inputSchema&&typeof t.inputSchema==='object'?t.inputSchema:{type:'object'},annotations:t.annotations&&typeof t.annotations==='object'?t.annotations:{}}))}
-     const tool=visible.find(t=>t.name===name.tool)
-     if(!tool)throw Error('MCP tool '+String(name.tool).slice(0,128)+' is not available on '+String(name.server).toUpperCase()+'.')
-     // The server's current annotations decide: a tool it does not mark read-only runs only as a write, after a person approves.
-     if(!name.write&&tool.annotations?.readOnlyHint!==true)throw Error('MCP tool '+tool.name+' can change data. Import it again so Studio asks a person to approve each run.')
-     if(!input||typeof input!=='object'||Array.isArray(input)||JSON.stringify(input).length>20000)throw Error('Provide the inputs for '+tool.name+'.')
-     const data=await send('tools/call',{name:tool.name,arguments:input},false,true)
-     const answer=text(data)||(data.structuredContent?JSON.stringify(data.structuredContent):'')
-     if(data.isError)throw Error(tool.name+' reported an error: '+(answer||'no details').replace(/\s+/g,' ').slice(0,500))
-     if(!answer)throw Error('MCP returned no text.')
-     const structured=data.structuredContent&&typeof data.structuredContent==='object'&&!Array.isArray(data.structuredContent)?data.structuredContent:undefined
-     return {answer:answer.slice(0,16000),...(structured?{data:structured}:{})}
-   }
+   if(named)return await mcpNamed(name,input,allowed,send,url.host)
+   const listed=await mcpTools(send)
    const tools=[]
    for(const t of listed){
      if(!allowed.has(t.name)||t.annotations?.readOnlyHint===false||t.inputSchema?.type!=='object')continue

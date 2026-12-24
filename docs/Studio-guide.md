@@ -410,7 +410,11 @@ Every tool an agent can use is a plugin: a short JSON description of what the to
 
 **Add tools from an MCP server.** Thousands of services offer their tools over the Model Context Protocol (MCP), for example issue trackers, databases, file stores and CRMs.
 
-1. Open **Keys & connections → MCP servers → Add an MCP server**. Give it a name such as GITHUB, the server's Streamable HTTP address and, if it needs one, a token. Use HTTPS, or http:// for a server on this computer. The token is encrypted for your Windows account like your other keys.
+1. Open **Keys & connections → MCP servers → Add an MCP server**. Give it a name such as GITHUB, then choose how it connects:
+   - **A web address (Streamable HTTP):** the server's address and, if it needs one, a token. Use HTTPS, or http:// for a server on this computer.
+   - **A program on this computer (stdio):** the command that starts it, such as `npx -y @modelcontextprotocol/server-filesystem C:/Shared`, `uvx mcp-server-git --repository C:/code/app` or `docker run -i --rm mcp/fetch`, and any variables it needs as `KEY=value` lines, such as `GITHUB_PERSONAL_ACCESS_TOKEN=…`. Studio starts the program when an agent first uses it, keeps it running for later calls and stops it after ten idle minutes or when Studio closes. The program runs with your account's access, so add only servers you trust. It sees only the variables you give it, not your Studio keys. npx works without installing Node: the first time, Studio downloads npm from the npm registry and checks its checksum. Python servers need [uv](https://docs.astral.sh/uv/) for uvx.
+
+   The token or variables are encrypted like your other keys.
 2. Choose **Import tools**, or **Tools → Add tools from an MCP server** on the canvas. Pick the server, tick the tools your agents may use and choose **Add selected tools**. With an agent selected, Studio also connects them to it.
 
 The tools go to **My tools** in the Tools dialog, ready for any project. Each import shows whether a tool reads data or can change it. Tools with nested inputs are listed but not supported yet.
@@ -461,7 +465,7 @@ A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools.
 
 ### Plugins on servers and deployments
 
-Servers read MCP servers from their settings: STUDIO_MCP_SERVER_NAME_URL and, optionally, STUDIO_MCP_SERVER_NAME_TOKEN, where NAME is the server name in the tool. STUDIO_MCP_SERVER_NAME_TOOLS, a comma-separated list, limits which of its tools are offered. The server set with STUDIO_MCP_URL is available as DEFAULT. On the team server, prefix these settings with TEAM_AGENT_ for published agents. Deploy lists the settings a project's plugins need, and publishing on this computer uses the servers in Keys & connections.
+Servers read MCP servers from their settings, where NAME is the server name in the tool. A server on the web is STUDIO_MCP_SERVER_NAME_URL (Streamable HTTP) and, optionally, STUDIO_MCP_SERVER_NAME_TOKEN. A server that runs as a program (stdio) is STUDIO_MCP_SERVER_NAME_COMMAND, such as `npx -y @modelcontextprotocol/server-filesystem /data` or `uvx mcp-server-git`, and, optionally, STUDIO_MCP_SERVER_NAME_ENV with its variables as `KEY=value` lines (or separated by `;`, or a JSON object). The program starts on first use, keeps running for later calls and stops after ten idle minutes. It gets the variables in _ENV and a minimal environment (paths, temp and profile folders, proxy settings), not the server's own keys. `node`, `npm` and `npx` use the Node that runs Studio or the agent; where it has no npm (Studio's desktop app), Studio downloads npm from the npm registry once and checks its checksum. Other programs, such as uvx or docker, must be installed and on the PATH. STUDIO_MCP_SERVER_NAME_TOOLS, a comma-separated list, limits which of its tools are offered. The server set with STUDIO_MCP_URL is available as DEFAULT. On the team server, prefix these settings with TEAM_AGENT_ for published agents. Deploy lists the settings a project's plugins need, and publishing on this computer uses the servers in Keys & connections.
 
 ## Connected workflows
 

@@ -10,6 +10,8 @@ if(typeof knowledgeSearch!=='function')var {knowledgeSearch,meaningModels,search
 // Settings for servers on the agent's own host. Desktop Studio runs these itself for deployments on this computer.
 const localServices=['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL']
 // This file is also bundled into the standalone Node server. Only accept runtime fields.
+// Whether a required setting is present. A named MCP server is set by its address or by the program that runs it.
+function settingPresent(env,k){return !!env[k]||/^STUDIO_MCP_SERVER_[A-Z0-9_]{1,40}_URL$/.test(k)&&!!env[k.replace(/_URL$/,'_COMMAND')]}
 function deploymentSpec(source,depth=0){
  if(source.offline)throw Error('Local-only mode is enabled. Review Security before deploying this project.')
  const nodes=[],edges=[],ids=new Map()
@@ -278,7 +280,7 @@ function agentRunSpace(spec,env,folder,fileUrl,sandboxDir){
 // test(cases) runs Studio test cases without sending actions and grades them the way Studio does.
 function createAgent(project,env=process.env){
  const spec=deploymentSpec(project)
- const missing=spec.requirements.filter(k=>!env[k])
+ const missing=spec.requirements.filter(k=>!settingPresent(env,k))
  if(missing.length)throw Error('Missing settings: '+missing.join(', '))
  spec.threads=new Map();spec.pending=new Map()
  // Autonomous agents keep task files under AGENT_WORKSPACES; shared files are returned as paths on this computer.
@@ -595,7 +597,7 @@ function createAgentServer(env,folder){
  const vectors=new Map()
  function compile(input){
    const spec=deploymentSpec(input)
-   const missing=spec.requirements.filter(k=>!env[k])
+   const missing=spec.requirements.filter(k=>!settingPresent(env,k))
    if(missing.length)throw Error('Missing server settings: '+missing.join(', '))
    if(budget||clientBudget){
      // A cap needs a price for every cloud model the workflow (and its sub-workflows) can call.
@@ -827,7 +829,7 @@ function createAgentServer(env,folder){
  // The deployment as Studio's Deploy panel shows it.
  const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:7,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
-   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort()].filter(k=>!!env[k])})
+   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),...[...new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))].sort().map(n=>'STUDIO_MCP_SERVER_'+n+'_URL')].filter(k=>settingPresent(env,k))})
  function transcripts({req,res,json}){
    if(req.method!=='GET')return json(405,{error:'Use GET.'})
    res.writeHead(200,{'Content-Type':'application/x-ndjson','Content-Disposition':'attachment; filename="transcripts.jsonl"'})
