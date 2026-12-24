@@ -472,7 +472,9 @@ function agentWorkspaces(folder,runtime){
  function write(id,name,content){
    const {full,name:clean}=resolve(id,name)
    const data=Buffer.isBuffer(content)?content:Buffer.from(String(content),'utf8')
-   if(data.length>limits.fileBytes)throw Error('Files are limited to 20 MB.')
+   // Videos the agent creates are larger than other files.
+   const video=/^videos\/[\w-]+\.mp4$/.test(clean)
+   if(data.length>(video?5:1)*limits.fileBytes)throw Error(video?'Videos are limited to 100 MB.':'Files are limited to 20 MB.')
    if(used(id)+data.length>limits.workBytes)throw Error('The workspace is full (200 MB).')
    fs.mkdirSync(path.dirname(full),{recursive:true})
    fs.writeFileSync(full,data)

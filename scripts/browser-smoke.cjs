@@ -417,6 +417,13 @@ console.log('OpenAPI to general assistant OK')
 
 // The general assistant works autonomously by default. A scripted agent stream shows its steps, a download and a skill offer.
 assert.equal(await p.evaluate(()=>graph.nodes.find(n=>n.type==='agent').toolMode),'Autonomous')
+// Videos: tick them on the Chat output, choose Veo and pin a model, then untick them again.
+await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='output').id))
+await p.check('#settings [data-return="videos"]');await p.selectOption('#settings [data-film]','Gemini')
+await p.fill('#settings [data-film-model]','veo-3.1-generate-preview');await p.press('#settings [data-film-model]','Tab')
+assert.deepEqual(await p.evaluate(()=>{const o=graph.nodes.find(n=>n.type==='output');return [o.returns.includes('videos'),o.film,o.filmModel]}),[true,'Gemini','veo-3.1-generate-preview'])
+await p.uncheck('#settings [data-return="videos"]')
+assert.ok(!(await p.locator('#settings [data-film]').count()))
 await p.route('**/agent',async route=>{
  const r=route.request().postDataJSON()
  if(r.action)return route.fulfill({json:{code:true,supported:true}})

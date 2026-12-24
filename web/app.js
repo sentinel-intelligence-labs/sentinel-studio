@@ -539,9 +539,11 @@ function returnFields(n){
  const box=(key,label,hint)=>'<label class="check"><input type="checkbox" data-return="'+key+'" '+(auto&&list.includes(key)?'checked ':'')+(auto?'':'disabled ')+'><span>'+label+(hint||needs)+'</span></label>'
  const engine=['Z-Image Turbo','OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
  return '<fieldset class="modalities"><legend>Returns</legend><label class="check"><input type="checkbox" checked disabled>Text</label>'+
-   box('files','Files')+box('images','Images')+
+   box('files','Files')+box('images','Images')+box('videos','Videos')+
    (auto&&list.includes('images')?'<label class="field">Create images with<select data-draw>'+[['Z-Image Turbo','On this computer · Z-Image Turbo'],['OpenAI','OpenAI'],['Gemini','Gemini']].map(([v,l])=>'<option value="'+v+'" '+(engine===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
      (engine==='Z-Image Turbo'?'':'<label class="field">Image model<input data-draw-model autocomplete="off" spellcheck="false" value="'+esc(n.drawModel||'')+'" placeholder="'+(engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image')+'"></label>')+'<div id="imageStatus"></div>':'')+
+   (auto&&list.includes('videos')?'<label class="field">Create videos with<select data-film>'+[['OpenAI','OpenAI · Sora'],['Gemini','Gemini · Veo']].map(([v,l])=>'<option value="'+v+'" '+((n.film==='Gemini'?'Gemini':'OpenAI')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+     '<label class="field">Video model<input data-film-model autocomplete="off" spellcheck="false" value="'+esc(n.filmModel||'')+'" placeholder="Newest your key can use"></label><p class="hint">A video takes a few minutes and is billed by the provider per second of video.</p>':'')+
    '</fieldset>'+speechFields(n)+
    '<button class="outline full" id="designPageOut">'+icon('Pencil',14)+'Customize the chat page</button>'
 }
@@ -648,7 +650,7 @@ function show(id,details=true){
  const transcribe=p.querySelector('[data-transcribe]')
  if(transcribe){transcribe.onchange=()=>{checkpoint();n.transcribe=transcribe.value;save();speechStatus(n)};speechStatus(n)}
  if($('designPageOut'))$('designPageOut').onclick=()=>designChatPage()
- p.querySelectorAll('[data-return]').forEach(b=>b.onchange=()=>{checkpoint();n.returns=['text',...[...p.querySelectorAll('[data-return]:checked')].map(c=>c.dataset.return)];save();if(b.dataset.return==='images')show(n.id)})
+ p.querySelectorAll('[data-return]').forEach(b=>b.onchange=()=>{checkpoint();n.returns=['text',...[...p.querySelectorAll('[data-return]:checked')].map(c=>c.dataset.return)];save();if(['images','videos'].includes(b.dataset.return))show(n.id)})
  const speakWith=p.querySelector('[data-speak-with]')
  if(speakWith)speakWith.onchange=()=>{checkpoint();if(speakWith.value)n.speak=speakWith.value;else delete n.speak;save();show(n.id)}
  const speakAuto=p.querySelector('[data-speak-auto]')
@@ -661,6 +663,10 @@ function show(id,details=true){
  if(drawWith){drawWith.onchange=()=>{checkpoint();n.draw=drawWith.value;delete n.drawModel;save();show(n.id)};imageStatus(n)}
  const drawModel=p.querySelector('[data-draw-model]')
  if(drawModel)drawModel.onchange=()=>{checkpoint();const v=drawModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID such as '+drawModel.placeholder+'.');if(v)n.drawModel=v;else delete n.drawModel;save()}
+ const filmWith=p.querySelector('[data-film]')
+ if(filmWith)filmWith.onchange=()=>{checkpoint();n.film=filmWith.value;delete n.filmModel;save();show(n.id)}
+ const filmModel=p.querySelector('[data-film-model]')
+ if(filmModel)filmModel.onchange=()=>{checkpoint();const v=filmModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID, or leave it empty for the newest.');if(v)n.filmModel=v;else delete n.filmModel;save()}
  if($('setModel'))$('setModel').onclick=()=>modelLibrary(n)
  p.querySelectorAll('[data-ref]').forEach(b=>b.onclick=()=>show(b.dataset.ref,true))
  p.querySelectorAll('[data-key]').forEach(el=>{

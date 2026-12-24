@@ -178,7 +178,7 @@ function chatText(s){
 function chatLines(s){
  return chatMarkdown(esc(s)).replace(/^Download · (.+?) → (\/agent-files\/[a-f0-9]{32}\/[^\s<>"']+)$/gm,
    // Charts and other images also show in the answer.
-   (line,label,link)=>(/\.(png|jpe?g|gif|webp|svg)$/i.test(link)?'<img class="chartPreview" src="'+link+'" alt="'+label+'" loading="lazy">':'')+'<a class="download" href="'+link+'" download>'+icon('Download',14)+' '+label+'</a>').replace(/^https:\/\/news\.google\.com\/(?:rss\/)?articles\/[^\s<>"']+$/gm,
+   (line,label,link)=>(/\.(png|jpe?g|gif|webp|svg)$/i.test(link)?'<img class="chartPreview" src="'+link+'" alt="'+label+'" loading="lazy">':/\.mp4$/i.test(link)?'<video class="chartPreview" src="'+link+'" controls playsinline preload="metadata"></video>':'')+'<a class="download" href="'+link+'" download>'+icon('Download',14)+' '+label+'</a>').replace(/^https:\/\/news\.google\.com\/(?:rss\/)?articles\/[^\s<>"']+$/gm,
    link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">Read article</a>')
    .replace(/^https:\/\/en\.wikipedia\.org\/wiki\/[^\s<>"']+$/gm,
    link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">Read on Wikipedia</a>')
@@ -525,7 +525,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  const blocks=[...payload.blocks]
  for(const m of myTools().filter(m=>m.effects==='read'))if(!blocks.some(t=>t.plugin?.id===m.id)&&blocks.length<40)blocks.push({type:'tool',value:'Plugin',name:m.name,plugin:structuredClone(m)})
  const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),signal,body:JSON.stringify({...request,key:keys.get(request.provider),serviceKeys:{Tavily:keys.get('Tavily'),GitHub:keys.get('GitHub')},task:payload.task,history:payload.history,extensions:payload.extensions,hasRules:payload.hasRules,instructions:payload.instructions,
-   skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)!=='audio').map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,limit:payload.limit,temperature:payload.temperature,...(payload.share===false?{share:false}:{}),...(payload.draw?{draw:payload.draw,imageKey:keys.get(payload.draw.engine)}:{}),...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
+   skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)!=='audio').map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,limit:payload.limit,temperature:payload.temperature,...(payload.share===false?{share:false}:{}),...(payload.draw?{draw:payload.draw,imageKey:keys.get(payload.draw.engine)}:{}),...(payload.film?{film:payload.film,filmKey:keys.get(payload.film.engine)}:{}),...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
  if(!(response.headers.get('content-type')||'').includes('ndjson')){
    const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
    throw Error(data.error)

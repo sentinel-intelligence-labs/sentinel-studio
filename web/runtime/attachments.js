@@ -64,6 +64,85 @@ async function generateImage({prompt,shape='square'},draw,env,signal){
  const reason=data?.error?.message||data?.error
  throw Error('Image creation failed'+(typeof reason==='string'?': '+reason.slice(0,300):' (HTTP '+res.status+')')+'.')
 }
+// Videos the agents create, when the Chat output returns them: OpenAI (Sora) or Google (Veo). Without a model set,
+// the newest video model the key can use is picked when the first video is made.
+function videoMaker(project){
+ const nodes=project?.nodes||[],out=nodes.find(n=>n.type==='output')
+ if(!Array.isArray(out?.returns)||!out.returns.includes('videos')||!nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))return null
+ const engine=out.film==='Gemini'?'Gemini':'OpenAI'
+ const model=typeof out.filmModel==='string'&&/^[\w.:-]{1,80}$/.test(out.filmModel.trim())?out.filmModel.trim():''
+ return {engine,model}
+}
+// The newest video model a key can use, from the provider's own list.
+const newestVideo=new Map()
+async function newestVideoModel(engine,env,signal){
+ const key=engine==='Gemini'?env.GEMINI_API_KEY:env.OPENAI_API_KEY
+ if(newestVideo.has(engine+key))return newestVideo.get(engine+key)
+ let ids=[]
+ if(engine==='Gemini'){
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':key},signal})
+   const data=await r.json().catch(()=>({}))
+   if(!r.ok)throw Error('Could not list the Gemini video models (HTTP '+r.status+').')
+   ids=(data.models||[]).filter(m=>/veo/i.test(m.name)&&(m.supportedGenerationMethods||[]).includes('predictLongRunning')).map(m=>({id:m.name.replace(/^models\//,''),rank:m.name}))
+ }else{
+   const r=await fetch('https://api.openai.com/v1/models',{headers:{Authorization:'Bearer '+key},signal})
+   const data=await r.json().catch(()=>({}))
+   if(!r.ok)throw Error('Could not list the OpenAI video models (HTTP '+r.status+').')
+   ids=(data.data||[]).filter(m=>/^sora/i.test(m.id)).map(m=>({id:m.id,rank:String(m.created||0).padStart(12,'0')+m.id}))
+ }
+ // Highest version first; a dated or numbered name sorts after an older one.
+ const pick=ids.sort((a,b)=>b.rank.localeCompare(a.rank,undefined,{numeric:true}))[0]?.id
+ if(!pick)throw Error('This '+engine+' key has no video model. Set one under Create videos with, or check the key.')
+ newestVideo.set(engine+key,pick)
+ return pick
+}
+// One video from a text prompt: {data (Buffer), type, model}. Both providers make it in the background; this waits,
+// checking every few seconds, for up to ten minutes. shape is landscape or portrait; seconds is 4, 8 or 12.
+async function generateVideo({prompt,shape='landscape',seconds=8},film,env,signal,{wait=5000,progress=()=>{}}={}){
+ prompt=String(prompt||'').trim().slice(0,4000)
+ if(!prompt)throw Error('Describe the video to create.')
+ const key=film.engine==='Gemini'?env.GEMINI_API_KEY:env.OPENAI_API_KEY
+ if(!key)throw Error('Add '+(film.engine==='Gemini'?'a Gemini':'an OpenAI')+' key to create videos, or choose another engine in the Chat output settings.')
+ const model=film.model||await newestVideoModel(film.engine,env,signal)
+ const portrait=shape==='portrait',length=[4,8,12].includes(Number(seconds))?Number(seconds):8
+ const until=Date.now()+600000,pause=()=>new Promise((ok,no)=>{const t=setTimeout(ok,wait);signal?.addEventListener('abort',()=>{clearTimeout(t);no(signal.reason||Error('Stopped'))},{once:true})})
+ const fail=(res,data)=>{const reason=data?.error?.message||data?.error;throw Error('Video creation failed'+(typeof reason==='string'?': '+reason.slice(0,300):' (HTTP '+res.status+')')+'.')}
+ if(film.engine==='Gemini'){
+   const head={'Content-Type':'application/json','x-goog-api-key':key}
+   let res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':predictLongRunning',{method:'POST',signal,headers:head,
+     body:JSON.stringify({instances:[{prompt}],parameters:{aspectRatio:portrait?'9:16':'16:9'}})})
+   let op=await res.json().catch(()=>({}))
+   if(!res.ok||!op.name)fail(res,op)
+   while(!op.done){
+     if(Date.now()>until)throw Error('The video was not ready after ten minutes.')
+     await pause();progress('Making the video')
+     res=await fetch('https://generativelanguage.googleapis.com/v1beta/'+op.name,{headers:head,signal})
+     op=await res.json().catch(()=>({}))
+     if(!res.ok)fail(res,op)
+   }
+   if(op.error)fail(res,op)
+   const uri=op.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri
+   if(!/^https:\/\/generativelanguage\.googleapis\.com\//.test(uri||''))throw Error('Video creation failed: Gemini returned no video. The prompt may have been declined.')
+   const file=await fetch(uri,{headers:{'x-goog-api-key':key},signal})
+   if(!file.ok)throw Error('The video could not be downloaded (HTTP '+file.status+').')
+   return {data:Buffer.from(await file.arrayBuffer()),type:'video/mp4',model}
+ }
+ const head={Authorization:'Bearer '+key}
+ let res=await fetch('https://api.openai.com/v1/videos',{method:'POST',signal,headers:{...head,'Content-Type':'application/json'},body:JSON.stringify({model,prompt,size:portrait?'720x1280':'1280x720',seconds:String(length)})})
+ let job=await res.json().catch(()=>({}))
+ if(!res.ok||!job.id)fail(res,job)
+ while(job.status!=='completed'){
+   if(job.status==='failed')fail(res,job)
+   if(Date.now()>until)throw Error('The video was not ready after ten minutes.')
+   await pause();progress('Making the video'+(job.progress?' · '+job.progress+'%':''))
+   res=await fetch('https://api.openai.com/v1/videos/'+encodeURIComponent(job.id),{headers:head,signal})
+   job=await res.json().catch(()=>({}))
+   if(!res.ok)fail(res,job)
+ }
+ const file=await fetch('https://api.openai.com/v1/videos/'+encodeURIComponent(job.id)+'/content',{headers:head,signal})
+ if(!file.ok)throw Error('The video could not be downloaded (HTTP '+file.status+').')
+ return {data:Buffer.from(await file.arrayBuffer()),type:'video/mp4',model}
+}
 function attachmentKind(type){return /^image\/(png|jpeg|webp|gif)$/.test(type)?'images':type==='application/pdf'?'pdf':/^audio\/[\w.+-]+(;.*)?$/.test(type)?'audio':'files'}
 // How audio becomes text: Whisper on this computer (or the package's whisper.cpp server), or OpenAI.
 // Spoken answers, set on the Chat output: the device's own voices in the chat page, or OpenAI speech made on the
@@ -291,4 +370,4 @@ function attachmentParts(provider,list){
    return {type:'file',file:{filename:a.name,file_data:'data:application/pdf;base64,'+a.data}}
  })
 }
-if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,speechSettings,speakableText,synthesizeSpeech,speechPricePerChar,openaiVoices,withFileText,withTranscripts,checkAttachments,attachmentParts}
+if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,newestVideoModel,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,speechSettings,speakableText,synthesizeSpeech,speechPricePerChar,openaiVoices,withFileText,withTranscripts,checkAttachments,attachmentParts}

@@ -76,7 +76,7 @@ body.sideClosed #topName{display:block}
 .turn.user{display:flex;flex-direction:column;align-items:flex-end}
 .bubble{background:var(--user);border-radius:20px;padding:10px 16px;max-width:82%;white-space:pre-wrap;overflow-wrap:anywhere}
 .files{font-size:13px;color:var(--soft);margin-top:4px}
-.shot{display:block;margin:8px 0 4px}.shot img{display:block;max-width:min(100%,512px);border-radius:12px;border:1px solid var(--line)}
+.shot{display:block;margin:8px 0 4px}.clip{display:block;margin:8px 0 4px;max-width:min(100%,640px);border-radius:12px;border:1px solid var(--line);background:#000}.shot img{display:block;max-width:min(100%,512px);border-radius:12px;border:1px solid var(--line)}
 .heard{font-size:13px;color:var(--soft);margin-top:4px;max-width:85%;text-align:right;white-space:pre-wrap}
 #talk.rec{color:#c4434c}
 #mic.rec{color:#c4434c;gap:4px;font-size:13px;font-variant-numeric:tabular-nums}
@@ -261,6 +261,7 @@ function link(u,label){
  var file=u.indexOf(filePrefix)===0
  // Images the agent created or shared show in the answer, above their download link.
  if(file&&/\.(png|jpe?g|webp|gif)$/i.test(u))return '<a class="shot" href="'+esc(u)+'" target="_blank" rel="noopener"><img src="'+esc(u)+'" alt="" loading="lazy"></a><a href="'+esc(u)+'" download>'+label+'</a>'
+ if(file&&/\.mp4$/i.test(u))return '<video class="clip" src="'+esc(u)+'" controls playsinline preload="metadata"></video><a href="'+esc(u)+'" download>'+label+'</a>'
  return '<a href="'+esc(u)+'"'+(file?' download':' target="_blank" rel="noopener noreferrer"')+'>'+label+'</a>'
 }
 function markdown(text){

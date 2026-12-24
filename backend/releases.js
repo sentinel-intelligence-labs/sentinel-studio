@@ -283,7 +283,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      try{
        const file=workspaces().read(run,rest.map(decodeURIComponent).join('/'))
        const name=file.name.split('/').pop(),ext=(name.match(/\.([a-z0-9]+)$/i)?.[1]||'').toLowerCase()
-       const types={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',csv:'text/csv',json:'application/json',txt:'text/plain',md:'text/markdown',pdf:'application/pdf',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
+       const types={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp4:'video/mp4',csv:'text/csv',json:'application/json',txt:'text/plain',md:'text/markdown',pdf:'application/pdf',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
        res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Content-Disposition':(/^(png|jpe?g|webp|gif)$/.test(ext)?'inline':'attachment')+'; filename="'+name.replace(/[^\w.\- ]/g,'_')+'"','Content-Security-Policy':"sandbox; default-src 'none'"})
        return res.end(file.data)
      }catch{return json(404,{error:'File not found.'})}
@@ -293,7 +293,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(!admin&&!valid(id))return json(404,{error:'Unknown agent.'})
    if(network&&!read(id)?.share)return json(404,{error:'Unknown agent.'})
    if(!admin&&req.method==='GET'){
-     res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; media-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+     res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; media-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
      // The page draws charts in answers with the same code as Studio, inlined because the page allows inline scripts only.
      const charts=fs.readFileSync(path.join(__dirname,'..','web','runtime','chart.js'),'utf8')
      // The live version's chat page design, so the page looks right before it asks for the agent's details.

@@ -2,7 +2,7 @@
 // page, API, MCP endpoint, webhooks, single sign-on and trace export.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
-if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments,speechSettings,synthesizeSpeech,speechPricePerChar}=require('./attachments')
+if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments,speechSettings,synthesizeSpeech,speechPricePerChar}=require('./attachments')
 if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
@@ -56,7 +56,9 @@ function deploymentSpec(source,depth=0){
    // What the chat takes and returns besides text (see acceptedInputs).
    if(n.type==='input'&&Array.isArray(n.accepts))item.accepts=['images','pdf','files','audio'].filter(k=>n.accepts.includes(k))
    if(n.type==='input'&&['Whisper small','Whisper base','OpenAI'].includes(n.transcribe))item.transcribe=n.transcribe
-   if(n.type==='output'&&Array.isArray(n.returns))item.returns=['text',...['files','images'].filter(k=>n.returns.includes(k))]
+   if(n.type==='output'&&Array.isArray(n.returns))item.returns=['text',...['files','images','videos'].filter(k=>n.returns.includes(k))]
+   if(n.type==='output'&&['OpenAI','Gemini'].includes(n.film))item.film=n.film
+   if(n.type==='output'&&typeof n.filmModel==='string'&&/^[\w.:-]{1,80}$/.test(n.filmModel.trim()))item.filmModel=n.filmModel.trim()
    if(n.type==='output'&&['Z-Image Turbo','OpenAI','Gemini'].includes(n.draw))item.draw=n.draw
    if(n.type==='output'&&typeof n.drawModel==='string'&&/^[\w.:-]{1,80}$/.test(n.drawModel.trim()))item.drawModel=n.drawModel.trim()
    // Answers read aloud (see speechSettings).
@@ -155,6 +157,9 @@ function deploymentSpec(source,depth=0){
  // Images the agents create: OpenAI, Gemini, or a stable-diffusion.cpp server the package is pointed at.
  const draw=imageMaker(project)
  if(draw)requirements.add({OpenAI:'OPENAI_API_KEY',Gemini:'GEMINI_API_KEY'}[draw.engine]||'LOCAL_IMAGE_URL')
+ // Videos the agents create: OpenAI or Gemini.
+ const film=videoMaker(project)
+ if(film)requirements.add(film.engine==='Gemini'?'GEMINI_API_KEY':'OPENAI_API_KEY')
  // Answers read aloud with OpenAI speech.
  if(speechSettings(project)?.engine==='OpenAI')requirements.add('OPENAI_API_KEY')
  // Knowledge searched by meaning: the embedding and reranking servers the package is pointed at.
@@ -266,7 +271,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
        return (typeof agentTask==='function'?agentTask:require('./autonomy').agentTask)(job,{turn:r=>{state.hooks.thinking?.(n,0);return run.generate({...r,provider:job.provider,model:job.model,temperature:job.temperature,...(job.limit?{limit:job.limit}:{})})},
          // A local model sees images when its model server has a vision file: Studio checks; a package is told in LOCAL_MODEL_VISION.
          vision:job.provider==='On device'?(typeof env.localVision==='function'?env.localVision:env.LOCAL_MODEL_VISION==='1'):undefined,
-         workspaces:spec.workspaces,beforeTool:run.lookupStarted,tavily:env.TAVILY_API_KEY,github:env.GITHUB_TOKEN,hooks:state.hooks,signal:state.hooks.signal,fileUrl:spec.fileUrl,generateImage:(request,how,signal)=>generateImage(request,how,env,signal),emit,limits:spec.autonomyLimits,
+         workspaces:spec.workspaces,beforeTool:run.lookupStarted,tavily:env.TAVILY_API_KEY,github:env.GITHUB_TOKEN,hooks:state.hooks,signal:state.hooks.signal,fileUrl:spec.fileUrl,generateImage:(request,how,signal)=>generateImage(request,how,env,signal),generateVideo:(request,how,signal)=>generateVideo(request,how,env,signal),emit,limits:spec.autonomyLimits,
          // Whoever is chatting is asked (ask); a run with nobody to ask (schedule, webhook, app) gets 'unattended'. The
          // agent's Approvals setting decides when to ask, through the approve it gives the shell and the browser.
          ask:request=>state.live?.approve?state.live.approve(n,request):'unattended',
@@ -823,7 +828,7 @@ function createAgentServer(env,folder){
    })
  }
  function chatPage({res}){
-   res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; media-src blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
+   res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
    // Reading aloud follows the live workflow, which Studio may have replaced since the package was made.
    const speech=speechSettings(active.project),said=speech?JSON.stringify({engine:speech.engine==='OpenAI'?'server':'device',auto:!!speech.auto}).replace(/"/g,'&quot;'):''
    return res.end(String(page).replace(/data-speak="[^"]*"/,()=>'data-speak="'+said+'"'))
@@ -865,7 +870,7 @@ function createAgentServer(env,folder){
    let file
    try{file=active.workspaces.read(id,rest.map(decodeURIComponent).join('/'))}catch{return json(404,{error:'This file is not available. Files are kept for a day.'})}
    const name=file.name.split('/').pop(),ext=(name.match(/\.([a-z0-9]+)$/i)?.[1]||'').toLowerCase()
-   const types={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv',json:'application/json',txt:'text/plain',md:'text/markdown',png:'image/png',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
+   const types={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv',json:'application/json',txt:'text/plain',md:'text/markdown',png:'image/png',mp4:'video/mp4',pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
    res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Content-Disposition':'attachment; filename="'+name.replace(/[^\w.\- ]/g,'_')+'"','Content-Security-Policy':"sandbox; default-src 'none'"})
    return res.end(file.data)
  }

@@ -107,7 +107,7 @@ function agentFile({req,res,json}){
  try{
    const file=sandbox().read(id,rest.map(decodeURIComponent).join('/'))
    const name=file.name.split('/').pop(),ext=(name.match(/\.([a-z0-9]+)$/i)?.[1]||'').toLowerCase()
-   const types={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv',json:'application/json',txt:'text/plain',md:'text/markdown',png:'image/png',svg:'image/svg+xml',pdf:'application/pdf',html:'text/html',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
+   const types={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv',json:'application/json',txt:'text/plain',md:'text/markdown',png:'image/png',mp4:'video/mp4',svg:'image/svg+xml',pdf:'application/pdf',html:'text/html',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
    res.writeHead(200,{'Content-Type':(types[ext]||'application/octet-stream'),'Content-Disposition':'attachment; filename="'+name.replace(/[^\w.\- ]/g,'_')+'"','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'",'Cache-Control':'no-store'})
    return res.end(file.data)
  }catch(e){return json(404,{error:e.message})}
@@ -315,6 +315,8 @@ async function runAgent(c){
  }else if(!device&&!token)return json(400,{error:notConnected(provider)})
  // The project's image engine, checked the same way as in a deployment.
  const draw=b.draw&&remote.imageMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['images'],draw:b.draw.engine,drawModel:b.draw.model}]})
+ // The project's video engine, the same way.
+ const film=b.film&&remote.videoMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['videos'],film:b.film.engine,filmModel:b.film.model}]})
  const signal=AbortSignal.any([stopOnClose(res),AbortSignal.timeout(20*60*1000)])
  const env=await serviceEnv(teamOrigin)
  const hooks={builtin:(name,input)=>remote.builtinTool(name,input,signal),
@@ -338,10 +340,12 @@ async function runAgent(c){
  agentInboxes.set(run,inbox)
  line({event:{type:'run',id:run}})
  try{
-   const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model},
+   const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),...(film?{film}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model},
      {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,
      // Images the agent creates, with the engine the project's Chat output names: the keys in Studio, or Z-Image here.
      generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
+     // Videos the agent creates, with the key entered in Studio or saved on this computer.
+     generateVideo:(request,how,signal)=>remote.generateVideo(request,how,{OPENAI_API_KEY:typeof b.filmKey==='string'&&how.engine==='OpenAI'&&b.filmKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.filmKey==='string'&&how.engine==='Gemini'&&b.filmKey||saved('Gemini')||undefined},signal),
      vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
    const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
    line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})

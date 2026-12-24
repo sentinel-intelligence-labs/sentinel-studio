@@ -259,6 +259,22 @@ function runAutonomous(options){
        emit({type:'file',file:entry})
        return 'Created '+r.name+' ('+size(r.size)+') and shared it with the user.'+(caps.vision?' Look at it with view_image if you need to check it.':'')
      })
+   // Videos take a few minutes; the video is saved in videos/ and shared with the answer.
+   if(caps.film)add('generate_video','Create a short video from a description. Describe the scene, the subject and what happens, the camera movement, the style and the lighting, and any sound or speech. It takes a few minutes. The video is saved in your workspace under videos/ and shared with the user.',
+     object({prompt:str('What the video shows and how it moves, in detail'),shape:{type:'string',enum:['landscape','portrait'],description:'The video shape'},seconds:{type:'integer',enum:[4,8,12],description:'Length in seconds; not every model offers every length'},name:str('A short file name without extension, such as launch-teaser')}),
+     async i=>{
+       emit({type:'tool',name:'generate_video',input:{prompt:'Making the video'}})
+       const video=await caps.film({prompt:i.prompt,shape:i.shape,seconds:i.seconds})
+       const stem=String(i.name||'').toLowerCase().replace(/[^a-z0-9-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'video'
+       const taken=new Set(caps.files.list().map(f=>f.name))
+       let name='videos/'+stem+'.mp4'
+       for(let k=2;taken.has(name);k++)name='videos/'+stem+'-'+k+'.mp4'
+       const r=caps.files.write(name,video.data)
+       const entry={name:r.name,size:r.size,description:'',...(caps.fileUrl?{url:caps.fileUrl(r.name)}:{})}
+       files.push(entry)
+       emit({type:'file',file:entry})
+       return 'Created '+r.name+' ('+size(r.size)+') with '+video.model+' and shared it with the user.'
+     })
  }
  if(catalog.length){
    add('find_tools','Search Studio\'s other tools: '+catalog.slice(0,14).map(t=>t.name).join(', ')+(catalog.length>14?' and more':'')+'. Returns each match with its inputs, to use with call_tool.',
@@ -321,7 +337,8 @@ function runAutonomous(options){
    caps.search?'- To find data, search the web, then download it with fetch_url and save_as. Prefer sources that offer direct CSV or JSON downloads or free APIs without keys. After downloading, check the file (its first lines) before you rely on it. If a source fails, try another.':'',
    caps.runPython?'- Write Python for calculations, data processing and files such as Excel reports. Run it, read the output, fix errors and run again: for a longer program, save it with write_file, run it by path and fix it with edit_file. Check that results are plausible.\n'+(caps.dataLibs?'- The Python sandbox has no direct internet. It has NumPy, pandas and matplotlib: download data with fetch_url first, then analyse it with pandas, save charts with plt.savefig as PNG files, and write Excel files with pandas or openpyxl (native Excel charts). Do not spend steps exploring what is installed.'+(caps.codeTools?'\n- Your Python code can also use the web through Studio: import studio, then studio.web_search(query) returns results as text, studio.read_page(url) returns a page\'s whole text as readable text, studio.tables(url) returns its tables as rows with each cell\'s link (for lists such as Wikipedia tables), and studio.download(url, save_as) saves a file and returns its bytes. Use tables or read_page instead of parsing raw HTML. Use them to search, read several pages and compute in one program instead of one tool call per turn, for example to read a page and count or extract what you need. Print only the results you need, not whole pages.':''):'- The Python sandbox has no internet and no pandas, numpy or matplotlib: download data with fetch_url first, then use csv, statistics and openpyxl (Excel charts) in code. Do not spend steps exploring what is installed.'):'',
    '- Make independent calls in the same turn, such as downloading several files at once.',
-   caps.files&&caps.share===false?'- This chat returns '+(caps.draw?'text and images':'text only')+': put results in your answer, as text or tables, since '+(caps.draw?'other ':'')+'files cannot be sent.':'',
+   caps.files&&caps.share===false?'- This chat returns '+(caps.draw||caps.film?'text and '+[caps.draw&&'images',caps.film&&'videos'].filter(Boolean).join(' and '):'text only')+': put results in your answer, as text or tables, since '+(caps.draw||caps.film?'other ':'')+'files cannot be sent.':'',
+   caps.film?'- When the user asks for a video, clip or animation, create it with generate_video. It reaches the user with your answer; mention it in a sentence and do not paste links.':'',
    caps.draw?'- When the user asks for a picture, illustration or visual, create it with generate_image. It reaches the user with your answer; mention it in a sentence and do not paste links.':'',
    caps.files&&caps.share!==false?'- When the user asked for a file, create it in the workspace and share it with share_file. Preserve requested data types in structured files. Keep numeric values numeric and labels in separate fields. Verify the saved contents and types before sharing.':'',
    catalog.length?'- Studio has more tools (find_tools, call_tool). Use them when they fit better than code.':'',
@@ -825,7 +842,9 @@ async function agentTask(job,o){
      },
      skills:job.skills||[],fileUrl:name=>o.fileUrl(id,name),share:job.share,
      // Images the workflow returns, made with the engine its Chat output names.
-     draw:job.draw&&o.generateImage?request=>o.generateImage(request,job.draw,signal):undefined
+     draw:job.draw&&o.generateImage?request=>o.generateImage(request,job.draw,signal):undefined,
+     // Videos, made with the engine the Chat output names.
+     film:job.film&&o.generateVideo?(request,progress)=>o.generateVideo(request,job.film,signal,progress):undefined
    }
    if(caps.runPython&&packages.length){
      caps.packagePolicy=packages.includes('*')?'Any compatible PyPI wheel.':'Allowed: '+packages.join(', ')

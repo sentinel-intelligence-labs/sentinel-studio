@@ -1225,6 +1225,8 @@ async function* execute(question,history,hooks){
  const textOnly=(()=>{const out=graph.nodes.find(n=>n.type==='output');return Array.isArray(out?.returns)&&!out.returns.includes('files')})()
  // Images the agents create, when the Chat output returns them (imageMaker in attachments.js).
  const draw=(typeof imageMaker==='function'?imageMaker:require('./attachments').imageMaker)(graph)
+ // Videos the agents create, when the Chat output returns them (videoMaker in attachments.js).
+ const film=(typeof videoMaker==='function'?videoMaker:require('./attachments').videoMaker)(graph)
  // Facts the person shared in earlier chats arrive with the request: the chat page keeps them in the browser, where the
  // person can see and edit them. They go back with the answer when an agent learns or drops one.
  let facts=rememberedFacts(original.facts),learned=false
@@ -1536,7 +1538,7 @@ async function* execute(question,history,hooks){
          steps=Math.min(steps,left-1)
        }
        const rules=n.systemPrompt?.trim()
-       const result=await hooks.autonomous(n,{task:text,...(sees(text)?{images}:{}),...(attachedFiles&&String(text||'').includes(String(question).trim())?{files:attachedFiles}:{}),...(textOnly?{share:false}:{}),...(draw?{draw}:{}),hasRules:!!rules,history:remembers(n)?history.get(n.id)||[]:[],
+       const result=await hooks.autonomous(n,{task:text,...(sees(text)?{images}:{}),...(attachedFiles&&String(text||'').includes(String(question).trim())?{files:attachedFiles}:{}),...(textOnly?{share:false}:{}),...(draw?{draw}:{}),...(film?{film}:{}),hasRules:!!rules,history:remembers(n)?history.get(n.id)||[]:[],
          instructions:[n.role&&n.role!=='Custom'?'Role: '+n.role:'',n.instructions||'',rules?'\nMandatory agent rules for every response:\n'+rules+'\nCheck the final answer against these rules, including its exact format, before sending.' : ''].filter(Boolean).join('\n')+(keepsFacts(n)?factsNote(facts):''),
          skills:list.filter(s=>s.type==='skill'&&s.value==='Markdown instructions'&&s.guide?.trim()).map(s=>({name:s.name,description:s.description||'',guide:s.guide})),
          blocks:list.filter(t=>t.type==='tool'),
@@ -1670,7 +1672,7 @@ async function* execute(question,history,hooks){
    if(level!==levels.at(-1)&&hooks.afterStage)await hooks.afterStage(level,results,paths)
  }
  let final=results.get(levels.at(-1)[0].id)??clarification
- if(textOnly&&typeof final==='string')final=final.replace(/^Download · .+ → \/(?:agent-files|files)\/[a-f0-9]{32}\/(\S+)$\n?/gm,(line,file)=>draw&&/^images\/[\w-]+\.(png|jpg|webp)$/.test(file)?line:'').replace(/\n{3,}/g,'\n\n').trim()
+ if(textOnly&&typeof final==='string')final=final.replace(/^Download · .+ → \/(?:agent-files|files)\/[a-f0-9]{32}\/(\S+)$\n?/gm,(line,file)=>draw&&/^images\/[\w-]+\.(png|jpg|webp)$/.test(file)||film&&/^videos\/[\w-]+\.mp4$/.test(file)?line:'').replace(/\n{3,}/g,'\n\n').trim()
  return {answer:final,memory,...(learned?{facts}:{})}
 }
 // The items of a Repeat for each step: the elements of a JSON array (objects as JSON), otherwise one item per line.
