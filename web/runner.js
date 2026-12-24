@@ -445,7 +445,7 @@ function attachButton(project){
  const accepts=acceptedInputs(project)
  if(!accepts.length)return ''
  const names={images:'images',pdf:'PDF files',files:'files such as CSV or Excel',audio:'audio'}
- const types=accepts.includes('files')?'':[accepts.includes('images')?'image/png,image/jpeg,image/webp,image/gif':'',accepts.includes('pdf')?'application/pdf':'',accepts.includes('audio')?'audio/*':''].filter(Boolean).join(',')
+ const types=accepts.includes('files')?'':[accepts.includes('images')?'image/png,image/jpeg,image/webp,image/gif,video/*':'',accepts.includes('pdf')?'application/pdf':'',accepts.includes('audio')?'audio/*':''].filter(Boolean).join(',')
  const kinds=accepts.map(k=>names[k]),title='Attach '+(kinds.length>1?kinds.slice(0,-1).join(', ')+' or '+kinds.at(-1):kinds[0])+(accepts.includes('files')?', 25 MB in all':': up to four, 10 MB in all')
  return '<button class="outline iconOnly" id="attachData" aria-label="Attach files" title="'+esc(title)+'">'+icon('Paperclip',16)+'</button><input type="file" id="dataInput" '+(types?'accept="'+types+'" ':'')+'multiple hidden>'+
    (accepts.includes('audio')&&navigator.mediaDevices&&window.MediaRecorder?'<button class="outline iconOnly" id="recordVoice" aria-label="Record a voice message" title="Record a voice message">'+icon('Mic',16)+'</button>':'')
@@ -463,6 +463,13 @@ function dataAttachments(project){
  // Files chosen with the paperclip, or images pasted into the message, such as a copy from the Snipping Tool.
  const add=async list=>{
    for(let file of list){
+     // A video becomes contact sheets of its frames and its soundtrack, when the agent reads images, as on the chat page.
+     if(/^video\//.test(file.type)&&accepts.includes('images')){
+       const room=4-files.filter(f=>['images','pdf'].includes(attachmentKind(f.type))).length
+       if(room<1){toast('Attach up to four images or PDF files; a video takes one for each minute and a half.');continue}
+       try{const parts=await videoParts(file,room,accepts.includes('audio')&&files.filter(f=>attachmentKind(f.type)==='audio').length<3);await add([...parts.sheets,...(parts.sound?[parts.sound]:[])])}catch(e){toast(e.message)}
+       continue
+     }
      // The same rule as every deployment: what the Chat input accepts, up to four images or PDF files (10 MB).
      let kind=attachmentKind(file.type)
      const visual=files.filter(f=>['images','pdf'].includes(attachmentKind(f.type))),sounds=files.filter(f=>attachmentKind(f.type)==='audio')

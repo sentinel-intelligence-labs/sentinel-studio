@@ -642,7 +642,7 @@ function setAccepts(list){
  accepts=['images','pdf','files','audio'].filter(function(k){return list.indexOf(k)>=0})
  var input=by('files'),clip=input.parentNode,names=accepts.map(function(k){return kindNames[k]})
  clip.style.display=accepts.length?'':'none'
- input.accept=accepts.indexOf('files')>=0?'':[accepts.indexOf('images')>=0?'image/png,image/jpeg,image/webp,image/gif':'',accepts.indexOf('pdf')>=0?'application/pdf':'',accepts.indexOf('audio')>=0?'audio/*':''].filter(Boolean).join(',')
+ input.accept=accepts.indexOf('files')>=0?'':[accepts.indexOf('images')>=0?'image/png,image/jpeg,image/webp,image/gif,video/*':'',accepts.indexOf('pdf')>=0?'application/pdf':'',accepts.indexOf('audio')>=0?'audio/*':''].filter(Boolean).join(',')
  clip.title='Attach '+(names.length>1?names.slice(0,-1).join(', ')+' or '+names[names.length-1]:names[0])
  // Recording needs a microphone and a secure page (https, or this computer).
  by('mic').hidden=accepts.indexOf('audio')<0||!(navigator.mediaDevices&&window.MediaRecorder)
@@ -652,6 +652,17 @@ try{setAccepts(JSON.parse(by('files').dataset.accepts))}catch(e){}
 async function addFiles(list){
  var size=function(l){return l.reduce(function(n,a){return n+a.size},0)}
  for(var f of list){
+  // A video becomes contact sheets of its frames and its soundtrack, when the agent reads images.
+  if(/^video\//.test(f.type)&&accepts.indexOf('images')>=0){
+   var room=4-attachments.filter(function(a){return ['images','pdf'].indexOf(kindOf(a.type))>=0}).length
+   if(room<1){statusLine.textContent='Attach up to four images or PDF files; a video takes one for each minute and a half.';continue}
+   try{
+    statusLine.textContent='Preparing '+f.name+'…'
+    var parts=await videoParts(f,room,accepts.indexOf('audio')>=0&&attachments.filter(function(a){return kindOf(a.type)==='audio'}).length<3)
+    statusLine.textContent='';await addFiles(parts.sheets.concat(parts.sound?[parts.sound]:[]))
+   }catch(e){statusLine.textContent=e.message}
+   continue
+  }
   var kind=kindOf(f.type),visual=attachments.filter(function(a){return ['images','pdf'].indexOf(kindOf(a.type))>=0}),sounds=attachments.filter(function(a){return kindOf(a.type)==='audio'})
   if(accepts.indexOf(kind)>=0&&kind==='audio'){
    if(sounds.length>=3){statusLine.textContent='Attach up to three audio files or voice messages.';continue}
@@ -954,6 +965,50 @@ async function audioToWav(file){
  for(var i=0;i<pcm.length;i++){var v=Math.max(-1,Math.min(1,pcm[i]));out.setInt16(44+i*2,v<0?v*0x8000:v*0x7fff,true)}
  return new File([out.buffer],file.name.replace(/\.[^.]+$/,'')+'.wav',{type:'audio/wav'})
 }
+// A video as what any model that sees images can take: contact sheets of nine frames each, spread over the video and
+// marked with their time, and the soundtrack as 16 kHz WAV for transcription. room is how many sheets fit (a sheet
+// covers about a minute and a half); sound is false when the agent takes no audio or the video has none. Used by the
+// chat page and Studio's Test panel alike.
+async function videoParts(file,room,sound){
+ var bad=file.name+' could not be played. Attach MP4, WebM or MOV video.'
+ if(file.size>500e6)throw Error(file.name+' is larger than 500 MB. Shorten it, or split it into parts.')
+ var url=URL.createObjectURL(file),video=document.createElement('video')
+ video.muted=true;video.preload='auto';video.playsInline=true
+ var wait=function(name){return new Promise(function(ok,no){
+  var done=function(e){video.removeEventListener(name,done);video.removeEventListener('error',fail);ok(e)}
+  var fail=function(){video.removeEventListener(name,done);no(Error(bad))}
+  video.addEventListener(name,done);video.addEventListener('error',fail)})}
+ try{
+  var ready=wait('loadeddata');video.src=url;await ready
+  // A recording made in a browser may not state its length until the player looks for its end.
+  if(video.duration===Infinity){var end=wait('seeked');video.currentTime=1e7;await end}
+  var length=video.duration
+  if(!isFinite(length)||length<=0||!video.videoWidth)throw Error(bad)
+  if(length>600)throw Error(file.name+' is longer than ten minutes. Shorten it, or split it into parts.')
+  var count=Math.max(1,Math.min(room,Math.ceil(length/90))),frames=count*9,stem=file.name.replace(/\.[^.]+$/,'')
+  var scale=Math.min(1,512/video.videoWidth,512/video.videoHeight),w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale)
+  var clock=function(t){t=Math.floor(t);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')},sheets=[]
+  for(var s=0;s<count;s++){
+   var canvas=document.createElement('canvas'),g=canvas.getContext('2d'),first=0,last=0
+   canvas.width=w*3;canvas.height=h*3;g.fillStyle='#000';g.fillRect(0,0,canvas.width,canvas.height)
+   g.font='bold '+Math.max(14,Math.round(h/12))+'px sans-serif';g.textBaseline='top'
+   for(var i=0;i<9;i++){
+    var at=Math.min(length-0.05,length*(s*9+i+0.5)/frames),seek=wait('seeked')
+    video.currentTime=Math.max(0,at);await seek
+    var x=(i%3)*w,y=Math.floor(i/3)*h,label=clock(at),pad=Math.round(h/40)+2
+    g.drawImage(video,x,y,w,h)
+    var tw=g.measureText(label).width,th=Math.max(14,Math.round(h/12))
+    g.fillStyle='rgba(0,0,0,.7)';g.fillRect(x+pad,y+pad,tw+pad*2,th+pad*2);g.fillStyle='#fff';g.fillText(label,x+pad*2,y+pad*2)
+    if(i===0)first=at;last=at
+   }
+   var blob=await new Promise(function(ok){canvas.toBlob(ok,'image/jpeg',0.82)})
+   sheets.push(new File([blob],stem+' · frames '+clock(first)+'–'+clock(last)+'.jpg',{type:'image/jpeg'}))
+  }
+  var audio=null
+  if(sound)try{var wav=await audioToWav(file);audio=new File([wav],stem+' · sound.wav',{type:'audio/wav'})}catch(e){}
+  return {sheets:sheets,sound:audio,seconds:length}
+ }finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url)}
+}
 function pastedImages(data){
  var list=[],stamp=new Date().toTimeString().slice(0,8).replace(/:/g,''),items=(data&&data.items)||[]
  for(var i=0;i<items.length;i++){
@@ -1013,6 +1068,6 @@ function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pd
    .replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__STARTER_BUTTONS__',()=>starters.map(t=>'<button type="button" title="'+esc(t)+'">'+esc(t)+'</button>').join(''))
    .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts))).replace('__UILANG__',language)
    .replace('__SPEAK__',()=>speech?esc(JSON.stringify({engine:speech.engine==='OpenAI'?'server':'device',auto:!!speech.auto})):'')
-   .replace('/*SCRIPTS*/',()=>scripts+'\n'+(Object.keys(carried).length?[i18n.pickLanguage,i18n.textTranslator,i18n.translatePage].join('\n')+'\nvar chatPageText='+JSON.stringify(carried).replace(/</g,'\\u003c')+'\n':'')+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
+   .replace('/*SCRIPTS*/',()=>scripts+'\n'+(Object.keys(carried).length?[i18n.pickLanguage,i18n.textTranslator,i18n.translatePage].join('\n')+'\nvar chatPageText='+JSON.stringify(carried).replace(/</g,'\\u003c')+'\n':'')+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+videoParts.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
 }
 if(typeof module!=='undefined')module.exports={chatPage,pastedImages,chatStarters,answerSources,audioToWav}

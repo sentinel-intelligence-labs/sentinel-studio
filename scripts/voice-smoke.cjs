@@ -55,8 +55,31 @@ async function main(){
    await p.waitForFunction(()=>document.getElementById('status').textContent.startsWith('Listening'),null,{timeout:10000})
    await p.click('#talk')
    await p.waitForSelector('#talk[aria-pressed="false"]')
-   assert.deepEqual(errors,[])
    console.log('Live voice passed')
+   // A video, recorded here from a moving picture and a tone, becomes a contact sheet of its frames and its sound.
+   await p.evaluate(()=>setAccepts(['images','audio']))
+   assert.match(await p.getAttribute('#files','accept'),/video\/\*/)
+   await p.evaluate(async()=>{
+     const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180
+     const g=canvas.getContext('2d'),audio=new AudioContext(),tone=audio.createOscillator(),out=audio.createMediaStreamDestination()
+     tone.connect(out);tone.start()
+     const stream=new MediaStream([...canvas.captureStream(30).getVideoTracks(),...out.stream.getAudioTracks()])
+     const recorder=new MediaRecorder(stream,{mimeType:'video/webm'}),chunks=[]
+     recorder.ondataavailable=e=>chunks.push(e.data)
+     const began=performance.now(),paint=()=>{const t=performance.now()-began;g.fillStyle='hsl('+(t/10%360)+',80%,50%)';g.fillRect(0,0,320,180);if(t<2500)requestAnimationFrame(paint)}
+     paint();recorder.start()
+     await new Promise(r=>setTimeout(r,2500));await new Promise(r=>{recorder.onstop=r;recorder.stop()})
+     tone.stop();audio.close()
+     await addFiles([new File(chunks,'Clip.webm',{type:'video/webm'})])
+   })
+   await p.waitForFunction(()=>attachments.length===2,null,{timeout:20000})
+   const parts=await p.evaluate(()=>attachments.map(a=>({name:a.name,type:a.type,size:a.size})))
+   assert.equal(parts[0].type,'image/jpeg');assert.match(parts[0].name,/^Clip · frames 0:00–0:02\.jpg$/);assert.ok(parts[0].size>2000)
+   assert.deepEqual([parts[1].type,parts[1].name],['audio/wav','Clip · sound.wav'])
+   const sheet=await p.evaluate(()=>new Promise(ok=>{const i=new Image();i.onload=()=>ok([i.width,i.height]);i.src='data:image/jpeg;base64,'+attachments[0].data}))
+   assert.deepEqual(sheet,[960,540])
+   assert.deepEqual(errors,[])
+   console.log('Video attachment passed')
  }finally{
    await browser?.close();server?.close();whisper?.close()
    fs.rmSync(dir,{recursive:true,force:true,maxRetries:5})
