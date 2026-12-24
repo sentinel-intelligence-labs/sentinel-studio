@@ -1,6 +1,6 @@
 # Sentinel Studio user guide
 
-**Windows:** Extract the full Windows ZIP and double-click **Start Sentinel Studio.cmd**. **macOS:** Unpack the macOS package (Apple silicon or Intel), right-click **Start Sentinel Studio.command** and choose **Open**; the package is not signed, so macOS asks once. **Linux:** Unpack the Linux package (x64 or arm64) with `tar -xzf` and run `./start-sentinel-studio.sh`. Keep the launcher open while using the app, or choose **Settings → Run in the background** (see [Keep Studio running](#keep-studio-running)). No separate Node.js installation is needed.
+**Windows:** Extract the full Windows ZIP and double-click **Start Sentinel Studio.cmd**. **macOS:** Unpack the macOS package (Apple silicon or Intel), right-click **Start Sentinel Studio.command** and choose **Open**; the package is not signed, so macOS asks once. **Linux:** Unpack the Linux package (x64 or arm64) with `tar -xzf` and run `./start-sentinel-studio.sh`. Keep the launcher open while using the app, or choose **Settings → Keep Studio running** (see [Keep Studio running](#keep-studio-running)). No separate Node.js installation is needed.
 
 **Docker:** Build the image from the repository (`docker build -t sentinel-studio .`) and run it with `docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio`. Open the link with `?access=…` that the container prints; it sets a cookie, so later visits need no link. Set STUDIO_ACCESS_TOKEN (at least 24 characters) to choose the token. Keep the `127.0.0.1:` prefix and the same port on both sides: this is Studio for one person, with that person's keys and shell, not a team server. Local models run on the processor unless you pass a graphics card to the container.
 
@@ -187,11 +187,18 @@ Select Step through this run before sending a test message to pause between stag
 
 ## Keep Studio running
 
-Schedules, triggers, chat apps such as Telegram, and shared links work only while Studio runs. Choose **Settings → Run in the background**:
+Studio is a program on your computer; the browser page only shows it, so closing the page never stops Studio. Schedules, triggers, chat apps such as Telegram, and shared links work while the program runs. It runs in one of two ways:
 
-- **Start Studio in the background when I sign in** starts Studio without a window each time you sign in to the computer. On Windows this is a file in your Startup folder, on macOS a login item in ~/Library/LaunchAgents, and on Linux an autostart entry in ~/.config/autostart. Clear the option to remove it.
-- **Move to the background now** starts a copy without a window, which takes over from the one in the launcher window; the page reloads when it is ready, and the launcher window closes.
-- **Quit Studio** stops Studio wherever it runs. Start it again with the Start file. If Studio is already running, the Start file only opens it in your browser.
+| Studio runs | It stops when |
+|---|---|
+| **In a window**: the Sentinel Studio window that opens when you double-click the Start file | You close that window, press Ctrl+C in it, or choose **Stop Studio** |
+| **In the background**: no window | You choose **Stop Studio**, or shut down or sign out of the computer |
+
+**Settings → Keep Studio running** shows which one it is, and:
+
+- **Keep running without the window** closes the window while Studio carries on in the background. The page reloads when it is ready.
+- **Start Studio in the background each time I sign in to this computer** starts it without a window at every sign-in. On Windows this is a file in your Startup folder, on macOS a login item in ~/Library/LaunchAgents, and on Linux an autostart entry in ~/.config/autostart. Clear the option to remove it.
+- **Stop Studio** stops it completely, after you confirm. Start it again with the Start file; if Studio is already running, the Start file only opens it in your browser.
 
 Starting at sign-in and running without a window need the downloaded package; a copy run from source keeps its terminal.
 

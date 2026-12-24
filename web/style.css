@@ -772,3 +772,5 @@ body.running :is(#panel,#settings) #compose .example,body.running :is(#panel,#se
 #designPage{display:inline-flex;align-items:center;gap:6px}
 .factRow input{flex:1;min-width:0;font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line,#e5e7eb);border-radius:6px}
 .enterpriseCard b span.catalogState{margin-left:auto;background:#e7f6ee;color:#0b6b3a;border-radius:999px;padding:2px 8px}.enterpriseCard b span.catalogState.update{background:#fff4e0;color:#8a4b00}
+.runState{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:#e9f7ef;color:#0b6b3a;margin:4px 0 10px}.runState svg{flex:none;margin-top:1px}.runState b{display:block;font-size:15px}.runState small{display:block;color:#33483c;font-size:13px;line-height:1.5;margin-top:2px}.runState.stopped{background:#fdecec;color:#a32d35}.runState.stopped small{color:#5e3a3d}button.primary.danger{background:#c4434c;border-color:#c4434c;color:#fff}
+#backgroundBox h3{margin:20px 0 6px}#backgroundBox p{margin:6px 0}
