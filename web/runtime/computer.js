@@ -74,19 +74,25 @@ while($null -ne ($line=[Console]::In.ReadLine())){
  }catch{Out-Line @{error=$_.Exception.Message}}
 }`
  const exe=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe')
- let child=null,buffer='',waiting=[]
+ // One helper process at a time, each with its own answers, so a closed one never touches the next.
+ let helper=null
  function start(){
-   child=spawn(exe,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],{windowsHide:true,stdio:['pipe','pipe','pipe']})
-   child.stdout.setEncoding('utf8')
-   child.stdout.on('data',d=>{buffer+=d;let at;while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at).trim();buffer=buffer.slice(at+1);if(line.startsWith('{'))waiting.shift()?.(line)}})
-   child.on('exit',()=>{child=null;for(const w of waiting.splice(0))w(JSON.stringify({error:'The screen helper stopped.'}))})
+   const proc=spawn(exe,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],{windowsHide:true,stdio:['pipe','pipe','pipe']})
+   const me={proc,buffer:'',waiting:[]}
+   proc.stdout.setEncoding('utf8')
+   proc.stdout.on('data',d=>{me.buffer+=d;let at;while((at=me.buffer.indexOf('\n'))>=0){const line=me.buffer.slice(0,at).trim();me.buffer=me.buffer.slice(at+1);if(line.startsWith('{'))me.waiting.shift()?.(line)}})
+   proc.on('exit',()=>{if(helper===me)helper=null;for(const w of me.waiting.splice(0))w(JSON.stringify({error:'The screen helper stopped.'}))})
+   proc.stdin.on('error',()=>{})
+   return me
  }
  function call(command){
-   if(!child)start()
+   helper??=start()
+   const me=helper
    return new Promise((resolve,reject)=>{
      const timer=setTimeout(()=>reject(Error('The screen helper did not answer.')),30000)
-     waiting.push(line=>{clearTimeout(timer);const r=JSON.parse(line);r.error?reject(Error(r.error)):resolve(r)})
-     child.stdin.write(JSON.stringify(command)+'\n')
+     me.waiting.push(line=>{clearTimeout(timer);const r=JSON.parse(line);r.error?reject(Error(r.error)):resolve(r)})
+     // Plain ASCII on the pipe: PowerShell reads it in the console's code page, and JSON's \u escapes survive any.
+     me.proc.stdin.write(JSON.stringify(command).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))+'\n')
    })
  }
  const vk={ctrl:0x11,shift:0x10,alt:0x12,meta:0x5b,enter:0x0d,tab:0x09,escape:0x1b,backspace:0x08,delete:0x2e,space:0x20,up:0x26,down:0x28,left:0x25,right:0x27,home:0x24,end:0x23,pageup:0x21,pagedown:0x22,insert:0x2d}
@@ -106,7 +112,7 @@ while($null -ne ($line=[Console]::In.ReadLine())){
    scroll:(x,y,dx,dy)=>call({op:'mouse',x,y,flags:dy?[0x800]:[0x1000],data:dy?-dy*120:dx*120}),
    type:text=>call({op:'type',text}),
    keys:list=>call({op:'keys',keys:list.map(k=>({vk:code1(k),ext:extended.has(k)?1:0}))}),
-   close(){child?.stdin.end();child?.kill();child=null}
+   close(){const me=helper;helper=null;if(me){me.proc.stdin.end();me.proc.kill()}}
  }
 }
 
