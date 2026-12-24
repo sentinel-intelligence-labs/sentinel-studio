@@ -608,9 +608,9 @@ function show(id,details=true){
  let html=field('name',(k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' name',n.name)
  if(k==='agent'){
  if(n.behavior==='Supervisor'&&modelFor(n)!==models[0]&&!n.noMemory)html+='<label class="check"><input type="checkbox" data-block="teamMemory" '+(n.teamMemory?'checked':'')+'>Share recent findings between specialists across turns</label>'
- html+=agentFields(n)+(modelFor(n)!==models[0]&&a.some(c=>c.type==='knowledge')&&n.output!=='JSON'?'<label class="check"><input type="checkbox" data-block="requireEvidence" '+(n.requireEvidence?'checked':'')+'>Require a citation for document answers. Show matching passages if the answer lacks a valid citation.</label>':'')+resourcePanel(n)+'<div class="advancedOnly">'+orchestrationOptions(n)+agentOptions(n)+'</div>'+
+ html+=agentFields(n)+(modelFor(n)!==models[0]&&a.some(c=>c.type==='knowledge')&&n.output!=='JSON'?'<label class="check"><input type="checkbox" data-block="requireEvidence" '+(n.requireEvidence?'checked':'')+'>Require a citation for document answers. Show matching passages if the answer lacks a valid citation.</label>':'')+resourcePanel(n)+(n.behavior==='Supervisor'?'':repeatFields(n))+'<div class="advancedOnly">'+orchestrationOptions(n)+agentOptions(n)+'</div>'+
    '<p class="simpleOnly modeHint"><button class="link" id="showAdvanced">Show advanced settings</button></p>'
- }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p>'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="primary full">Edit and test steps</button>'
+ }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p>'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="primary full">Edit and test steps</button>'+(k==='function'?repeatFields(n):'')
  else if(k==='decision'||k==='tool'||k==='skill'||k==='approval')html+=workflowFields(n)
  else if(k==='action')html+=actionFields(n)
  else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents · text, PDF, Word, Excel, PowerPoint, HTML, CSV or images<input id="upload" type="file" multiple accept="'+noteAccept+'"></label><p id="uploadStatus" class="hint" role="status"></p>'+
@@ -637,6 +637,7 @@ function show(id,details=true){
  }
  bindWorkflowFields(n,p)
  bindCasePanel(n,p)
+ bindRepeat(n,p)
  if(agent){
    bindResources(n,p)
    if(p.querySelector('.rolePicker'))bindRolePicker(p.querySelector('.rolePicker'))
@@ -1238,6 +1239,31 @@ function recipeEditor(type,point,n){
  $('recipeName').focus()
 }
 
+// Repeat for each item and If it fails, for agents and function steps (repeated in engine.js).
+function repeatFields(n){
+ const tries=Number(n.retries)||0,carry=n.onError==='Continue'
+ const state=n.each||tries||carry?'On':'Optional'
+ return '<details class="repeatSettings"'+(n.each||tries||carry?' open':'')+'><summary>Repeat and failures <span>'+state+'</span></summary>'+
+ '<label class="check"><input type="checkbox" id="eachToggle" '+(n.each?'checked':'')+'><span><b>Repeat for each item</b><small>Runs this step once for each line of its input, or each element of a JSON list. The answers come back together, and as a list in the items field.</small></span></label>'+
+ (n.each?'<div class="row"><label class="field">Most items<input type="number" min="1" max="500" data-repeat="eachLimit" value="'+esc(n.eachLimit||50)+'"></label><label class="field">At the same time<input type="number" min="1" max="10" data-repeat="eachParallel" value="'+esc(n.eachParallel||3)+'"></label></div>':'')+
+ '<label class="field">If it fails, try again<select data-repeat="retries">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+(tries===v?' selected':'')+'>'+['No','Once','Twice','Three times'][v]+'</option>').join('')+'</select></label>'+
+ '<label class="field">If it still fails<select data-repeat="onError"><option value="Stop">Stop the run</option><option value="Continue"'+(carry?' selected':'')+'>Continue with the error</option></select><small>'+
+ (carry?'The step answers with the error and sets the fields failed and error. A Decision can route on failed.':'The run stops and shows the error.')+'</small></label></details>'
+}
+function bindRepeat(n,p){
+ if($('eachToggle'))$('eachToggle').onchange=e=>{
+   checkpoint()
+   if(e.target.checked)n.each=true;else{delete n.each;delete n.eachLimit;delete n.eachParallel}
+   save();show(n.id)
+ }
+ const plain={eachLimit:'50',eachParallel:'3',retries:'0',onError:'Stop'}
+ p.querySelectorAll('[data-repeat]').forEach(el=>el.onchange=()=>{
+   const key=el.dataset.repeat,v=el.value.trim()
+   checkpoint()
+   if(!v||v===plain[key])delete n[key];else n[key]=key==='onError'?v:Number(v)
+   save();show(n.id)
+ })
+}
 function concealed(n){
  return $('compactView').getAttribute('aria-pressed')==='true'&&mode==='edit'&&config(n)&&n.id!==selected&&graph.edges.some(([id])=>id===n.id)
 }

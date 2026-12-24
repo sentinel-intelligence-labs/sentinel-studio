@@ -64,6 +64,8 @@ function deploymentSpec(source,depth=0){
    }
    if(n.type==='action'){for(const key of ['credential','to','subject'])if(n[key])item[key]=String(n[key]);if(n.confirm===false)item.confirm=false}
    if(n.type==='function'||n.type==='tool'&&n.value==='Custom tool')item.steps=n.steps?.map(s=>({op:s.op,a:s.a,b:s.b}))
+   // Repeat for each item and If it fails.
+   if(['agent','function'].includes(n.type)){if(n.each)item.each=true;for(const key of ['eachLimit','eachParallel','retries','onError'])if(n[key]!=null&&n[key]!=='')item[key]=String(n[key])}
    if(n.type==='tool'&&n.value==='Case check'&&n.combineLimits)item.combineLimits=true
    if(n.type==='tool'&&n.value==='MCP tool'){item.mcpName=String(n.mcpName||'');if(n.params)item.params=String(n.params)}
    if(n.type==='tool'&&n.value==='Plugin'){
@@ -887,7 +889,7 @@ function createAgentServer(env,folder){
    c.who='sso:'+user
  }
  // The deployment as Studio's Deploy panel shows it.
- const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:8,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
+ const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:9,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
    configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),...[...new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))].sort().map(n=>'STUDIO_MCP_SERVER_'+n+'_URL'),...Object.keys(env).filter(k=>/^STUDIO_DB_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),'GITHUB_TOKEN','STUDIO_GOOGLE_CLIENT_ID','STUDIO_GOOGLE_CLIENT_SECRET','STUDIO_GOOGLE_REFRESH_TOKEN','STUDIO_MICROSOFT_CLIENT_ID','STUDIO_MICROSOFT_REFRESH_TOKEN','STUDIO_NOTION_TOKEN','STUDIO_ATLASSIAN_URL','STUDIO_ATLASSIAN_EMAIL','STUDIO_ATLASSIAN_TOKEN'].filter(k=>settingPresent(env,k))})
  function transcripts({req,res,json}){

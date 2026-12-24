@@ -924,6 +924,21 @@
   "Add to task": "添加到任务",
   "Cached input price, $ per 1M tokens (optional)": "缓存输入价格，每 100 万 token 美元（可选）",
   "The agent read your message": "智能体已读取您的消息",
-  "The message could not be added. Try again.": "无法添加该消息，请重试。"
+  "The message could not be added. Try again.": "无法添加该消息，请重试。",
+  "Repeat and failures": "重复与失败处理",
+  "On": "已开启",
+  "Repeat for each item": "对每一项重复运行",
+  "Runs this step once for each line of its input, or each element of a JSON list. The answers come back together, and as a list in the items field.": "对输入的每一行或 JSON 列表中的每个元素各运行一次此步骤。结果会合并返回，并以列表形式放在 items 字段中。",
+  "Most items": "最多项数",
+  "At the same time": "同时运行",
+  "If it fails, try again": "失败时重试",
+  "Once": "1 次",
+  "Twice": "2 次",
+  "Three times": "3 次",
+  "If it still fails": "仍然失败时",
+  "Stop the run": "停止运行",
+  "Continue with the error": "带着错误继续",
+  "The step answers with the error and sets the fields failed and error. A Decision can route on failed.": "此步骤以错误信息作答，并设置 failed 和 error 字段。决策节点可以按 failed 分流。",
+  "The run stops and shows the error.": "运行停止并显示错误。"
  }
 }

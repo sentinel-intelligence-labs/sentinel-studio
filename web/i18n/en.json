@@ -924,6 +924,21 @@
   "Add to task": "Add to task",
   "Cached input price, $ per 1M tokens (optional)": "Cached input price, $ per 1M tokens (optional)",
   "The agent read your message": "The agent read your message",
-  "The message could not be added. Try again.": "The message could not be added. Try again."
+  "The message could not be added. Try again.": "The message could not be added. Try again.",
+  "Repeat and failures": "Repeat and failures",
+  "On": "On",
+  "Repeat for each item": "Repeat for each item",
+  "Runs this step once for each line of its input, or each element of a JSON list. The answers come back together, and as a list in the items field.": "Runs this step once for each line of its input, or each element of a JSON list. The answers come back together, and as a list in the items field.",
+  "Most items": "Most items",
+  "At the same time": "At the same time",
+  "If it fails, try again": "If it fails, try again",
+  "Once": "Once",
+  "Twice": "Twice",
+  "Three times": "Three times",
+  "If it still fails": "If it still fails",
+  "Stop the run": "Stop the run",
+  "Continue with the error": "Continue with the error",
+  "The step answers with the error and sets the fields failed and error. A Decision can route on failed.": "The step answers with the error and sets the fields failed and error. A Decision can route on failed.",
+  "The run stops and shows the error.": "The run stops and shows the error."
  }
 }

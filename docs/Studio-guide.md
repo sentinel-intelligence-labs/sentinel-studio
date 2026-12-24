@@ -579,6 +579,14 @@ Types are text, list, number and yes/no. Studio asks the model for exactly these
 
 A **Decision** after an agent with fields can route on a field instead of the message topic. In the Decision's settings, set **Route by** to the field, then enter the value for each path, such as yes or no. Separate several values with commas and use * for a fallback. Several paths can match the same value, so one answer can start two branches.
 
+### Repeat for each item
+
+An agent or function step can run once for each item of its input. Open **Repeat and failures** in its settings and turn on **Repeat for each item**. The items are the elements of a JSON list, such as the list a structured-output agent writes, or otherwise the lines of the input. **Most items** stops the run with a clear message when more arrive (50 by default, up to 500), and **At the same time** sets how many run together (3 by default, up to 10; autonomous agents take one at a time). The answers come back in item order under a heading for each item, or as a JSON list for agents with structured output. Later steps can also take the **items** field, a JSON list of the answers. Each item counts toward the run's model and tool limits.
+
+### When a step fails
+
+In the same section, **If it fails, try again** runs a failed agent or function step up to three more times, waiting a little longer each time. **If it still fails** chooses what happens next. **Stop the run** is the default. **Continue with the error** makes the step answer with the error and set two fields: **failed** (yes or no) and **error**. Put a Decision after the step that routes on failed to send failures down their own path, for example to a person or a message. With Repeat for each item, a failed item gets the error as its answer and the other items still run. Stops, limits and actions the person did not allow are never tried again.
+
 ### Workflows as tools
 
 Any project can be a tool for another. Add **Tools → Workflow**, choose the project and describe when to use it. The agent sends the workflow one task and gets back its final answer. The called workflow keeps its own models, tools, notes and limits. Its model and tool calls also count toward the calling run's limits. Workflows nest up to three levels. A workflow used as a tool can't contain a human approval step or call itself. Deploying a project includes every workflow it calls.

@@ -45,6 +45,21 @@ if(!await p.locator('#library').isVisible()||await p.locator('#settings').isVisi
 for(const id of ['#models','#security','#templates','#help'])await modal(id)
 await menu('Settings','Resource library');await c('#modal .close')
 await c('#inspect')
+// Repeat and failures: the settings change the agent and show their extra fields.
+{
+ const agentValues=()=>p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');return [a.each,a.retries,a.onError]})
+ await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='agent').id))
+ await c('#settings .repeatSettings summary')
+ await p.check('#eachToggle')
+ assert.ok(await p.isVisible('#settings [data-repeat=eachLimit]'))
+ await p.selectOption('#settings [data-repeat=retries]','2')
+ await p.selectOption('#settings [data-repeat=onError]','Continue')
+ assert.deepEqual(await agentValues(),[true,2,'Continue'])
+ await p.uncheck('#eachToggle')
+ await p.selectOption('#settings [data-repeat=retries]','0')
+ await p.selectOption('#settings [data-repeat=onError]','Stop')
+ assert.deepEqual(await agentValues(),[undefined,undefined,undefined])
+}
 for(const id of ['#browseResources','#setModel'])await modal(id)
 // Exercise layout and editing in a disposable tab without running the model.
 {

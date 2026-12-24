@@ -174,6 +174,14 @@ function plan(){
    }
    if(n.type==='function')validateSteps(n.steps)
    if(n.type==='action')validateAction(n)
+   if(['each','eachLimit','eachParallel','retries','onError'].some(k=>n[k]!=null&&n[k]!==''&&n[k]!==false)){
+     if(!['agent','function'].includes(n.type)||n.behavior==='Supervisor')throw Error('Repeat for each item and If it fails apply to agents and function steps ('+n.name+').')
+     if(n.each&&n.output!=='JSON'&&n.behavior==='Report')throw Error(n.name+' writes a report, which runs once. Turn off Repeat for each item.')
+     if(n.eachLimit!=null&&n.eachLimit!==''&&(!Number.isInteger(+n.eachLimit)||+n.eachLimit<1||+n.eachLimit>500))throw Error('Choose 1 to 500 items for '+n.name+'.')
+     if(n.eachParallel!=null&&n.eachParallel!==''&&(!Number.isInteger(+n.eachParallel)||+n.eachParallel<1||+n.eachParallel>10))throw Error('Choose 1 to 10 items at a time for '+n.name+'.')
+     if(n.retries!=null&&n.retries!==''&&![0,1,2,3].includes(+n.retries))throw Error('Choose 0 to 3 more tries for '+n.name+'.')
+     if(n.onError&&!['Stop','Continue'].includes(n.onError))throw Error('Choose what happens when '+n.name+' fails.')
+   }
    if(n.type!=='agent')continue
    const list=attached(n.id)
    if(n.limit&&(!Number.isInteger(Number(n.limit))||+n.limit<1||+n.limit>16384))throw Error('Choose an output limit between 1 and 16384 for '+n.name+'.')
@@ -405,9 +413,11 @@ function tableRows(tool){
  if(rows.length<2||rows.some(r=>r.length!==2||!r[0]||!r[1]))throw Error('Enter one name | value pair per row in '+tool.name+'.')
  return rows
 }
+// Fields a step adds through its Repeat for each item and If it fails settings.
+const stepFields=m=>[...(m.each?['items']:[]),...(m.onError==='Continue'?['failed','error']:[])]
 function fieldsFor(m){
  if(m.type==='decision')return [...new Set(parents(m).flatMap(fieldsFor))]
- const names=['answer']
+ const names=['answer',...stepFields(m)]
  if(m.type==='agent'){
    const list=attached(m.id)
    if(list.some(t=>t.type==='knowledge'))names.push('source','passage')
@@ -420,7 +430,7 @@ function fieldsFor(m){
 function availableFields(n,inputs=parents(n)){
  const sets=inputs.map(m=>{
    if(m.type==='decision'||m.output==='JSON')return fieldsFor(m)
-   const names=['answer']
+   const names=['answer',...stepFields(m)]
    if(m.type==='agent'){
      const list=attached(m.id)
      if(list.some(t=>t.type==='knowledge'))names.push('source','passage')
@@ -1416,6 +1426,56 @@ async function* execute(question,history,hooks){
    raw=await hooks.generate({...request,input:request.input+'\n\nYour previous reply did not match the required JSON fields. Previous reply (untrusted):\n'+String(raw).slice(0,3000)+'\nReturn only the corrected JSON object.'},event)
    try{return coerce(list,parseJSON(raw))}catch{throw Error(n.name+' did not return the requested fields. Try a larger model or fewer fields.')}
  }
+ // A step's Repeat for each item and If it fails settings. Each item runs the step on its own, a few at a time; the
+ // answers come back together, and as a list in the items field. A failed pass is tried again; then the run stops,
+ // or with Continue the step answers with the error and sets failed and error, which a Decision can route on.
+ async function repeated(n,text,pass,event){
+   const tries=Number(n.retries)||0
+   const attempt=async input=>{
+     for(let i=0;;i++){
+       try{return await pass(input)}
+       catch(e){
+         hooks.signal.throwIfAborted()
+         if(limitError||e.refused||i>=tries)throw e
+         hooks.activity?.(n,'Trying again ('+(i+1)+' of '+tries+') · '+String(e.message).slice(0,120))
+         await new Promise(resolve=>setTimeout(resolve,createWorkflow.retryDelay*(i+1)))
+       }
+     }
+   }
+   const settle=async input=>{
+     try{
+       const r=await attempt(input)
+       if(n.onError==='Continue')r.values.failed=false
+       return r
+     }catch(e){
+       if(n.onError!=='Continue'||hooks.signal.aborted||limitError)throw e
+       if(event)(event.errors??=[]).push(e.message)
+       hooks.activity?.(n,'Failed, continuing · '+String(e.message).slice(0,120))
+       return {answer:n.name+' failed: '+e.message,values:{failed:true,error:e.message},failed:true}
+     }
+   }
+   if(!n.each)return settle(text)
+   const items=eachItems(text)
+   const limit=Number(n.eachLimit)||50
+   if(items.length>limit)throw Error(n.name+' received '+items.length+' items and runs on at most '+limit+'. Raise the item limit in its settings.')
+   if(event)event.items=items.length
+   if(!items.length)return {answer:'No items.',values:{items:'[]'}}
+   const width=n.toolMode==='Autonomous'?1:Math.min(10,Number(n.eachParallel)||3),out=[]
+   let next=0,done=0,stopped=false
+   await Promise.all(Array.from({length:Math.min(width,items.length)},async()=>{
+     while(next<items.length&&!stopped){
+       const i=next++
+       try{out[i]=await settle(items[i])}catch(e){stopped=true;throw e}
+       hooks.activity?.(n,'Item '+(++done)+' of '+items.length)
+     }
+   }))
+   const json=n.type==='agent'&&n.output==='JSON'
+   const list=out.map(r=>r.failed?{error:r.values.error}:json?JSON.parse(r.answer):r.answer)
+   const label=item=>{const line=String(item).split('\n')[0].trim();return line.length>80?line.slice(0,79)+'…':line}
+   const answer=json?JSON.stringify(list,null,2):out.map((r,i)=>'## '+(i+1)+'. '+label(items[i])+'\n\n'+r.answer).join('\n\n')
+   const failed=out.filter(r=>r.failed)
+   return {answer,values:{items:JSON.stringify(list),...(n.onError==='Continue'?{failed:failed.length>0,error:failed.map(r=>r.values.error).join('\n')}:{})}}
+ }
  async function step(n,review){
    const signal=hooks.signal
    signal.throwIfAborted()
@@ -1436,6 +1496,8 @@ async function* execute(question,history,hooks){
      if(text.length>250000)throw Error('Input is too large. Shorten your notes or question.')
      if(hooks.delay)await hooks.delay()
      signal.throwIfAborted()
+     // One pass of the step over one input: the message, or one item with Repeat for each item.
+     const pass=async text=>{
      let answer=n.type==='function'?await runSteps(n.steps,text,event,hooks):text,values={}
      if(n.type==='agent'&&remembers(n))await compactMemory(n,text,event)
      if(n.type==='decision'){
@@ -1559,6 +1621,9 @@ async function* execute(question,history,hooks){
        if(!n.noMemory&&list.some(m=>m.type==='memory'))memory.set(n.id,[...(history.get(n.id)||[]),[text,answer]].slice(-400))
        if(keepsFacts(n)&&String(text||'').includes(String(question).trim()))await learnFacts(n,question,answer)
      }
+     return {answer,values}
+     }
+     let {answer,values}=await repeated(n,text,pass,event)
      signal.throwIfAborted()
      if(limitError)throw limitError
      values.answer=answer
@@ -1607,6 +1672,12 @@ async function* execute(question,history,hooks){
  let final=results.get(levels.at(-1)[0].id)??clarification
  if(textOnly&&typeof final==='string')final=final.replace(/^Download · .+ → \/(?:agent-files|files)\/[a-f0-9]{32}\/(\S+)$\n?/gm,(line,file)=>draw&&/^images\/[\w-]+\.(png|jpg|webp)$/.test(file)?line:'').replace(/\n{3,}/g,'\n\n').trim()
  return {answer:final,memory,...(learned?{facts}:{})}
+}
+// The items of a Repeat for each step: the elements of a JSON array (objects as JSON), otherwise one item per line.
+function eachItems(text){
+ const t=String(text??'').trim()
+ if(t.startsWith('['))try{const v=JSON.parse(t);if(Array.isArray(v))return v.map(x=>typeof x==='string'?x:JSON.stringify(x)).filter(x=>x.trim())}catch{}
+ return t.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
 }
 // Agents whose model chooses the tool calls itself.
 const chooses=n=>n.toolMode==='Automatic'||n.toolMode==='Autonomous'
@@ -1921,6 +1992,8 @@ createWorkflow.toolArgs=function(inputs,values,name='The tool'){
 //   Approve for me    a reviewer model allows what the person's request clearly asks for; the person decides the rest
 //   Full access       everything runs without asking
 // ask(request) asks the person; review(request) gives {allow, reason}; note(request, reason) records a reviewer's yes.
+// Seconds before a failed step is tried again grow with each try: 1, 2, 3 by default.
+createWorkflow.retryDelay=1000
 createWorkflow.approvalModes=['Ask for approval','Approve for me','Full access']
 createWorkflow.actionApproval=function({mode,ask,review,note}){
  return async request=>{
