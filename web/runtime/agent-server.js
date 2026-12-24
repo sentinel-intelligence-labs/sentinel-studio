@@ -8,6 +8,9 @@ if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearc
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
 // Node only: databases are reached from the Studio server and deployed agents, never from the page.
 if(typeof databaseRequest!=='function'&&typeof require==='function')var {databaseRequest}=require('./database')
+if(typeof connectorRequest!=='function'&&typeof require==='function')var {connectorRequest,connectorRequirements,connectorTokenStore}=require('./connectors')
+// Renewed sign-ins of connected accounts, kept in the data folder of the agent server running in this process.
+var agentConnectorStore
 if(typeof knowledgeSearch!=='function')var {knowledgeSearch,meaningModels,searchesByMeaning,knowledgePassages}=require('./search')
 // Settings for servers on the agent's own host. Desktop Studio runs these itself for deployments on this computer.
 const localServices=['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL']
@@ -117,6 +120,7 @@ function deploymentSpec(source,depth=0){
    if(runs.kind==='mcp')requirements.add(runs.server==='DEFAULT'?'STUDIO_MCP_URL':'STUDIO_MCP_SERVER_'+runs.server+'_URL')
    if(runs.kind==='http'){requirements.add('STUDIO_HTTP_HOSTS');if(runs.credential)requirements.add('STUDIO_HTTP_KEY_'+runs.credential)}
    if(runs.kind==='sql')requirements.add('STUDIO_DB_'+runs.connection+'_URL')
+   if(runs.kind==='connector')connectorRequirements(runs.service).forEach(r=>requirements.add(r))
  }
  if(nodes.some(n=>n.type==='tool'&&n.value==='Web research'&&n.searchProvider==='Tavily'))requirements.add('TAVILY_API_KEY')
  for(const n of nodes.filter(n=>n.type==='tool'&&n.value==='HTTP API')){
@@ -224,7 +228,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
      const live=name=>(...args)=>state.live[name]?.(...args)
      // Search by meaning: Studio's own models for a deployment on this computer, otherwise the servers in the settings.
      const searchDocuments=typeof env.searchDocuments==='function'?env.searchDocuments:(passages,query,signal)=>knowledgeSearch(passages,query,spec.meaning??=meaningModels(env),{signal})
-     const hooks={autonomous,script,searchDocuments,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),database:(request,input,signal)=>databaseRequest(env,request,input,signal),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides,activity:live('activity'),step:live('step'),begin:live('begin'),finish:live('finish'),thinking:live('thinking'),code:live('code')}
+     const hooks={autonomous,script,searchDocuments,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),database:(request,input,signal)=>databaseRequest(env,request,input,signal),connector:(request,input,signal)=>connectorRequest(env,request,input,signal,env.connectorStore||agentConnectorStore),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides,activity:live('activity'),step:live('step'),begin:live('begin'),finish:live('finish'),thinking:live('thinking'),code:live('code')}
      // Images and PDF files go to the models; other files go to autonomous agents' workspaces, or as text to other agents.
      const attached=checkAttachments(data.attachments,spec.project)
      const images=attached?.filter(a=>['images','pdf'].includes(attachmentKind(a.type))),files=attached?.filter(a=>attachmentKind(a.type)==='files')
@@ -596,6 +600,7 @@ function createAgentServer(env,folder){
  const file=path.join(folder,'workflow.json')
  const {auth,admin,origins,rate,clients,trigger,timeout,capacity,budget,clientBudget,prices,fallback}=serverSettings(env)
  const ledger=spendingLedger(folder,{budget,clientBudget,prices}),spent=ledger.spent
+ agentConnectorStore=connectorTokenStore(folder,env)
  const digest=s=>crypto.createHash('sha256').update(s).digest()
  const permitted=(req,key)=>!!key&&securityRules().sameSecret(req.headers.authorization,'Bearer '+key)
  const client=req=>[...clients].find(([,key])=>permitted(req,key))?.[0]
@@ -846,7 +851,7 @@ function createAgentServer(env,folder){
  // The deployment as Studio's Deploy panel shows it.
  const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:7,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
-   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),...[...new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))].sort().map(n=>'STUDIO_MCP_SERVER_'+n+'_URL'),...Object.keys(env).filter(k=>/^STUDIO_DB_[A-Z0-9_]{1,40}_URL$/.test(k)).sort()].filter(k=>settingPresent(env,k))})
+   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),...[...new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))].sort().map(n=>'STUDIO_MCP_SERVER_'+n+'_URL'),...Object.keys(env).filter(k=>/^STUDIO_DB_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),'GITHUB_TOKEN','STUDIO_GOOGLE_CLIENT_ID','STUDIO_GOOGLE_CLIENT_SECRET','STUDIO_GOOGLE_REFRESH_TOKEN','STUDIO_MICROSOFT_CLIENT_ID','STUDIO_MICROSOFT_REFRESH_TOKEN','STUDIO_NOTION_TOKEN','STUDIO_ATLASSIAN_URL','STUDIO_ATLASSIAN_EMAIL','STUDIO_ATLASSIAN_TOKEN'].filter(k=>settingPresent(env,k))})
  function transcripts({req,res,json}){
    if(req.method!=='GET')return json(405,{error:'Use GET.'})
    res.writeHead(200,{'Content-Type':'application/x-ndjson','Content-Disposition':'attachment; filename="transcripts.jsonl"'})

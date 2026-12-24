@@ -445,6 +445,20 @@ A tool file can also hold a fixed query whose inputs are bound as values, never 
   "runs": { "kind": "sql", "connection": "SALES", "query": "SELECT id, total, placed FROM orders WHERE customer = :customer AND placed >= :since ORDER BY placed" } }
 ```
 
+**Add account tools.** Agents can work with the accounts your team already uses: Google Drive and Gmail, OneDrive, SharePoint and Outlook (Microsoft 365), Notion, Jira and Confluence, and GitHub.
+
+1. Open **Keys & connections → Accounts** and open the service.
+   - **Google:** in Google Cloud Console, enable the Google Drive API and the Gmail API, then create an OAuth client ID of type *Desktop app* (APIs & Services → Credentials). Paste its client ID and secret, tick what agents may use (Drive, Gmail, Gmail drafts) and choose **Sign in with Google**. Publish the OAuth consent screen: while it is in testing, Google ends the sign-in after seven days.
+   - **Microsoft 365:** in Microsoft Entra ID, register an app, add the platform *Mobile and desktop applications* with the redirect URI `http://localhost/oauth/callback`, and turn on *Allow public client flows*. Paste the application (client) ID, optionally a tenant (`organizations`, your domain or the directory ID; empty allows work, school and personal accounts), tick what agents may use and choose **Sign in with Microsoft**. Personal accounts search their own OneDrive; work accounts search OneDrive and SharePoint.
+   - **Notion:** create an internal integration, paste its secret and share the pages and databases agents may read with it (••• → Connections in Notion).
+   - **Jira and Confluence:** your site (https://your-team.atlassian.net), the account email and an API token from id.atlassian.com.
+   - **GitHub:** a fine-grained personal access token. Search and coding tools use the same token.
+
+   Sign-in opens in your browser and returns to Studio, which keeps the sign-in encrypted with your keys. Tokens are checked with one read before they are saved.
+2. Choose **Add account tools**, or **Tools → Add account tools** on the canvas, pick the service and the tools. Reading tools are ticked; tools that create something (Gmail and Outlook drafts, Jira issues and comments, GitHub issues and comments) are not, and each of their runs waits for a person to approve it, like other tools that change data. Drafts are never sent: the person sends them from Gmail or Outlook.
+
+File tools read Google Docs, Sheets and Slides, PDF, Word, Excel, PowerPoint, HTML, text and CSV files up to 25 MB. Each answer is cut to 15,000 characters. **Disconnect** removes the sign-in from this computer; for Google it also ends it at Google. To run the same tools on a server, choose **Copy server settings** for Google or Microsoft 365 and paste the lines into the server's .env (see below).
+
 **Import a tool file.** In the Tools dialog, choose **Import a tool file** and select a .json file with one tool or a tool pack. Importing a tool with the same id replaces the older version in My tools; tools already placed on a canvas keep their own copy. To share a tool, open it on the canvas and choose **Export tool file**. [examples/Tool-pack-example.json](../examples/Tool-pack-example.json) has one tool that runs on this device and one that calls a public API. Use it as a template for your own.
 
 **Try a tool.** Select a placed tool and open **Try this tool**. Enter its inputs and choose **Run** to check it works before an agent uses it.
@@ -486,6 +500,7 @@ A tool file can also hold a fixed query whose inputs are bound as values, never 
   - `{"kind":"mcp","server":"SHOP","tool":"find_orders"}` runs a tool on a named MCP server.
   - `{"kind":"http","method":"GET","url":"https://api.example.com/orders?c={{customer}}","credential":"CRM","pick":"data.status"}` calls an approved API host. Use {{input}} names in the address, or in a JSON body for POST. The credential is a secret saved in Keys & connections.
   - `{"kind":"steps","steps":[{"op":"Multiply","a":"1.2"}]}` runs Studio code steps on this device.
+  - `{"kind":"connector","service":"github","operation":"github_search"}` uses a connected account. Add account tools writes these files; the operation, not the file, decides whether the tool changes data.
   - `{"kind":"sql","connection":"SALES","query":"SELECT … WHERE id = :id"}` runs a fixed query on a database in Keys & connections, with `:name` for each input. Without `query` the tool takes the SQL itself in an input named `sql`; `"schema": true` lists tables and columns instead. A query that is not a read (INSERT, UPDATE, DELETE and so on) makes the tool one that changes data.
 
 A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools.
@@ -495,6 +510,8 @@ A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools.
 Servers read MCP servers from their settings, where NAME is the server name in the tool. A server on the web is STUDIO_MCP_SERVER_NAME_URL (Streamable HTTP) and, optionally, STUDIO_MCP_SERVER_NAME_TOKEN. A server that runs as a program (stdio) is STUDIO_MCP_SERVER_NAME_COMMAND, such as `npx -y @modelcontextprotocol/server-filesystem /data` or `uvx mcp-server-git`, and, optionally, STUDIO_MCP_SERVER_NAME_ENV with its variables as `KEY=value` lines (or separated by `;`, or a JSON object). The program starts on first use, keeps running for later calls and stops after ten idle minutes. It gets the variables in _ENV and a minimal environment (paths, temp and profile folders, proxy settings), not the server's own keys. `node`, `npm` and `npx` use the Node that runs Studio or the agent; where it has no npm (Studio's desktop app), Studio downloads npm from the npm registry once and checks its checksum. Other programs, such as uvx or docker, must be installed and on the PATH. STUDIO_MCP_SERVER_NAME_TOOLS, a comma-separated list, limits which of its tools are offered. The server set with STUDIO_MCP_URL is available as DEFAULT. On the team server, prefix these settings with TEAM_AGENT_ for published agents. Deploy lists the settings a project's plugins need, and publishing on this computer uses the servers in Keys & connections.
 
 Databases are STUDIO_DB_NAME_URL, the connection string, and STUDIO_DB_NAME_WRITE=1 to let tools that change data run. A server package lists the drivers its databases need in package.json: Docker builds install them, and with Node run `npm install --omit=dev` once in the package folder.
+
+Account tools read these settings: Google is STUDIO_GOOGLE_CLIENT_ID, STUDIO_GOOGLE_CLIENT_SECRET and STUDIO_GOOGLE_REFRESH_TOKEN; Microsoft 365 is STUDIO_MICROSOFT_CLIENT_ID, STUDIO_MICROSOFT_REFRESH_TOKEN and optionally STUDIO_MICROSOFT_TENANT; Notion is STUDIO_NOTION_TOKEN; Jira and Confluence are STUDIO_ATLASSIAN_URL, STUDIO_ATLASSIAN_EMAIL and STUDIO_ATLASSIAN_TOKEN; GitHub is GITHUB_TOKEN. Copy server settings in Keys & connections gives the Google and Microsoft lines after you sign in. A deployed agent keeps the refresh token Microsoft renews in data/connector-tokens.json, until you set a new STUDIO_MICROSOFT_REFRESH_TOKEN.
 
 ## Connected workflows
 

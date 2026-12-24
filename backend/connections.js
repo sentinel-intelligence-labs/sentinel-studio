@@ -6,6 +6,7 @@ const {providerKey}=require('../web/runtime/remote')
 const {hostPattern,checkAddress}=require('./security')
 const {mcpCommandLine,mcpEnvironment}=require('../web/runtime/mcp-stdio')
 const {databaseTarget}=require('../web/runtime/database')
+const {accounts}=require('./accounts')
 function connections(dir,keys,base=process.env){
  const file=path.join(dir,'connections.json')
  let data={hosts:[],headers:{},mcp:{},models:{},databases:{}}
@@ -16,6 +17,7 @@ function connections(dir,keys,base=process.env){
    fs.writeFileSync(file+'.tmp',JSON.stringify(data,null,1),{mode:0o600})
    fs.renameSync(file+'.tmp',file)
  }
+ const account=accounts(data,keys,save)
  function env(){
    const out={...base}
    const hosts=[...new Set([...(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean),...data.hosts])]
@@ -49,7 +51,7 @@ function connections(dir,keys,base=process.env){
      out['STUDIO_DB_'+id+'_URL']=keys.get('db:'+id)
      if(s.write)out['STUDIO_DB_'+id+'_WRITE']='1';else delete out['STUDIO_DB_'+id+'_WRITE']
    }
-   return out
+   return account.env(out)
  }
  function summary(){
    return {hosts:data.hosts,credentials:keys.list().filter(k=>k.startsWith('conn:')).map(k=>({name:k.slice(5),header:data.headers[k.slice(5)]||''})),serverHosts:(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim()).filter(Boolean),
@@ -58,11 +60,12 @@ function connections(dir,keys,base=process.env){
      models:Object.entries(data.models||{}).map(([name,s])=>({name,url:s.url,key:!!keys.get('model:'+name)})),
      serverModels:customServers(base),
      databases:Object.entries(data.databases||{}).map(([name,s])=>({name,engine:s.engine,write:!!s.write,saved:!!keys.get('db:'+name)})),
-     serverDatabases:databaseServers(base)}
+     serverDatabases:databaseServers(base),accounts:account.summary(base)}
  }
  async function change(body){
    const {action}=body||{}
    if(action==='list')return summary()
+   if(/^(account-|oauth-start$)/.test(action||'')){const out=await account.change(body);return out||summary()}
    if(action==='hosts'){
      const hosts=Array.isArray(body.hosts)?[...new Set(body.hosts.map(h=>String(h).trim().toLowerCase()).filter(Boolean))]:null
      if(!hosts||hosts.length>50||!hosts.every(h=>hostPattern.test(h)))throw Error('Enter host names such as api.example.com or *.example.com, one per line.')
@@ -138,7 +141,7 @@ function connections(dir,keys,base=process.env){
    }
    throw Error('Unknown connection action.')
  }
- return {env,change,summary}
+ return {env,change,summary,finishSignIn:account.finish,accountStore:account.store}
 }
 // Custom model endpoints set in the server environment (CUSTOM_NAME_URL).
 function customServers(env){return Object.keys(env).map(k=>k.match(/^CUSTOM_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}

@@ -33,7 +33,7 @@ remote.setDatabaseDrivers((name,version)=>require('./backend/drivers').loadDrive
 const dataDir=config.dataFolder
 const desktop=hosted?null:{store:require('./backend/storage').workspaceStore(dataDir),keys:require('./backend/keys').keyStore(dataDir)}
 if(desktop)desktop.connections=require('./backend/connections').connections(dataDir,desktop.keys)
-const releases=hosted?null:require('./backend/releases')(local,releaseFolder(),async()=>{await desktop.keys.ready;return desktop.connections.env()},()=>shareOnNetwork(),()=>sandbox())
+const releases=hosted?null:require('./backend/releases')(local,releaseFolder(),async()=>{await desktop.keys.ready;return {...desktop.connections.env(),connectorStore:desktop.connections.accountStore}},()=>shareOnNetwork(),()=>sandbox())
 // Autonomous agents' workspaces and code sandbox, created on first use.
 let agentSandboxes
 const sandbox=()=>agentSandboxes??=require('./backend/sandbox').sandboxes(config.localFolder)
@@ -155,9 +155,11 @@ const settingsProblem=(limit,temperature)=>(limit!==undefined&&(!Number.isIntege
 
 // ---- Settings: connections, sources, keys and model lists
 
-async function changeConnections({json,data,teamOrigin}){
+async function changeConnections({req,json,data,teamOrigin}){
  if(!desktop||teamOrigin)return json(403,{error:'Connections are managed by the server administrator.'})
  await desktop.keys.ready
+ // Google and Microsoft send the browser back to this Studio after sign-in.
+ if(data?.action==='oauth-start')data.redirect='http://localhost:'+(port||req.socket.localPort)+'/oauth/callback'
  try{return json(200,await desktop.connections.change(data))}
  catch(e){return json(422,{error:e.message})}
 }
@@ -304,7 +306,7 @@ async function runAgent(c){
  const env=await serviceEnv(teamOrigin)
  const hooks={builtin:(name,input)=>remote.builtinTool(name,input,signal),
    search:(q,s,focus)=>focus==='News search'?remote.newsSearch(q,signal):remote.paperSearch(q,focus,signal),
-   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal),database:(request,input)=>remote.databaseRequest(env,request,input,signal)}
+   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal),database:(request,input)=>remote.databaseRequest(env,request,input,signal),connector:(request,input)=>remote.connectorRequest(env,request,input,signal,accountStore(teamOrigin))}
  // Service keys: one entered for this session, else one saved on this computer, else the server environment.
  const services=b.serviceKeys
  if(services!==undefined&&!(services&&typeof services==='object'&&Object.entries(services).every(([k,v])=>['Tavily','GitHub'].includes(k)&&(v==null||typeof v==='string'&&v.length<=400))))return json(400,{error:'Check the service keys.'})
@@ -405,6 +407,30 @@ async function callDatabase({res,json,data,input,teamOrigin}){
  const request={connection:r.connection,...(r.query?{query:r.query}:{}),...(r.schema===true?{schema:true}:{}),write:r.write===true}
  try{return json(200,await remote.databaseRequest(env,request,input&&typeof input==='object'&&!Array.isArray(input)?input:{},signal))}
  catch(e){return json(502,{error:e.message})}
+}
+// Connected accounts: Google, Microsoft 365, Notion, Jira and Confluence, GitHub. The server holds the sign-ins.
+const accountStore=teamOrigin=>!teamOrigin&&desktop?desktop.connections.accountStore:undefined
+async function callConnector({res,json,data,input,teamOrigin}){
+ const signal=stopOnClose(res),env=await serviceEnv(teamOrigin),r=data?.request
+ // Which services this server can use, and for Google and Microsoft what the sign-in allows; never a secret.
+ if(data?.list===true){
+   const accounts=!teamOrigin&&desktop?desktop.connections.summary().accounts:{}
+   return json(200,{services:Object.entries(remote.connectorServices).map(([service,s])=>({service,name:s.name,configured:remote.connectorRequirements(service).every(k=>String(env[k]||'').trim()),...(accounts[service]?.permissions?.length?{permissions:accounts[service].permissions}:{})}))})
+ }
+ if(!r||typeof r!=='object'||typeof r.service!=='string'||typeof r.operation!=='string')return json(400,{error:'Check the account tool.'})
+ try{return json(200,await remote.connectorRequest(env,{service:r.service,operation:r.operation},input&&typeof input==='object'&&!Array.isArray(input)?input:{},signal,accountStore(teamOrigin)))}
+ catch(e){return json(502,{error:signal.aborted?'Stopped.':e.message})}
+}
+// The browser returns here from Google or Microsoft after the person signs in.
+async function oauthCallback({req,res}){
+ const page=(ok,text)=>{
+   res.writeHead(ok?200:400,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'",'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+   res.end('<!doctype html><meta charset="utf-8"><title>Sentinel Studio</title><body style="font:16px system-ui;margin:15vh auto;max-width:34em;padding:0 1em"><h1 style="font-size:1.3em">'+(ok?'Connected':'Not connected')+'</h1><p>'+text.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c])+'</p>')
+ }
+ if(!desktop)return page(false,'Accounts are connected in Studio on your computer.')
+ await desktop.keys.ready
+ const r=await desktop.connections.finishSignIn(new URL(req.url,'http://127.0.0.1').searchParams,AbortSignal.timeout(30000))
+ return page(r.ok,r.text)
 }
 async function research({res,json,input,focus,key,options,secret}){
  const signal=stopOnClose(res)
@@ -525,7 +551,7 @@ async function generate(c){
 
 // The settings routes carry no model output settings, so they skip that check.
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels}
-const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/ocr':readText,'/speak':speakText,
+const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
  '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
 // Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.
@@ -546,6 +572,7 @@ async function handle(req,res,teamOrigin){
    if(Object.hasOwn(pageRoutes,req.url))return pageRoutes[req.url](c)
    if(req.url.startsWith('/agent-files/'))return agentFile(c)
    if(req.url.startsWith('/i18n/'))return languageScript(c)
+   if(!teamOrigin&&/^\/oauth\/callback(\?|$)/.test(req.url))return oauthCallback(c)
    const asset=security.webFile(webRoot,req.url)
    if(asset){
      const [file,type]=asset

@@ -19,6 +19,7 @@ function placeTool(m){add('tool',null,null,null,{value:'Plugin',name:m.name,plug
 function toolWhere(m){
  if(m.runs.kind==='mcp')return 'MCP server '+m.runs.server
  if(m.runs.kind==='sql')return 'Database '+m.runs.connection
+ if(m.runs.kind==='connector')return connectorServices[m.runs.service]?.name||'Account'
  if(m.runs.kind==='http'){try{return 'API · '+new URL(m.runs.url.replace(/\{\{\w+\}\}/g,'x')).host}catch{return 'API'}}
  if(m.runs.kind==='steps'||m.runs.where==='device')return 'Runs on this device'
  return m.runs.where==='server'?'Runs on the Studio server':'Online service'
@@ -30,14 +31,15 @@ function toolInputsText(m){
 // The Tools dialog: Studio's tools, My tools and the two ways to bring in existing tools.
 function toolSources(){
  return '<div class="toolSources"><button id="apiWizard" class="outline full">Create a tool from OpenAPI</button><button id="importMcp" class="outline full">'+icon('Cable',16)+'Add tools from an MCP server</button>'+
-   '<button id="addDatabaseTools" class="outline full">'+icon('Database',16)+'Add database tools</button><button id="importToolFile" class="outline full">'+icon('Upload',16)+'Import a tool file</button><input type="file" id="toolFile" accept=".json,application/json" hidden></div>'+
-   (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':m.runs.kind==='sql'?'Database':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join(''):'')+
+   '<button id="addDatabaseTools" class="outline full">'+icon('Database',16)+'Add database tools</button><button id="addAccountTools" class="outline full">'+icon('UserRound',16)+'Add account tools</button><button id="importToolFile" class="outline full">'+icon('Upload',16)+'Import a tool file</button><input type="file" id="toolFile" accept=".json,application/json" hidden></div>'+
+   (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':m.runs.kind==='sql'?'Database':m.runs.kind==='connector'?'UserRound':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join(''):'')+
    '<h3 class="toolHeading">Studio tools</h3>'
 }
 function bindToolSources(){
  $('apiWizard').onclick=apiWizard
  $('importMcp').onclick=()=>importMcpTools()
  $('addDatabaseTools').onclick=()=>databaseTools()
+ $('addAccountTools').onclick=()=>accountTools()
  $('importToolFile').onclick=()=>$('toolFile').click()
  $('toolFile').onchange=async e=>{
    const file=e.target.files[0]
@@ -258,7 +260,7 @@ function pluginSettings(n){
    const values=Object.fromEntries([...$('pluginSettings').querySelectorAll('[data-try]')].map(el=>[el.dataset.try,el.value]))
    button.disabled=true;out.textContent='Running…'
    try{
-     const result=await createWorkflow(graph).tryTool(n,{args:values},{signal:AbortSignal.timeout(m.runs.kind==='sql'?150000:35000),mcp:requestMcp,http:requestHttp,database:requestDatabase,script:runScript})
+     const result=await createWorkflow(graph).tryTool(n,{args:values},{signal:AbortSignal.timeout(m.runs.kind==='sql'?150000:35000),mcp:requestMcp,http:requestHttp,database:requestDatabase,connector:requestConnector,script:runScript})
      out.textContent=result.answer||'(no text)'
    }catch(e){out.textContent=e.name==='TimeoutError'?'The tool did not answer in time.':e.message}
    finally{button.disabled=false}

@@ -40,6 +40,7 @@ backend/                  Node only
   gguf.js                 Reads GGUF model metadata for memory estimates
   storage.js, keys.js     Projects file and encrypted key store (desktop)
   connections.js          Approved API hosts, headers, MCP servers, model endpoints and databases (desktop)
+  accounts.js             Connected accounts: OAuth sign-in with PKCE (Google, Microsoft), service tokens, their settings
   drivers.js              Database drivers for SQL tools, installed with npm on first use
   ocr.js                  Text in images and scanned pages with Tesseract, installed with npm on first use
   packages.js             Installs pinned npm packages into the local folder (drivers, OCR)
@@ -53,6 +54,7 @@ web/                      Browser editor, plain scripts that share one global sc
   home.js                 My projects
   app.js                  Canvas, blocks and their settings
   tools.js                Tool plugins: My tools, MCP and tool-file import
+  accounts.js             Keys & connections → Accounts, and Add account tools
   workspace.js            Tabs, saving, model and on-device setup dialogs
   templates.js            Templates: loads web/templates and saved templates, and makes a project from one
   templates/              Built-in templates, one JSON file each, listed in index.json
@@ -68,6 +70,7 @@ web/                      Browser editor, plain scripts that share one global sc
     browser.js            The agents' web browser: installed Chrome or Edge over its DevTools pipe, one tab per task, approvals
     providers.js          Model calls: chatCompletion (workflow agents), agentTurn (autonomous agents), streaming, usage, prices
     attachments.js        Accepted inputs, file text, audio transcripts, image parts for providers, images agents create
+    connectors.js         Account tools: Google, Microsoft 365, Notion, Jira and Confluence, GitHub (runs.kind 'connector')
     web-tools.js          MCP, HTTP tools, news, papers, web search and page reading, and the Slack/Teams/email/webhook actions
     schedules.js          Scheduled runs of a deployed agent
     agent-server.js       The deployed agent: deploymentSpec, the conversation runner, createAgent and createAgentServer

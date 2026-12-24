@@ -477,6 +477,7 @@ button.link{background:none;border:0;padding:0;color:#2867ed;font:inherit;cursor
 .addSource{margin:8px 0}
 .addSource summary{cursor:pointer;font-weight:600;margin-bottom:6px}
 .hubSection{border-top:1px solid #e3e9f2;padding:12px 0 4px;margin-top:14px}.hubSection>summary{font-weight:600;cursor:pointer;color:#1d2b45}
+details.acct{border:1px solid #e3e9f2;border-radius:10px;padding:10px 12px;margin:8px 0}details.acct>summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}details.acct>summary small{color:#5d6b82}details.acct>summary small.ok{color:#18794e}details.acct[open]>summary{margin-bottom:8px}details.acct .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 /* Tool plugins: sources in the Tools dialog, the MCP import list and Try */
 .toolSources{display:grid;gap:8px;margin:8px 0 4px}
 #modal .toolHeading{margin:16px 0 6px;font-size:13px;color:#64738b;font-weight:600}

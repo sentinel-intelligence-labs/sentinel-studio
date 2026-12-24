@@ -1,4 +1,5 @@
 // Shared by the browser preview and the standalone server. No DOM or provider credentials.
+if(typeof connectorServices!=='object'&&typeof require==='function')var {connectorServices}=require('./connectors')
 if(typeof keywordSearch!=='function')var {searchWords,knowledgePassages,keywordSearch,searchesByMeaning}=require('./search')
 function createWorkflow(graph){
  const models=['Local search']
@@ -545,6 +546,9 @@ async function runPlugin(tool,input,hooks){
  }else if(m.runs.kind==='sql'){
    if(!hooks.database)throw Error(m.name+' needs the Studio server or a deployed agent.')
    result=await hooks.database({connection:m.runs.connection,query:m.runs.query,schema:m.runs.schema,write:m.effects==='write'},args,hooks.signal)
+ }else if(m.runs.kind==='connector'){
+   if(!hooks.connector)throw Error(m.name+' needs the Studio server or a deployed agent.')
+   result=await hooks.connector({service:m.runs.service,operation:m.runs.operation},args,hooks.signal)
  }else{
    if(!hooks.http)throw Error(m.name+' needs the Studio server or a deployed agent.')
    result=await hooks.http({name:m.name,method:m.runs.method,url:m.runs.url,body:m.runs.body,field:m.runs.pick,credential:m.runs.credential},args,hooks.signal)
@@ -667,7 +671,7 @@ async function subflow(n,tool,query,hooks){
  if(!g)throw Error('Choose a workflow for '+tool.name+'.')
  const chain=[...(graph.chain||[]),graph.id].filter(Boolean)
  const sub=createWorkflow({...g,library:graph.library,chain:[...chain,tool.flow],offline:graph.offline||g.offline})
- const it=sub.execute(query,new Map(),{signal:hooks.signal,generate:hooks.generate,searchDocuments:hooks.searchDocuments,lookupStarted:hooks.lookupStarted,search:hooks.search,mcp:hooks.mcp,http:hooks.http,database:hooks.database,script:hooks.script,action:hooks.action,
+ const it=sub.execute(query,new Map(),{signal:hooks.signal,generate:hooks.generate,searchDocuments:hooks.searchDocuments,lookupStarted:hooks.lookupStarted,search:hooks.search,mcp:hooks.mcp,http:hooks.http,database:hooks.database,connector:hooks.connector,script:hooks.script,action:hooks.action,
    activity:(m,text)=>hooks.activity?.(n,tool.name+' › '+m.name+' · '+text)})
  const {done,value}=await it.next()
  if(!done){await it.return?.();throw Error(g.name+' paused for approval. Remove approval steps from workflows used as tools.')}
@@ -1836,11 +1840,16 @@ createWorkflow.toolManifest=function(m,{firstParty=false}={}){
      }else if(!Object.hasOwn(inputs.properties,'sql'))fail('Give the tool a fixed query, or an input named sql for the statement.')
      runs={kind:'sql',connection,...(query?{query}:{})}
    }
+ }else if(r.kind==='connector'){
+   // A connected account: Google, Microsoft 365, Notion, Jira and Confluence or GitHub. Writes follow the operation.
+   const service=connectorServices[r.service]
+   if(!service||!Object.hasOwn(service.operations,r.operation))fail('Name a connected account operation, as Add tools lists them.')
+   runs={kind:'connector',service:r.service,operation:r.operation}
  }else if(r.kind==='builtin'&&firstParty)runs={kind:'builtin',where:['device','online','server'].includes(r.where)?r.where:'online'}
- else fail('Set runs.kind to mcp, http, sql or steps.')
+ else fail('Set runs.kind to mcp, http, sql, connector or steps.')
  // A POST can change data whatever the file says, and so can a fixed query that is not a read.
  const changes=runs.kind==='sql'&&runs.query&&!/^[\s(]*(SELECT|WITH|VALUES|TABLE|SHOW|EXPLAIN|DESCRIBE|DESC)\b/i.test(runs.query.replace(/--[^\n]*/g,'').replace(/\/\*[\s\S]*?\*\//g,''))
- const effects=m.effects==='write'||changes||runs.kind==='http'&&runs.method==='POST'?'write':'read'
+ const effects=m.effects==='write'||changes||runs.kind==='http'&&runs.method==='POST'||runs.kind==='connector'&&connectorServices[runs.service].operations[runs.operation].effects==='write'?'write':'read'
  const out={sentinelTool:1,id,name,version,description}
  if(summary)out.summary=summary
  out.inputs=inputs
