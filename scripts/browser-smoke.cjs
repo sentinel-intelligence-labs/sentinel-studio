@@ -289,7 +289,9 @@ assert.equal(await p.evaluate(()=>graph.schedules),undefined)
 await c('#scheduleBox summary')
 // Triggers: add an email trigger, save it with the project, then remove it again.
 await c('#triggerBox summary');await c('#triggerBox [data-add]')
-await p.selectOption('#triggerBox [data-k="kind"]','email');await f('#triggerBox [data-k="words"]','invoice')
+await p.selectOption('#triggerBox [data-k="kind"]','email');await p.selectOption('#triggerBox [data-k="service"]','imap')
+assert.ok(await p.locator('#triggerBox').evaluate(b=>/WATCH_NEW_EMAIL_IMAP/.test(b.textContent)))
+await p.selectOption('#triggerBox [data-k="service"]','google');await f('#triggerBox [data-k="words"]','invoice')
 await c('#triggerBox [data-save]')
 assert.match(await txt('#triggerBox .scheduleStatus'),/Saved|approve/)
 if(/Saved/.test(await txt('#triggerBox .scheduleStatus'))){

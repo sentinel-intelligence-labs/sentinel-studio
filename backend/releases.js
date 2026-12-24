@@ -32,7 +32,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  const readRuns=id=>{try{return JSON.parse(fs.readFileSync(runsFile(id),'utf8'))}catch{return []}}
  const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{}),...(r.mcp?{mcp:r.mcp.key}:{}),...(r.hook?{hook:r.hook.key}:{}),
    schedules:(live(r).schedules||[]).map(s=>({name:s.name,next:r.status==='Live'?new Date(nextRun(s)).toISOString():null})),
-   triggers:(live(r).triggers||[]).map(t=>({name:t.name,watches:t.kind==='folder'?t.folder||'':connectorServices[t.service].name+' inbox'})),
+   triggers:(live(r).triggers||[]).map(t=>({name:t.name,watches:t.kind==='folder'?t.folder||'':t.service==='imap'?'the mailbox':connectorServices[t.service].name+' inbox'})),
    channels:(live(r).channels||[]).map(c=>({name:channelKinds[c.kind].title,people:c.users?.length||0})),runs:readRuns(r.id).slice(-5).reverse()})
  const save=r=>{
    fs.mkdirSync(root,{recursive:true})
@@ -51,7 +51,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(hosted.length)throw Error(hosted.map(c=>channelKinds[c.kind].title).join(' and ')+' send messages to a public HTTPS address. Deploy the agent to a server for '+(hosted.length>1?'them':'it')+', or remove '+(hosted.length>1?'them':'it')+' in Deploy → Chat apps.')
    // Studio runs local models, Whisper, Z-Image and search by meaning itself.
    const missing=spec.requirements.filter(k=>!localServices.includes(k)&&!settings[k]&&!(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)&&settings[k.replace(/_URL$/,'_COMMAND')]))
-   if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
+   if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^WATCH_\w+_IMAP$/.test(k)?'the mailbox password in Deploy → Triggers':null)||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
    if(!env&&(spec.requirements.some(k=>!localServices.includes(k))||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
    if(spec.project.nodes.some(n=>n.steps?.some(s=>['Python','JavaScript'].includes(s.op)))&&!require('./functions.cjs').ready())throw Error('Install the function runtimes before publishing.')
    // The local engine reports its models asynchronously.
@@ -136,7 +136,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(project.triggers?.length)Promise.resolve(env?env():{}).then(settings=>{
      if(ended)return
      stops.push(startTriggers(project.triggers,({message,attachments,source,error})=>background(id,message,source,attachments,error),
-       {state:triggerState(path.join(root,id+'.triggers')),env:settings,store:settings.connectorStore,report:(t,e)=>record(id,{date:new Date().toISOString(),source:t.name,error:e.message})}))
+       {state:triggerState(path.join(root,id+'.triggers')),env:settings,accepts:acceptedInputs(project),store:settings.connectorStore,report:(t,e)=>record(id,{date:new Date().toISOString(),source:t.name,error:e.message})}))
    }).catch(e=>record(id,{date:new Date().toISOString(),source:'Triggers',error:e.message}))
    // Chat apps that connect out from this computer: Telegram and Slack.
    if(project.channels?.length)Promise.resolve(env?env():{}).then(settings=>{

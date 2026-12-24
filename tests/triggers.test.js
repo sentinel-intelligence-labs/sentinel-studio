@@ -14,7 +14,7 @@ test('triggers are checked and get clear names and messages',()=>{
     {name:'New email 2',kind:'email',message:'A new email arrived. Work on it.',service:'google',words:'invoice'}])
   assert.throws(()=>checkTriggers([{kind:'sms'}]),/what starts trigger 1/)
   assert.throws(()=>checkTriggers([{kind:'folder',folder:'invoices'}]),/full path of the folder/)
-  assert.throws(()=>checkTriggers([{kind:'email',service:'yahoo'}]),/Gmail or Outlook/)
+  assert.throws(()=>checkTriggers([{kind:'email',service:'yahoo'}]),/Gmail, Outlook or another mailbox/)
   assert.throws(()=>checkTriggers([{name:'A',kind:'folder'},{name:'a',kind:'folder'}]),/its own name/)
   assert.throws(()=>checkTriggers(Array(11).fill({kind:'folder'})),/up to ten/)
 })

@@ -31,7 +31,7 @@ function zipFiles(files){
 // The files of a deployed agent's runtime.cjs, in the order Studio's page loads them. Each works alone in Node and
 // together in one script, as in the page; add a new runtime file here.
 const runtimeFiles=['runtime/security.js',...['weather','calculator','date-time','table','read-web-page','currency','index'].map(f=>'runtime/tools/'+f+'.js'),
- 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/pdf.js','runtime/workspace.js']
+ 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','imap','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/pdf.js','runtime/workspace.js']
 async function runtimeSources(){
  return Object.fromEntries(await Promise.all(runtimeFiles.map(async f=>{
    const res=await fetch(f,{cache:'no-store'})
@@ -203,7 +203,7 @@ If you do not already run an HTTPS proxy, the package includes one that obtains 
 
 - **Several apps.** Set ACCESS_KEYS to name:key pairs separated by commas, for example ACCESS_KEYS=support-site:<random key>,crm:<random key>, with keys of at least 32 characters. Each app sends its own key as a Bearer token. Transcripts and logs record the app name, and removing a pair revokes that app. AGENT_TOKEN keeps working as the "default" client.
 - **Schedules and webhooks.** Schedules saved in Studio (Deploy → Schedules) run the workflow with their message in the server's time zone; set TZ, for example TZ=Europe/Amsterdam. Set TRIGGER_KEY to a random key of at least 32 letters, digits, - or _ to accept webhooks at POST /hook/<TRIGGER_KEY>: JSON with a "message" field, any other JSON event, or plain text starts a run and the server answers 202 at once. Both count toward the spending limits and appear in transcripts with the client schedule or webhook. Workflows with a Human approval step can't be scheduled.
-- **Triggers.** Triggers saved in Studio (Deploy → Triggers) start a run by themselves. A folder trigger checks a folder every 10 seconds (WATCH_SECONDS changes this) and runs the workflow with each new file attached once it stops changing: on the server the folder is WATCH_<NAME>_FOLDER, for example WATCH_NEW_INVOICE_FOLDER=/srv/invoices for a trigger named New invoice, or else inbox/new_invoice in the data folder. An email trigger checks the Gmail or Outlook inbox of the connected account every minute and runs the workflow with each new email. Files and emails that were there before the trigger started are left alone, and the data folder's triggers.json remembers which were handled. Runs count toward the spending limits and appear in transcripts with the client trigger.
+- **Triggers.** Triggers saved in Studio (Deploy → Triggers) start a run by themselves. A folder trigger checks a folder every 10 seconds (WATCH_SECONDS changes this) and runs the workflow with each new file attached once it stops changing: on the server the folder is WATCH_<NAME>_FOLDER, for example WATCH_NEW_INVOICE_FOLDER=/srv/invoices for a trigger named New invoice, or else inbox/new_invoice in the data folder. An email trigger checks the Gmail or Outlook inbox of the connected account every minute and runs the workflow with each new email. For any other mailbox, set WATCH_<NAME>_IMAP, for example WATCH_NEW_ORDER_IMAP=imaps://orders%40example.com:app-password@imap.example.com/INBOX (imap://… uses STARTTLS); mail stays unread, and attached files go to the agent when it accepts them. Files and emails that were there before the trigger started are left alone, and the data folder's triggers.json remembers which were handled. Runs count toward the spending limits and appear in transcripts with the client trigger.
 - **Chat apps.** Chat apps saved in Studio (Deploy → Chat apps) answer people in their own app, with sessions, attachments and approvals as on the chat page, and appear in transcripts as telegram:<id>, slack:<id>, whatsapp:<number> or teams:<id>, so CLIENT_DAILY_BUDGET applies to each person. Telegram (TELEGRAM_BOT_TOKEN) polls and Slack (SLACK_BOT_TOKEN and an xapp- SLACK_APP_TOKEN with Socket Mode) connects out, so neither needs a public address. WhatsApp posts to https://<server>/bot/whatsapp: set WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_APP_SECRET (each request's signature is checked) and WHATSAPP_VERIFY_TOKEN, and WHATSAPP_API_VERSION to change the Graph API version (default v23.0). Teams posts to https://<server>/bot/teams: set TEAMS_APP_ID, TEAMS_APP_PASSWORD and TEAMS_TENANT_ID of a single-tenant Azure Bot; each request's Bot Framework token is checked. Files an autonomous agent shares are sent in the chat (Telegram, Slack, WhatsApp) or linked from PUBLIC_URL. A chat app with nobody listed lets anyone who finds the bot chat, so it can't include autonomous agents.
 - **Long runs.** CHAT_TIMEOUT sets the seconds a chat may run (default 120, up to 1800). Multi-agent research often needs 300 to 900. MAX_CONCURRENT sets how many chats run at once (default 4, up to 64). Extra requests get 429.
 - **Logs.** Each request writes one JSON line to standard output with time, route, status, duration and client name, never message content. Set LOG_REQUESTS=0 to turn this off.
@@ -371,6 +371,15 @@ function scheduleBox(changed){
  draw()
  return box
 }
+// Where an IMAP trigger's mailbox comes from: saved on this computer, or WATCH_<NAME>_IMAP on a server.
+function mailboxFields(t){
+ const slug=triggerSlug({name:t.name||'New email'}),saved=typeof savedKeys!=='undefined'&&savedKeys.has('imap:'+slug)
+ const server='<small>On a server, set WATCH_'+esc(slug)+'_IMAP=imaps://user:password@imap.example.com (encode @ in the user name as %40).</small>'
+ if(!desktopPublishing())return '<p class="hint">'+server+'</p>'
+ return '<div class="mailboxFields"><label class="field">Mail server<input data-m="server" maxlength="200" placeholder="imap.example.com" autocomplete="off"></label><label class="field">Email address or user name<input data-m="user" maxlength="200" autocomplete="off"></label>'+
+   '<label class="field">Password<input data-m="password" type="password" maxlength="200" autocomplete="off"><small>Many providers need an app password for IMAP.</small></label><label class="field">Folder<input data-m="mailbox" maxlength="100" placeholder="INBOX" autocomplete="off"></label>'+
+   '<button class="outline" data-mailbox>'+(saved?'Replace mailbox':'Save mailbox on this computer')+'</button><small>'+(saved?'Saved on this computer for '+esc(t.name||'New email')+'. ':'Saved in the key store for this trigger name. ')+'</small>'+server+'</div>'
+}
 // Triggers start the deployed agent when a file arrives in a folder or an email arrives (runtime/triggers.js). They are
 // saved with the project and start when it is published, here or on a server.
 function triggerBox(changed){
@@ -381,16 +390,26 @@ function triggerBox(changed){
    box.innerHTML='<summary>Triggers · '+(graph.triggers?.length||'none')+'</summary><p>Start this agent when a file arrives in a folder or an email arrives. Files and emails that are already there are left alone. Results appear under Recent runs in Deployments.</p>'+
      rows.map((t,i)=>'<div class="scheduleRow triggerRow" data-i="'+i+'"><label class="field">Name<input data-k="name" maxlength="60" value="'+esc(t.name||'')+'"></label><label class="field">Starts when<select data-k="kind">'+options([['folder','A file arrives in a folder'],['email','An email arrives']],t.kind)+'</select></label>'+
        (t.kind==='folder'?'<label class="field">Folder on this computer<input data-k="folder" maxlength="500" placeholder="C:\\Users\\you\\Invoices" value="'+esc(t.folder||'')+'"><small>On a server, set WATCH_'+esc(triggerSlug({name:t.name||'Trigger'}))+'_FOLDER instead.</small></label>':
-         '<label class="field">Inbox<select data-k="service">'+options([['google','Gmail'],['microsoft','Outlook']],t.service)+'</select><small>Uses the account connected in Keys &amp; connections → Accounts.</small></label><label class="field">Only emails with these words (optional)<input data-k="words" maxlength="200" value="'+esc(t.words||'')+'"></label>')+
+         '<label class="field">Inbox<select data-k="service">'+options([['google','Gmail'],['microsoft','Outlook'],['imap','Another mailbox (IMAP)']],t.service)+'</select><small>'+(t.service==='imap'?'Any provider with IMAP. Mail stays unread, and attached files go to the agent when it accepts them.':'Uses the account connected in Keys &amp; connections → Accounts.')+'</small></label>'+
+         (t.service==='imap'?mailboxFields(t):'')+'<label class="field">Only emails with these words (optional)<input data-k="words" maxlength="200" value="'+esc(t.words||'')+'"></label>')+
        '<label class="field">Message<textarea data-k="message" rows="2" maxlength="4000" placeholder="'+(t.kind==='folder'?'A new file arrived. Work on it.':'A new email arrived. Work on it.')+'">'+esc(t.message||'')+'</textarea></label><button class="outline" data-remove="'+i+'">Remove</button></div>').join('')+
      '<div class="releaseButtons">'+(rows.length<10?'<button class="outline" data-add>+ Add trigger</button>':'')+'<button class="outline" data-save>Save triggers</button></div><p class="scheduleStatus" role="status"></p>'
    const status=box.querySelector('.scheduleStatus')
    box.querySelectorAll('[data-k]').forEach(el=>el[el.tagName==='SELECT'?'onchange':'oninput']=()=>{
      const t=rows[el.closest('.triggerRow').dataset.i]
      t[el.dataset.k]=el.value
-     if(el.dataset.k==='kind'){if(t.kind==='email')t.service??='google';draw();box.open=true}
+     if(el.dataset.k==='kind'||el.dataset.k==='service'){if(t.kind==='email')t.service??='google';draw();box.open=true}
    })
    box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{rows.splice(Number(b.dataset.remove),1);draw();box.open=true})
+   // The mailbox address is a secret: kept in this computer's key store, never in the project.
+   box.querySelectorAll('[data-mailbox]').forEach(b=>b.onclick=async()=>{
+     const row=b.closest('.triggerRow'),t=rows[row.dataset.i],get=k=>row.querySelector('[data-m="'+k+'"]').value
+     try{
+       const url=imapUrl(get('server'),get('user'),get('password'),get('mailbox'))
+       await changeSavedKey('save','imap:'+triggerSlug({name:t.name||'New email'}),url)
+       draw();box.open=true
+     }catch(e){status.textContent=e.message}
+   })
    const add=box.querySelector('[data-add]')
    if(add)add.onclick=()=>{rows.push({name:'',kind:'folder',folder:'',message:''});draw();box.open=true}
    box.querySelector('[data-save]').onclick=()=>{

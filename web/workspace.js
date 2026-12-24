@@ -471,7 +471,8 @@ async function changeSavedKey(action,name,key){
    const data=await response.json()
    if(!response.ok)throw Error(data.error)
    savedKeys.clear();data.saved.forEach(k=>savedKeys.add(k))
-   toast(action==='save'?name+' key saved on this computer':name+' key removed from this computer')
+   const what=name.startsWith('imap:')?'Mailbox':name+' key'
+   toast(action==='save'?what+' saved on this computer':what+' removed from this computer')
  }catch(e){toast(e.message||'Could not change the saved key.')}
 }
 // Each provider's models, newest first, loaded once per page: what the key can use, or before a key is added the

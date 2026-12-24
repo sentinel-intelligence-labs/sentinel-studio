@@ -106,7 +106,7 @@ function deploymentSpec(source,depth=0){
  if(depth===0&&source.triggers?.length){
    if(nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('Runs started by a trigger can\'t stop for a person to approve. Remove the Human approval steps, or turn off confirmation on Action steps, or remove the triggers.')
    project.triggers=checkTriggers(source.triggers)
-   for(const t of project.triggers)if(t.kind==='email')connectorRequirements(t.service).forEach(k=>requirements.add(k))
+   for(const t of project.triggers)if(t.kind==='email'){if(t.service==='imap')requirements.add('WATCH_'+triggerSlug(t)+'_IMAP');else connectorRequirements(t.service).forEach(k=>requirements.add(k))}
  }
  // Chat apps: Telegram, Slack, WhatsApp and Microsoft Teams, each with its tokens in the server settings.
  if(depth===0&&source.channels?.length){
@@ -708,7 +708,7 @@ function createAgentServer(env,folder){
    converse({message,...(attachments?{attachments}:{})},'trigger',undefined,quiet,false,undefined,()=>{}).then(([code,reply])=>{if(code!==200)console.error('The trigger run '+source+' stopped: '+(reply?.error||code))})
  const watchSeconds=env.WATCH_SECONDS?Number(env.WATCH_SECONDS):10
  if(!Number.isInteger(watchSeconds)||watchSeconds<1||watchSeconds>3600)throw Error('Set WATCH_SECONDS to a whole number of seconds from 1 to 3600.')
- const watch=()=>startTriggers(active.project.triggers,triggerRun,{state:triggerState(path.join(folder,'triggers.json')),env,store:agentConnectorStore,seconds:{folder:watchSeconds,email:Math.max(60,watchSeconds)},
+ const watch=()=>startTriggers(active.project.triggers,triggerRun,{state:triggerState(path.join(folder,'triggers.json')),env,store:agentConnectorStore,seconds:{folder:watchSeconds,email:Math.max(60,watchSeconds)},accepts:acceptedInputs(active.project),
    folderFor:t=>env['WATCH_'+triggerSlug(t)+'_FOLDER']||path.join(folder,'inbox',triggerSlug(t).toLowerCase())})
  let stopTriggers=watch()
  // Chat apps answer like the chat page. Telegram and Slack connect out; WhatsApp and Teams post to /bot/<app>.
