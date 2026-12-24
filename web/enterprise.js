@@ -485,7 +485,7 @@ function caseRowsOf(tool){
 }
 function requirementGroups(tool){
  const groups=new Map()
- for(const row of caseRowsOf(tool)){
+ for(const row of caseRowsOf(tool).filter(r=>r.length>=4)){
    const key=JSON.stringify([row[1],row[3]])
    if(!groups.has(key))groups.set(key,{metric:row[1],rule:row[3],ids:[]})
    groups.get(key).ids.push(row[0])

@@ -2,7 +2,7 @@
 //   npm install, then: node scripts/i18n-harvest.cjs        list them
 //                      node scripts/i18n-harvest.cjs --add  also add them to en.json, then run node scripts/i18n.cjs update
 // It starts Studio with an empty data folder, opens its main screens in Chrome and collects every text, placeholder,
-// title and label it draws. Review what --add wrote: replace names and numbers with {} ("Close Sales tab" → "Close {} tab")
+// title and label it draws, and the fixed texts of toast('…') messages in web/*.js. Review what --add wrote: replace names and numbers with {} ("Close Sales tab" → "Close {} tab")
 // and remove texts that are examples rather than Studio's own words.
 const {spawn}=require('node:child_process'),{once}=require('node:events')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
@@ -44,6 +44,13 @@ async function walk(url){
  await browser.close()
  return found
 }
+// Short messages (toasts) appear only for a moment, so their fixed texts are read from the source instead.
+function toastTexts(){
+ const web=path.join(__dirname,'..','web'),out=new Set()
+ for(const f of fs.readdirSync(web).filter(f=>f.endsWith('.js')))
+   for(const m of fs.readFileSync(path.join(web,f),'utf8').matchAll(/toast\('((?:[^'\\]|\\.)*)'\)/g))out.add(m[1].replace(/\\(.)/g,'$1'))
+ return out
+}
 async function main(){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-i18n-'))
  // An empty releases folder, so Studio does not copy local deployments from an older data folder.
@@ -52,7 +59,7 @@ async function main(){
  const stopped=once(server,'exit')
  try{
    const [line]=await Promise.race([once(server.stdout,'data'),stopped.then(()=>{throw Error('Studio failed to start')})])
-   const found=await walk(String(line).trim().split(' ').pop())
+   const found=new Set([...await walk(String(line).trim().split(' ').pop()),...toastTexts()])
    const english=JSON.parse(fs.readFileSync(enFile,'utf8')),known=textTranslator({...english.studio,...english.chat})
    const fresh=[...found].filter(s=>known(s)==null).sort()
    if(!fresh.length)return console.log('en.json has every text Studio showed.')

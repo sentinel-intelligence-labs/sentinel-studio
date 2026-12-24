@@ -8,7 +8,9 @@ const local=hosted?null:require('./backend/local')
 // Local deployments live in the data folder so they survive installing a new version. Older versions kept them next to the app.
 function releaseFolder(){
  const path=require('node:path'),target=path.join(dataDir,'releases'),old=path.join(__dirname,'studio-data','releases')
- try{if(!fs.existsSync(target)&&fs.existsSync(old)&&path.resolve(old)!==path.resolve(target))fs.cpSync(old,target,{recursive:true})}
+ // Older installs kept local deployments beside server.js. They move to the default data folder only: a folder chosen
+ // with STUDIO_DATA (a second profile, a test) starts empty.
+ try{if(!process.env.STUDIO_DATA&&!fs.existsSync(target)&&fs.existsSync(old)&&path.resolve(old)!==path.resolve(target))fs.cpSync(old,target,{recursive:true})}
  catch{console.error('Could not move local deployments to '+target+'. Copy the releases folder there manually.')}
  return target
 }
