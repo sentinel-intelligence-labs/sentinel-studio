@@ -1,10 +1,12 @@
 name: macOS
-# The test suite on macOS, apart from Tests: GitHub's macOS runners are often short of capacity, and a job no
-# runner picks up should not mark a commit's tests as failed. A real test failure here still fails this run.
+# The test suite on macOS, apart from Tests. GitHub's macOS runners are often short of capacity, and a job no
+# runner picks up is cancelled and marks the commit as failed, so this runs once a day, for each release tag and
+# by hand (Actions → macOS → Run workflow) rather than on every push. A real test failure here still fails the run.
 on:
+  schedule:
+    - cron: '17 3 * * *'
   push:
-    branches: [main]
-  pull_request:
+    tags: ['v*']
   workflow_dispatch:
 permissions:
   contents: read

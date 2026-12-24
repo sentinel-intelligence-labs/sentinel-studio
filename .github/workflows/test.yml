@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   test:
-    # macOS runs in macos.yml, so a shortage of macOS runners does not fail these tests.
+    # macOS runs in macos.yml, daily and for each release tag, so a shortage of macOS runners does not fail commits.
     strategy:
       fail-fast: false
       matrix:
