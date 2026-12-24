@@ -267,7 +267,7 @@ function run(target){
    if(location.protocol==='file:')return true
    return teamSession&&(service==='On device'||(service==='Custom'?!modelConnected(modelFor(n)):!keys.has(service)))
  })
- if(needsSetup)warning=location.protocol==='file:'?'Start the Studio server to run AI models.':provider(needsSetup.model)==='On device'?'This agent uses a Windows model. Select an available model for the team server.':provider(modelFor(needsSetup))==='Custom'?'The '+modelId(modelFor(needsSetup)).split(':')[0]+' endpoint that '+needsSetup.name+' uses is not set up on this server.':'Add a '+provider(needsSetup.model)+' key for '+needsSetup.name+' before running.'
+ if(needsSetup)warning=location.protocol==='file:'?'Start the Studio server to run AI models.':provider(needsSetup.model)==='On device'?'This agent uses a model on a person’s computer. Select an available model for the team server.':provider(modelFor(needsSetup))==='Custom'?'The '+modelId(modelFor(needsSetup)).split(':')[0]+' endpoint that '+needsSetup.name+' uses is not set up on this server.':'Add a '+provider(needsSetup.model)+' key for '+needsSetup.name+' before running.'
  const cloud=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))
  const catalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
  const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&t.plugin?.runs?.kind==='steps'))

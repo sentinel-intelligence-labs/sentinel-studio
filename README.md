@@ -44,7 +44,17 @@ Draw a workflow, give an agent a model and tools, test it, and share it with a l
 
 ## Quick start
 
-**Windows pilot.** Extract the ZIP and double-click **Start Sentinel Studio.cmd**.
+**Packages.** Each package includes the Node.js runtime it needs; `npm run package` builds them all into `dist/`.
+
+| System | Package | Start |
+|---|---|---|
+| Windows x64 | `Sentinel-Studio-Windows-x64.zip` | Extract it and double-click **Start Sentinel Studio.cmd** |
+| macOS (Apple silicon or Intel) | `Sentinel-Studio-macOS-arm64.tar.gz` or `-x64` | Unpack it, right-click **Start Sentinel Studio.command** and choose **Open** (the package is not signed) |
+| Linux x64 or arm64 | `Sentinel-Studio-Linux-x64.tar.gz` or `-arm64` | `tar -xzf` it and run `./start-sentinel-studio.sh` |
+
+Local models run on Windows x64 and Linux (Vulkan, or the processor) and on Macs with Apple silicon (Metal). Remembered keys are encrypted with Windows data protection, the macOS Keychain or the Linux keyring.
+
+**Docker.** `docker build -t sentinel-studio .` then `docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio`, and open the link with `?access=…` from the container log. Keep the `127.0.0.1:` prefix: the container is for one person's computer.
 
 **From source.** With [Node.js 24](https://nodejs.org) installed:
 

@@ -1,7 +1,7 @@
-const {root,install}=require('./install-functions.cjs')
+const {root,install,wasmtimeName,wasmtimePin}=require('./install-functions.cjs')
 const path=require('node:path'),fs=require('node:fs'),{spawn}=require('node:child_process'),crypto=require('node:crypto')
 let jobs=0,setup
-const digest={ 'wasmtime.exe':'7442de3425eea8e3ddb037ab20a48cfe3934fa4e440bb77bb109228bf6353115','qjs.wasm':'2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa','python.wasm':'e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763'}
+const digest={ [wasmtimeName]:wasmtimePin()?.binary||'unsupported','qjs.wasm':'2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa','python.wasm':'e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763'}
 // Each file is hashed once per process, and again only when its size or modification time changes.
 const verified=new Map()
 function ready(){
@@ -31,8 +31,8 @@ async function run(op,source,input,signal){
  const payload=(python?'text = ':'const text = ')+JSON.stringify(input)+(python?'\n':';\n')+source+'\n'
  jobs++
  try{return await new Promise((resolve,reject)=>{
-   const child=spawn(path.join(root,'wasmtime.exe'),['run','-W','max-memory-size=67108864','-W','timeout=3s','-W','fuel=1500000000',...args],{
-     cwd:root,windowsHide:true,env:{SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP},stdio:['pipe','pipe','pipe'],signal
+   const child=spawn(path.join(root,wasmtimeName),['run','-W','max-memory-size=67108864','-W','timeout=3s','-W','fuel=1500000000',...args],{
+     cwd:root,windowsHide:true,env:process.platform==='win32'?{SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP}:{},stdio:['pipe','pipe','pipe'],signal
    })
    let error='',out='',stopped=''
    const stop=reason=>{stopped=reason;child.kill()}

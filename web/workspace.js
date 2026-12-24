@@ -415,7 +415,7 @@ function askForServices(g){
  return new Promise(resolve=>{
    dialog(needed.length>1?'Add keys for better results?':'Add a '+serviceInfo[needed[0]].label.replace(/ API key$/,' key')+' for better results?',
      '<div id="serviceAsk">'+needed.map(name=>{const i=serviceInfo[name];return '<h3>'+esc(name)+' · '+esc(i.purpose)+'</h3><p>'+esc(i.without)+'</p><label class="field">'+esc(i.label)+' · <a href="'+i.link+'" target="_blank" rel="noopener noreferrer">get one</a><input type="password" autocomplete="off" data-service="'+esc(name)+'"></label>'}).join('')+
-     (disk?'<label class="check"><input type="checkbox" id="rememberService" checked> Remember on this computer, encrypted for your Windows account</label>':'<p>Keys last until you reload Studio.</p>')+
+     (disk?'<label class="check"><input type="checkbox" id="rememberService" checked> Remember on this computer, encrypted for your account</label>':'<p>Keys last until you reload Studio.</p>')+
      '<p>Change this any time in Settings → Keys &amp; connections.</p><p role="alert" class="danger" id="serviceIssue"></p></div>','Save and continue',()=>{
        const entries=[...$('serviceAsk').querySelectorAll('input[data-service]')].map(i=>[i.dataset.service,i.value.trim()])
        if(entries.some(([,v])=>v&&!validServiceKey(v))){$('serviceIssue').textContent='Paste the whole key, without spaces.';return false}
@@ -554,7 +554,7 @@ async function deviceSetup(initial){
    }
  }
  function render(){
-   if(!data.supported){info.textContent='Automatic local setup is available on Windows x64.';return}
+   if(!data.supported){info.textContent='Local models run on Windows x64, Linux (x64 or arm64) and Macs with Apple silicon. Use a custom endpoint such as Ollama on other computers.';return}
    if(!data.models.some(m=>m.id===selectedId))selectedId=data.job?data.id:data.bestInstalled||data.recommended||data.models.find(m=>m.installed)?.id||data.models[0].id
    const chosen=data.models.find(m=>m.id===selectedId)
    const mine=data.setups.filter(s=>s.model===chosen.id)
@@ -770,7 +770,7 @@ function setupModel(target=node(selected)){
    <button id="setPrice" class="outline" title="Optional: your price per million tokens, for costs in runs and deployments">Set your price (optional)</button></div>
    <p class="hint keyNote">Charges go to your ${providerName(c)} account. Keys never go into saved projects${teamSession?'; requests go through the Studio host':''}.</p>
    <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label></div>
-   ${diskSession?`<label class="check"><input id="rememberKey" type="checkbox" ${remembered||!keys.has(c)?'checked':''}> Remember on this computer (encrypted for your Windows account)</label>`:''}
+   ${diskSession?`<label class="check"><input id="rememberKey" type="checkbox" ${remembered||!keys.has(c)?'checked':''}> Remember on this computer (encrypted for your account)</label>`:''}
    ${keys.has(c)?'<button id="forget" class="danger">Forget session key</button>':''}
    <label class="field" ${p.typed?'hidden':''}>Model<select id="modelPick"></select></label>
    <label class="field" id="modelIdField" hidden>Model ID<input type="text" id="modelName" list="suggestions" value="${esc(preset)}" autocomplete="off" ${p.typed?'placeholder="owner/model, for example Qwen/Qwen3.5-9B"':''}></label>

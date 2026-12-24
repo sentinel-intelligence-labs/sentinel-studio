@@ -1,0 +1,13 @@
+# Only what the Studio image needs. pro/ (the private Pro edition), local models, data and keys stay out.
+*
+!server.js
+!package.json
+!LICENSE
+!NOTICE
+!README.md
+!studio.config.example.json
+!backend/
+!web/
+!scripts/studio-cli.cjs
+!docs/
+!examples/

@@ -14,14 +14,25 @@ const saved=process.env.STUDIO_SETUPS_FILE||path.join(root,'setups.json')
 // The built-in model list and the pinned llama.cpp runtime are data: edit local-models.json to change them.
 // Other models come only from the person at this computer, through Models → Local models: a public Hugging Face GGUF
 // link (pinned to its commit and hash when added) or a .gguf file. Projects name a model ID and never supply paths or URLs.
-const {runtime:engine,models:catalog}=require('./local-models.json')
-const runtime=path.join(root,engine.folder)
-const binary=path.join(runtime,'llama-server.exe')
+const {runtimes,models:catalog}=require('./local-models.json')
+const {pinFor,platformName,unpack,makeRunnable}=require('./platform')
+// The llama.cpp build for this computer: Windows x64, macOS on Apple silicon, or Linux x64 or arm64.
+const engine=pinFor(runtimes)
+const runtime=engine?path.join(root,engine.folder):''
+const binary=engine?path.join(runtime,engine.binary):''
 const filePath=f=>path.join(root,f.name)
 const present=f=>fs.statSync(filePath(f),{throwIfNoEntry:false})?.size===f.size
-const supported=process.platform==='win32'&&process.arch==='x64'
+const supported=!!engine
+// What the runtime needs from the environment, and nothing else (no keys): on Linux its own folder for its libraries.
+function runtimeEnv(){
+ const pick=['SystemRoot','PATH','TEMP','TMP','TMPDIR','USERPROFILE','HOME','LANG','XDG_RUNTIME_DIR','VK_ICD_FILENAMES','VK_DRIVER_FILES']
+ const env=Object.fromEntries(pick.filter(k=>process.env[k]).map(k=>[k,process.env[k]]))
+ if(process.platform==='linux')env.LD_LIBRARY_PATH=[runtime,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')
+ return env
+}
 let gpu='',state={phase:'Idle'},job,worker
-const readyGPU=supported?exec('nvidia-smi.exe',['--query-gpu=name,memory.total','--format=csv,noheader'],{windowsHide:true,timeout:6000})
+// The NVIDIA card's name and memory for the first estimate, before the runtime is installed (none on a Mac).
+const readyGPU=supported&&process.platform!=='darwin'?exec(process.platform==='win32'?'nvidia-smi.exe':'nvidia-smi',['--query-gpu=name,memory.total','--format=csv,noheader'],{windowsHide:true,timeout:6000})
  .then(({stdout})=>{gpu=stdout.trim().split('\n')[0]}).catch(()=>{}):Promise.resolve()
 
 // ---- Saved setups: computer-wide, kept beside the downloaded models ----
@@ -191,11 +202,11 @@ function removeModel(id){
 // Chooses the GPU from llama.cpp's device list: dedicated NVIDIA or AMD cards before Intel Arc, then the most
 // free memory, so an added card such as an RTX 5090 wins over the processor's built-in graphics.
 function parseDevices(text){
- return Array.from(String(text).matchAll(/(Vulkan\d+): (.+?) \((\d+) MiB(?:, (\d+) MiB free)?/g),d=>({id:d[1],name:d[2],total:Number(d[3])*1048576,free:Number(d[4]??d[3])*1048576}))
+ return Array.from(String(text).matchAll(/((?:Vulkan|MTL|Metal|CUDA|ROCm)\d+): (.+?) \((\d+) MiB(?:, (\d+) MiB free)?/g),d=>({id:d[1],name:d[2],total:Number(d[3])*1048576,free:Number(d[4]??d[3])*1048576}))
 }
 function pickDevice(text){
  const devices=typeof text==='string'?parseDevices(text):text
- const rank=d=>/NVIDIA|Radeon RX/i.test(d.name)?2:/Intel.*Arc/i.test(d.name)?1:0
+ const rank=d=>/NVIDIA|Radeon RX|Apple/i.test(d.name)?2:/Intel.*Arc/i.test(d.name)?1:0
  return [...devices].sort((a,b)=>rank(b)-rank(a)||b.free-a.free)[0]||null
 }
 let deviceList={at:0,list:[]}
@@ -203,7 +214,7 @@ async function devices(fresh){
  if(!supported||!fs.existsSync(binary))return []
  if(!fresh&&Date.now()-deviceList.at<20000)return deviceList.list
  try{
-   const {stdout,stderr}=await exec(binary,['--list-devices'],{windowsHide:true,timeout:15000})
+   const {stdout,stderr}=await exec(binary,['--list-devices'],{windowsHide:true,timeout:15000,cwd:runtime,env:runtimeEnv()})
    deviceList={at:Date.now(),list:parseDevices(stdout+'\n'+stderr)}
  }catch{deviceList={at:Date.now(),list:[]}}
  return deviceList.list
@@ -211,7 +222,7 @@ async function devices(fresh){
 // A dedicated graphics card with this much free memory, for the small helper models: null without one.
 async function helperDevice(bytes){
  const d=pickDevice(await devices())
- return d&&/NVIDIA|Radeon RX|Intel.*Arc/i.test(d.name)&&d.free>=bytes?d:null
+ return d&&/NVIDIA|Radeon RX|Intel.*Arc|Apple/i.test(d.name)&&d.free>=bytes?d:null
 }
 // Turns a saved choice into llama.cpp arguments. A GPU saved by name is found again even if its number changes.
 function resolveDevice(choice,list){
@@ -246,7 +257,7 @@ async function status(){
    setups:s.setups,use:s.use,recommended:recommend(list),bestInstalled:runtimeReady?recommend(list,true):null,
    models:models().map(m=>({id:m.id,label:m.label||'',custom:!catalog.includes(m),reasons:!!m.thinks||!catalog.includes(m),source:m.source||'catalog',path:m.path,
      installed:hasFiles(m)&&runtimeReady,vision:vision(m),visionBytes:visionDownload(m)[0]?.size||0,bytes:modelBytes(m),context:m.context||4096,facts:modelFacts(m),
-     remaining:[engine,...modelFiles(m)].reduce((sum,f)=>sum+(present(f)?0:f.size),0)}))}
+     remaining:[engine,...modelFiles(m)].filter(Boolean).reduce((sum,f)=>sum+(present(f)?0:f.size),0)}))}
 }
 async function download(f,signal){
  const target=filePath(f),tmp=target+'.part'
@@ -283,11 +294,9 @@ async function download(f,signal){
    if(!cached)await fs.promises.rm(tmp,{force:true}).catch(()=>{})
  }
 }
-// Windows ships bsdtar, which reads zip files; a GNU tar earlier on PATH does not.
-const tarExe=()=>{const own=path.join(process.env.SystemRoot||'C:\\Windows','System32','tar.exe');return fs.existsSync(own)?own:'tar.exe'}
 // A new model comes with its vision file; one already installed gets it only when the person adds image reading.
 async function install(m,signal,withVision){
- if(!supported)throw Error('The bundled runtime needs Windows x64.')
+ if(!supported)throw Error('Local models are not available for '+platformName()+' on '+process.arch+'. They run on Windows x64, Linux x64 or arm64, and Macs with Apple silicon.')
  fs.mkdirSync(root,{recursive:true})
  const files=[engine,...m.files||[],...(withVision?visionDownload(m):[])]
  const remaining=files.reduce((s,f)=>s+(present(f)?0:f.size),0)
@@ -299,8 +308,8 @@ async function install(m,signal,withVision){
  if(!fs.existsSync(binary)){
    state.phase='Installing runtime'
    fs.mkdirSync(runtime,{recursive:true})
-   await exec(tarExe(),['-xf',engine.name,'-C',runtime],
-     {cwd:root,windowsHide:true,timeout:120000})
+   await unpack(path.join(root,engine.name),runtime,{strip:engine.strip||0})
+   makeRunnable(binary)
    if(!fs.existsSync(binary))throw Error('The GPU runtime was not found after extraction.')
    deviceList.at=0
  }
@@ -348,7 +357,7 @@ async function load(m,setup,signal){
  const secret=crypto.randomBytes(32).toString('hex')
  const child=spawn(binary,[...serverArgs(m,setup,device),'--host','127.0.0.1','--port',String(port)],{
    windowsHide:true,cwd:runtime,stdio:['ignore','ignore','pipe'],
-   env:{SystemRoot:process.env.SystemRoot,PATH:process.env.PATH,TEMP:process.env.TEMP,USERPROFILE:process.env.USERPROFILE,LLAMA_API_KEY:secret}
+   env:{...runtimeEnv(),LLAMA_API_KEY:secret}
  })
  const w=worker={id:m.id,key,setup:setup.id,parallel:setup.parallel,context:setup.context,child,url:'http://127.0.0.1:'+port,
    headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},device:'CPU',layers:''}
@@ -358,7 +367,7 @@ async function load(m,setup,signal){
    if(log.length<200000)log+=text
    const offload=text.match(/offloaded (\d+)\/(\d+) layers to GPU/i)
    if(offload)w.layers=offload[1]+' of '+offload[2]+' layers on GPU'
-   if(device&&/offloaded [1-9]\d*\/\d+ layers to GPU|Vulkan\d+ .*model buffer size/i.test(text))w.device='GPU · '+device.name+(note?' ('+note+')':'')
+   if(device&&/offloaded [1-9]\d*\/\d+ layers to GPU|(Vulkan|MTL|Metal|CUDA)\d+ .*model buffer size/i.test(text))w.device='GPU · '+device.name+(note?' ('+note+')':'')
  })
  const exited=()=>{if(worker===w)worker=null}
  child.on('error',exited);child.on('exit',exited)
@@ -408,7 +417,7 @@ function prepare(id,addVision){
    await load(model,setupFor(model),signal)
    state={id,phase:'Ready'}
  }).catch(e=>{
-   state={id,phase:signal.aborted?'Cancelled':'Failed',error:signal.aborted?'':e.code?'Check disk space and the Windows runtime.':e.message==='fetch failed'?'Download failed. Check the network and retry.':e.message}
+   state={id,phase:signal.aborted?'Cancelled':'Failed',error:signal.aborted?'':e.code?'Check disk space and the local model runtime.':e.message==='fetch failed'?'Download failed. Check the network and retry.':e.message}
  }).finally(()=>{job=null;releaseLater()})
 }
 async function generate(id,messages,signal,options={}){
@@ -491,4 +500,4 @@ async function command(action,input={}){
 const contextFor=id=>{const m=models().find(x=>x.id===id);return m?setupFor(m).context:4096}
 // How many characters of PDF text fit beside a message: about half the context, at three characters a token.
 const attachmentRoom=id=>Math.max(4000,Math.floor(contextFor(id)*1.5))
-module.exports={command,generate,helperDevice,contextFor,attachmentRoom,visionPath,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}
+module.exports={engine,llamaBinary:binary,runtimeFolder:runtime,runtimeEnv,command,generate,helperDevice,contextFor,attachmentRoom,visionPath,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}

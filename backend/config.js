@@ -4,12 +4,28 @@
 const fs=require('node:fs')
 const path=require('node:path')
 const home=path.join(__dirname,'..')
+const os=require('node:os')
+// The per-user folder for Studio's data on each system. A studio-data folder beside an existing install keeps being used.
+function userData(){
+ if(process.platform==='win32'&&process.env.LOCALAPPDATA)return path.join(process.env.LOCALAPPDATA,'Sentinel Studio')
+ const legacy=path.join(home,'studio-data')
+ if(fs.existsSync(legacy))return legacy
+ if(process.platform==='darwin')return path.join(os.homedir(),'Library','Application Support','Sentinel Studio')
+ if(process.platform==='linux')return path.join(process.env.XDG_DATA_HOME||path.join(os.homedir(),'.local','share'),'sentinel-studio')
+ return legacy
+}
+// Downloaded models and runtimes go beside Studio, unless its folder is read-only (an installed macOS or Linux app).
+function localDefault(s){
+ const beside=path.join(home,'.studio-local')
+ if(fs.existsSync(beside))return beside
+ try{fs.accessSync(home,fs.constants.W_OK);return beside}catch{return path.join(s.dataFolder,'local')}
+}
 const settings={
  port:{env:'PORT',type:'port',default:4180,about:'Port of the Studio editor on 127.0.0.1.'},
  sharePort:{env:'SHARE_PORT',type:'port',default:s=>s.port+1,about:'Port that shares local agents with your network, when you turn sharing on.'},
  dataFolder:{env:'STUDIO_DATA',type:'path',about:'Projects, remembered keys and local deployments.',
-   default:()=>process.platform==='win32'&&process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'Sentinel Studio'):path.join(home,'studio-data')},
- localFolder:{env:'STUDIO_LOCAL_FOLDER',type:'path',default:path.join(home,'.studio-local'),about:'On-device models, their runtime and saved setups.'},
+   default:userData},
+ localFolder:{env:'STUDIO_LOCAL_FOLDER',type:'path',default:localDefault,about:'On-device models, their runtime and saved setups.'},
  localIdleMinutes:{env:'STUDIO_LOCAL_IDLE_MINUTES',type:'number',min:1,max:1440,default:10,about:'Minutes before an unused on-device model leaves memory.'},
  localAnswerSeconds:{env:'STUDIO_LOCAL_ANSWER_SECONDS',type:'number',min:10,max:7200,default:600,about:'Longest time for one on-device answer.'},
  cloudAnswerSeconds:{env:'STUDIO_CLOUD_ANSWER_SECONDS',type:'number',min:10,max:3600,default:120,about:'Longest time for one answer from a model provider.'}

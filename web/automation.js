@@ -208,7 +208,7 @@ async function sandboxSettings(box){
  try{
    const s=await ask('status')
    if(!box.isConnected)return
-   if(!s.supported){box.innerHTML='<p>The code sandbox runs in the Windows desktop edition. Here the agent searches, downloads and uses Studio\'s tools without running code.</p>';return}
+   if(!s.supported){box.innerHTML='<p>The code sandbox runs in Studio on your computer (Windows x64, macOS or Linux). Here the agent searches, downloads and uses Studio\'s tools without running code.</p>';return}
    if(s.code&&s.data){box.innerHTML='<p>'+icon('Check',14)+' Code sandbox ready · Python with NumPy, pandas, matplotlib and openpyxl, no internet, limited to this task\'s workspace.</p>';return}
    box.innerHTML=s.code?'<p>'+icon('Check',14)+' Code sandbox ready · Python 3.12 with openpyxl, no internet, limited to this task\'s workspace.</p><button class="outline full" id="installSandbox">Add NumPy, pandas and matplotlib · about 70 MB</button>'
      :'<p>The code sandbox is not installed. Without it the agent cannot run code.</p><button class="outline full" id="installSandbox">Install code sandbox · about 150 MB, with NumPy, pandas and matplotlib</button>'

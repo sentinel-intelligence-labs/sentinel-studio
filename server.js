@@ -142,7 +142,7 @@ function modelProblem(provider,model){
  if(typeof model!=='string'||!model.match(/^[\w./:-]{1,150}$/))return 'Check the model ID in Models.'
 }
 const notConnected=provider=>(provider==='Anthropic'?'Claude':provider)+' isn’t connected yet. Open Models and add your key.'
-const deviceOnly='On-device models require the Windows edition. Choose a hosted model instead.'
+const deviceOnly='On-device models run in Studio on your own computer. Choose a hosted model instead.'
 // Up to 16 tools plus Think. Tool plugins send their input schema, which the provider receives as is.
 function toolsProblem(tools,format){
  const param=p=>typeof p?.name==='string'&&/^[A-Za-z_][\w-]{0,63}$/.test(p.name)&&(p.description===undefined||typeof p.description==='string'&&p.description.length<=300)
@@ -273,10 +273,10 @@ async function runAgent(c){
  const {res,json,data:b,action,teamOrigin,provider,key,instructions,history,limit,temperature,saved,secret}=c
  let {model}=c
  let {images}=c
- const sb=sandbox(),supported=process.platform==='win32'&&process.arch==='x64'&&!teamOrigin&&!hosted
+ const sb=sandbox(),supported=!!require('./web/runtime/workspace').sandboxPins().wasmtime[process.platform+'-'+process.arch]&&!teamOrigin&&!hosted
  if(action==='status')return json(200,{code:supported&&sb.ready(),data:supported&&sb.dataReady(),supported})
  if(action==='install'){
-   if(!supported)return json(403,{error:'The code sandbox runs in the Windows desktop edition.'})
+   if(!supported)return json(403,{error:teamOrigin||hosted?'The code sandbox runs in Studio on your computer.':'The code sandbox is not available for this operating system.'})
    try{await sb.prepare();return json(200,{code:true,data:sb.dataReady(),supported})}catch(e){return json(422,{error:e.message})}
  }
  // The person's answer to a shell command the agent wants to run.
@@ -481,9 +481,10 @@ const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/
 const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,
  '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
-const windowsOnly={'/device':'Use the Windows edition for on-device models.','/imagegen':'Use the Windows edition to create images on this computer.',
- '/user-templates':'Use the Windows edition to save templates.','/speech':'Use the Windows edition for speech to text on this computer.',
- '/search':'Use the Windows edition to search documents by meaning.'}
+// Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.
+const windowsOnly={'/device':'Use Studio on your computer for on-device models.','/imagegen':'Use Studio on your computer to create images locally.',
+ '/user-templates':'Use Studio on your computer to save templates.','/speech':'Use Studio on your computer for local speech to text.',
+ '/search':'Use Studio on your computer to search documents by meaning.'}
 // Request size limits. Autonomous runs and audio may carry attached files, and searches a project's documents, so
 // /agent, /transcribe and /search accept more.
 const bodyLimits={'/agent':40e6,'/transcribe':40e6,'/search':40e6,'/generate':15e6,'/user-templates':2.5e6}
@@ -492,6 +493,7 @@ async function handle(req,res,teamOrigin){
  const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
  const host=req.headers.host,c={req,res,json,host,teamOrigin}
  if(!teamOrigin&&!security.localOnly(req,port||req.socket.localPort))return json(403,{error:'Local access only'})
+ if(!teamOrigin&&containerAccess&&!containerAccess.allowed(req,res))return
  if(!teamOrigin&&releases&&(req.url==='/releases'||req.url.startsWith('/apps/')))return releases(req,res)
  if(req.method==='GET'){
    if(Object.hasOwn(pageRoutes,req.url))return pageRoutes[req.url](c)
@@ -525,14 +527,30 @@ async function handle(req,res,teamOrigin){
    return await routes[req.url](c)
  }catch{if(res.headersSent)res.end();else json(502,{error:'Model request failed. Check the connection and try again.'})}
 }
+// Studio in a container (STUDIO_CONTAINER=1 without the team edition) listens on every interface inside it, so each
+// browser must first open the link with the access token printed at start; a cookie then keeps it signed in.
+const containerAccess=!hosted&&process.env.STUDIO_CONTAINER==='1'?(()=>{
+ const token=process.env.STUDIO_ACCESS_TOKEN||require('node:crypto').randomBytes(24).toString('base64url')
+ if(token.length<24)throw Error('STUDIO_ACCESS_TOKEN must be at least 24 characters.')
+ const crypto=require('node:crypto'),same=v=>{const a=Buffer.from(String(v||'')),b=Buffer.from(token);return a.length===b.length&&crypto.timingSafeEqual(a,b)}
+ return {token,allowed(req,res){
+   const cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('studio_access='))?.slice(14)
+   if(same(cookie))return true
+   const given=new URL(req.url,'http://x').searchParams.get('access')
+   if(req.method==='GET'&&same(given)){
+     res.writeHead(302,{'Set-Cookie':'studio_access='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000',Location:'/'});res.end();return false
+   }
+   res.writeHead(401,{'Content-Type':'text/plain; charset=utf-8'});res.end('Open the link with the access token from the Studio container log.');return false
+ }}
+})():null
 module.exports=handle
 if(require.main===module){
  // The team edition is Sentinel Studio Pro, a separate commercial package installed in the pro folder.
  if(hosted&&!fs.existsSync(require('node:path').join(__dirname,'pro','team.js'))){console.error('The team edition needs Sentinel Studio Pro in the pro folder. See docs/Editions.md.');process.exit(1)}
  const handler=hosted?require('./pro/team').teamHandler(handle,process.env.STUDIO_URL):handle
- const bind=hosted&&process.env.STUDIO_CONTAINER==='1'?'0.0.0.0':'127.0.0.1'
+ const bind=process.env.STUDIO_CONTAINER==='1'?'0.0.0.0':'127.0.0.1'
  const server=http.createServer(handler)
- server.listen(port,bind,()=>console.log('Sentinel Studio '+(process.env.STUDIO_URL||'http://127.0.0.1:'+server.address().port)))
+ server.listen(port,bind,()=>console.log('Sentinel Studio '+(process.env.STUDIO_URL||'http://127.0.0.1:'+server.address().port+(containerAccess?'/?access='+containerAccess.token:''))))
  try{if(releases?.shared())shareOnNetwork()}catch{}
 }
 

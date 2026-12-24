@@ -99,5 +99,5 @@ test('the editor server checks search requests and the team edition refuses them
   }
   assert.deepEqual(await send({passages:'notes',query:'q'}),{status:400,data:{error:'Check the passages and the question.'}})
   assert.deepEqual(await send({passages:[{text:'a',source:'b'}],query:7}),{status:400,data:{error:'Check the passages and the question.'}})
-  assert.equal((await send({passages:[],query:'q'},'https://team.example')).data.error,'Use the Windows edition to search documents by meaning.')
+  assert.equal((await send({passages:[],query:'q'},'https://team.example')).data.error,'Use Studio on your computer to search documents by meaning.')
 })

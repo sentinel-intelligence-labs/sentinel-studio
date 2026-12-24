@@ -9,7 +9,7 @@ const {setTimeout:delay}=require('node:timers/promises')
 const exec=promisify(execFile)
 const {config}=require('./config')
 const root=config.localFolder
-const supported=process.platform==='win32'&&process.arch==='x64'
+const {unpack,makeRunnable}=require('./platform')
 const filePath=f=>path.join(root,f.name)
 const present=f=>fs.statSync(filePath(f),{throwIfNoEntry:false})?.size===f.size
 const remaining=files=>files.reduce((n,f)=>n+(present(f)?0:f.size),0)
@@ -43,21 +43,19 @@ async function download(f,state,signal){
    await fs.promises.rename(tmp,target)
  }finally{await fs.promises.rm(tmp,{force:true}).catch(()=>{})}
 }
-// Windows ships bsdtar, which reads zip files; a GNU tar earlier on PATH does not.
-const tarExe=()=>{const own=path.join(process.env.SystemRoot||'C:\\Windows','System32','tar.exe');return fs.existsSync(own)?own:'tar.exe'}
-// Downloads the files, the runtime zip first, and unpacks the runtime when its program is missing.
+// Downloads the files, the runtime archive first, and unpacks the runtime when its program is missing. runtime is null
+// when the program comes from the system instead (whisper-server from Homebrew on a Mac).
 // spare is the free disk space to keep beyond the downloads; tooSmall(bytes) says what to free.
 async function install({runtime,binary,files,spare,tooSmall},state,signal){
  fs.mkdirSync(root,{recursive:true})
- const all=[runtime,...files],disk=fs.statfsSync(root)
+ const all=[runtime,...files].filter(Boolean),disk=fs.statfsSync(root)
  if(disk.bavail*disk.bsize<remaining(all)+spare)throw Error(tooSmall?tooSmall(remaining(all)):'Free up disk space before installing.')
  Object.assign(state,{done:0,total:all.reduce((n,f)=>n+f.size,0)})
  for(const f of all)await download(f,state,signal)
- if(!fs.existsSync(binary)){
+ if(runtime&&!fs.existsSync(binary)){
    state.phase='Installing'
-   const folder=path.join(root,runtime.folder)
-   fs.mkdirSync(folder,{recursive:true})
-   await exec(tarExe(),['-xf',runtime.name,'-C',folder],{cwd:root,windowsHide:true,timeout:120000})
+   await unpack(filePath(runtime),path.join(root,runtime.folder),{strip:runtime.strip||0})
+   makeRunnable(binary,...(runtime.cli?[path.join(root,runtime.folder,runtime.cli)]:[]))
    if(!fs.existsSync(binary))throw Error('The runtime was not found after extraction. Try installing again.')
  }
 }
@@ -112,4 +110,4 @@ function helperServer({start,warm,steps=120,stopped,failed}){
  }
  return {url,stop,active:()=>worker?.ready?worker.key:null}
 }
-module.exports={root,supported,filePath,present,remaining,install,installer,helperServer}
+module.exports={root,filePath,present,remaining,install,installer,helperServer}

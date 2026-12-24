@@ -9,7 +9,7 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -26,3 +26,32 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run check:browser
+  # The Studio container image builds, refuses requests without the access token and serves Studio with it.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t sentinel-studio .
+      - name: Start the container and check access
+        run: |
+          docker run -d --name studio -p 127.0.0.1:4180:4180 -e STUDIO_ACCESS_TOKEN=ci-access-token-0123456789abcdef sentinel-studio
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:4180/studio-status && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4180/studio-status)" = 401
+          curl -sf -H 'Cookie: studio_access=ci-access-token-0123456789abcdef' http://127.0.0.1:4180/studio-status | grep -q pilot-1
+          docker logs studio | grep -q 'access=ci-access-token'
+  # Every package builds, and the Linux one starts from its own launcher.
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/package.cjs
+      - name: Start the Linux package
+        run: |
+          mkdir pkg && tar -xzf dist/Sentinel-Studio-Linux-x64.tar.gz -C pkg
+          cd pkg/Sentinel-Studio-Linux-x64
+          STUDIO_NO_OPEN=1 PORT=4190 STUDIO_DATA=$RUNNER_TEMP/data ./start-sentinel-studio.sh &
+          for i in $(seq 1 30); do curl -s http://127.0.0.1:4190/studio-status | grep -q pilot-1 && exit 0; sleep 1; done
+          exit 1

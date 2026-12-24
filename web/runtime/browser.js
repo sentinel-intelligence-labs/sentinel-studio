@@ -15,7 +15,14 @@ function findBrowser(){
    [env['ProgramFiles(x86)'],'Microsoft/Edge/Application/msedge.exe'],[env.ProgramFiles,'Microsoft/Edge/Application/msedge.exe']].filter(([root])=>root).map(([root,file])=>path.join(root,file))
    :process.platform==='darwin'?['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Applications/Chromium.app/Contents/MacOS/Chromium','/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
    :['/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser','/snap/bin/chromium','/usr/bin/microsoft-edge']
- return list.find(file=>fs.existsSync(file))||null
+ const found=list.find(file=>fs.existsSync(file))
+ if(found||process.platform==='win32')return found||null
+ // Elsewhere on the PATH, as package managers and Flatpak or Snap wrappers install it.
+ for(const dir of (env.PATH||'').split(path.delimiter).filter(Boolean))for(const name of ['google-chrome','google-chrome-stable','chromium','chromium-browser','microsoft-edge']){
+   const file=path.join(dir,name)
+   if(fs.existsSync(file))return file
+ }
+ return null
 }
 
 // One browser process per profile folder, shared by the tasks that run at the same time (each has its own tab), so

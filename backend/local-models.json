@@ -1,11 +1,41 @@
 {
- "$comment": "On-device models Studio offers, and the llama.cpp runtime that runs them. Every file is pinned by size and SHA-256 and checked after download. To offer another model, add an entry: id is what projects store, context the default context, thinks marks models whose reasoning is turned off, rank orders them by preference (Studio recommends the highest that fits the graphics card; Gemma 4 comes first because it handles tools and images best in our tests), facts (layers, trained context, KV cache bytes per token) drive the memory estimate before download. vision is the model's mmproj file, downloaded with it so it can see images. People can also add their own models in Models → On device.",
- "runtime": {
-  "folder": "b13525",
-  "name": "llama-b13525-bin-win-vulkan-x64.zip",
-  "size": 31107089,
-  "hash": "9329b384c20ee3f1ca38d7e7fef63ea0da37105cc6bbf2539d62e9001e9b4750",
-  "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13525/llama-b13525-bin-win-vulkan-x64.zip"
+ "$comment": "On-device models Studio offers, and the llama.cpp runtime that runs them, one build per platform (Windows x64 and Linux with Vulkan, macOS on Apple silicon with Metal; the Vulkan builds also run on the processor). Every file is pinned by size and SHA-256 and checked after download. To offer another model, add an entry: id is what projects store, context the default context, thinks marks models whose reasoning is turned off, rank orders them by preference (Studio recommends the highest that fits the graphics card; Gemma 4 comes first because it handles tools and images best in our tests), facts (layers, trained context, KV cache bytes per token) drive the memory estimate before download. vision is the model's mmproj file, downloaded with it so it can see images. People can also add their own models in Models → On device.",
+ "runtimes": {
+  "win32-x64": {
+   "folder": "b13525",
+   "name": "llama-b13525-bin-win-vulkan-x64.zip",
+   "size": 31107089,
+   "hash": "9329b384c20ee3f1ca38d7e7fef63ea0da37105cc6bbf2539d62e9001e9b4750",
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13525/llama-b13525-bin-win-vulkan-x64.zip",
+   "binary": "llama-server.exe"
+  },
+  "darwin-arm64": {
+   "folder": "b13525-macos-arm64",
+   "name": "llama-b13525-bin-macos-arm64.tar.gz",
+   "size": 17859146,
+   "hash": "350bab8000f30b204214ea9121a5b5c8b380ee8f31f18df555b4807cb5f93f8b",
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13525/llama-b13525-bin-macos-arm64.tar.gz",
+   "strip": 1,
+   "binary": "llama-server"
+  },
+  "linux-x64": {
+   "folder": "b13525-linux-x64",
+   "name": "llama-b13525-bin-ubuntu-vulkan-x64.tar.gz",
+   "size": 29456679,
+   "hash": "22f551ed6467ce81367a712d8af7192eb2ab14531d9922e8f850d10b5ab2c68c",
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13525/llama-b13525-bin-ubuntu-vulkan-x64.tar.gz",
+   "strip": 1,
+   "binary": "llama-server"
+  },
+  "linux-arm64": {
+   "folder": "b13525-linux-arm64",
+   "name": "llama-b13525-bin-ubuntu-vulkan-arm64.tar.gz",
+   "size": 24871818,
+   "hash": "25438ca843ea38e73820dd6d2e61435de0f48fcdeeec2022432a81b3fbcc2753",
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13525/llama-b13525-bin-ubuntu-vulkan-arm64.tar.gz",
+   "strip": 1,
+   "binary": "llama-server"
+  }
  },
  "models": [
   {
@@ -200,14 +230,36 @@
   }
  ],
  "speech": {
-  "$comment": "Speech to text on this computer: the whisper.cpp server (CPU build, nightly b5907, the binaries for release v1.9.6) and Whisper models from ggerganov/whisper.cpp, pinned to a commit. Voice messages arrive as 16 kHz WAV from the chat.",
-  "runtime": {
-   "folder": "whisper-b5907",
-   "name": "whisper-b5907-bin-x64.zip",
-   "size": 9168428,
-   "hash": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
-   "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"
+  "$comment": "Speech to text on this computer: the whisper.cpp server (CPU build, nightly b5907, the binaries for release v1.9.6) and Whisper models from ggerganov/whisper.cpp, pinned to a commit. Voice messages arrive as 16 kHz WAV from the chat. macOS has no prebuilt server: Studio uses whisper-server from Homebrew (brew install whisper-cpp) when it is installed.",
+  "runtimes": {
+   "win32-x64": {
+    "folder": "whisper-b5907",
+    "name": "whisper-b5907-bin-x64.zip",
+    "size": 9168428,
+    "hash": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+    "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+    "binary": "Release/whisper-server.exe"
+   },
+   "linux-x64": {
+    "folder": "whisper-b5907-linux-x64",
+    "name": "whisper-b5907-bin-ubuntu-x64.tar.gz",
+    "size": 10413708,
+    "hash": "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd",
+    "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz",
+    "strip": 1,
+    "binary": "whisper-server"
+   },
+   "linux-arm64": {
+    "folder": "whisper-b5907-linux-arm64",
+    "name": "whisper-b5907-bin-ubuntu-arm64.tar.gz",
+    "size": 4623550,
+    "hash": "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef",
+    "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz",
+    "strip": 1,
+    "binary": "whisper-server"
+   }
   },
+  "system": "whisper-server",
   "models": [
    {
     "id": "Whisper small",
@@ -233,12 +285,34 @@
  },
  "images": {
   "$comment": "Images on this computer: the stable-diffusion.cpp server (Vulkan build master-1300-43c763e) with Z-Image Turbo (Q4_K GGUF), its Qwen3-4B text encoder and the FLUX VAE from the ungated ComfyUI copy. About 6.7 GB; about 5 GB of graphics memory while drawing, weights kept in RAM between images.",
-  "runtime": {
-   "folder": "sd-43c763e",
-   "name": "sd-master-43c763e-bin-win-vulkan-x64.zip",
-   "size": 32961382,
-   "hash": "cf6b9b5a947d8f718fa1a1473ebadcc82658d300082cb5eceb071ca72f06d3a5",
-   "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-win-vulkan-x64.zip"
+  "runtimes": {
+   "win32-x64": {
+    "folder": "sd-43c763e",
+    "name": "sd-master-43c763e-bin-win-vulkan-x64.zip",
+    "size": 32961382,
+    "hash": "cf6b9b5a947d8f718fa1a1473ebadcc82658d300082cb5eceb071ca72f06d3a5",
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-win-vulkan-x64.zip",
+    "binary": "sd-server.exe",
+    "cli": "sd-cli.exe"
+   },
+   "darwin-arm64": {
+    "folder": "sd-43c763e-macos-arm64",
+    "name": "sd-master-43c763e-bin-Darwin-macOS-26.7.3-arm64.zip",
+    "size": 48836939,
+    "hash": "17b1414e04cbf4de047200d71b1163440ac5cb8cb71a8537896975a23f0c680d",
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Darwin-macOS-26.7.3-arm64.zip",
+    "binary": "sd-server",
+    "cli": "sd-cli"
+   },
+   "linux-x64": {
+    "folder": "sd-43c763e-linux-x64",
+    "name": "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+    "size": 48886215,
+    "hash": "ef01d5a1198d1a4cf838edfb9bf5eadf7d172887b363b750658b407f10f6b5c0",
+    "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1300-43c763e/sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+    "binary": "sd-server",
+    "cli": "sd-cli"
+   }
   },
   "models": [
    {

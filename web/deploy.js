@@ -230,7 +230,7 @@ installSandbox(require('node:path').join(__dirname,'sandbox')).then(()=>console.
 const desktopPublishing=()=>!teamSession&&location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname)
 async function releaseRequest(data){
  const response=await fetch('/releases',{method:'POST',headers:studioHeaders(),body:JSON.stringify(data)})
- if(response.status===403||response.status===404)throw Error('Restart the Windows Studio server to enable local deployment.')
+ if(response.status===403||response.status===404)throw Error('Restart the Studio server to enable local deployment.')
  const value=await response.json()
  if(!response.ok)throw Error(value.error||'Cannot reach the deployment service.')
  return value

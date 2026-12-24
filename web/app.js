@@ -542,7 +542,7 @@ async function helperStatus(o){
  const box=$(o.box)
  if(!box)return
  const again=()=>helperStatus(o),Name=o.name[0].toUpperCase()+o.name.slice(1)
- if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">'+esc(Name)+' runs in the Windows edition. Deployments use '+o.deploy+'.</p>';return}
+ if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">'+esc(Name)+' runs in Studio on your computer. Deployments use '+o.deploy+'.</p>';return}
  const ask=action=>fetch(o.route,{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,...o.body})}).then(r=>r.json())
  let s
  try{s=await ask('status')}catch{box.innerHTML='<p class="modeHint">Start the latest Studio server to use '+esc(o.name)+'.</p>';return}
@@ -564,21 +564,21 @@ async function helperStatus(o){
 function speechStatus(n){
  const box=$('speechStatus'),id=n.transcribe||'Whisper small'
  if(box&&id==='OpenAI'){box.innerHTML='<p class="modeHint">'+(hasKey('OpenAI')?'Uses your OpenAI key.':'Add an OpenAI key in Models.')+' Deployments use OPENAI_API_KEY.</p>';return}
- helperStatus({box:'speechStatus',route:'/speech',body:{id},name:id,deploy:'LOCAL_TRANSCRIBE_URL',unsupported:'Whisper on this computer needs Windows x64. Choose OpenAI.',
+ helperStatus({box:'speechStatus',route:'/speech',body:{id},name:id,deploy:'LOCAL_TRANSCRIBE_URL',unsupported:'Whisper is not available for this computer’s system. Choose OpenAI.',
    model:s=>s.models?.find(x=>x.id===id),current:()=>(n.transcribe||'Whisper small')===id})
 }
 // Z-Image Turbo; OpenAI and Gemini need only their key.
 function imageStatus(n){
  const box=$('imageStatus'),engine=['OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
  if(box&&engine!=='Z-Image Turbo'){box.innerHTML='<p class="modeHint">'+(hasKey(engine)?'Uses your '+engine+' key. ':'Add a '+engine+' key in Models. ')+'Deployments use '+(engine==='OpenAI'?'OPENAI_API_KEY':'GEMINI_API_KEY')+'.</p>';return}
- helperStatus({box:'imageStatus',route:'/imagegen',body:{},name:'Z-Image Turbo',deploy:'LOCAL_IMAGE_URL',unsupported:'Z-Image Turbo needs Windows x64. Choose OpenAI or Gemini.',
+ helperStatus({box:'imageStatus',route:'/imagegen',body:{},name:'Z-Image Turbo',deploy:'LOCAL_IMAGE_URL',unsupported:'Z-Image Turbo is not available for this computer’s system. Choose OpenAI or Gemini.',
    model:s=>s.models?.[0],current:()=>!['OpenAI','Gemini'].includes(n.draw)})
 }
 // Search by meaning: the embedding and reranking models on this computer.
 function searchStatus(n){
  const box=$('searchStatus')
  if(box&&n.search!=='meaning'){box.innerHTML='<p class="modeHint">Finds passages that use the words of the question. By meaning also finds other wording and other languages.</p>';return}
- helperStatus({box:'searchStatus',route:'/search',body:{},name:'search by meaning',deploy:'LOCAL_EMBED_URL and LOCAL_RERANK_URL',unsupported:'Search by meaning on this computer needs Windows x64. Choose keyword search.',
+ helperStatus({box:'searchStatus',route:'/search',body:{},name:'search by meaning',deploy:'LOCAL_EMBED_URL and LOCAL_RERANK_URL',unsupported:'Search by meaning is not available for this computer’s system. Choose keyword search.',
    model:s=>({installed:s.installed,remaining:s.remaining,label:'Also finds other wording and other languages, with two small models on this computer.'}),current:()=>n.search==='meaning'})
 }
 function show(id,details=true){

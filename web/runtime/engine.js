@@ -79,7 +79,7 @@ async function runSteps(steps,input,event,hooks){
  for(const step of steps){
    hooks.signal.throwIfAborted()
    if(['Python','JavaScript'].includes(step.op)){
-     if(!hooks.script)throw Error('Script blocks require Windows Studio and installed runtimes.')
+     if(!hooks.script)throw Error('Script blocks run in Studio on your computer with the function runtimes installed.')
      value=await hooks.script(step.op,step.a,value,hooks.signal)
      if(event)(event.skills??=[]).push({name:'Function',action:step.op,result:value.slice(0,4000)})
    }else value=applySteps([step],value,event,input)

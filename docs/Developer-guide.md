@@ -16,7 +16,7 @@ Ports, folders and time limits are in [backend/config.js](../backend/config.js).
 |---|---|---|
 | `port` | `PORT` | 4180 |
 | `sharePort` | `SHARE_PORT` | port + 1 |
-| `dataFolder` | `STUDIO_DATA` | `%LOCALAPPDATA%\Sentinel Studio` on Windows, `studio-data` elsewhere |
+| `dataFolder` | `STUDIO_DATA` | `%LOCALAPPDATA%\Sentinel Studio` on Windows, `~/Library/Application Support/Sentinel Studio` on macOS, `~/.local/share/sentinel-studio` on Linux; an existing `studio-data` beside server.js is kept |
 | `localFolder` | `STUDIO_LOCAL_FOLDER` | `.studio-local` beside server.js |
 | `localIdleMinutes` | `STUDIO_LOCAL_IDLE_MINUTES` | 10 |
 | `localAnswerSeconds` | `STUDIO_LOCAL_ANSWER_SECONDS` | 600 |
@@ -103,7 +103,8 @@ Studio's security checks are in two files. Change a rule there, and every place 
 | `pagePolicy` | The page's Content-Security-Policy |
 
 Three protections stay with the code they protect:
-- **Key encryption**, in [backend/keys.js](../backend/keys.js), uses Windows DPAPI.
+- **Key encryption**, in [backend/keys.js](../backend/keys.js), uses Windows DPAPI, or AES-256-GCM with a key in the macOS Keychain or the Linux Secret Service (a 0600 key file where there is none).
+- **Platforms**, in [backend/platform.js](../backend/platform.js): the per-platform pins in local-models.json (`runtimes` keyed like `linux-x64`), unpacking zip and tar archives (a built-in unzip on Linux) and finding programs such as Homebrew's whisper-server.
 - **Team sign-in** is in Sentinel Studio Pro, which wraps `server.js` (see [Editions](Editions.md)).
 - **The deployed agent's access tokens and single sign-on** are in `createAgentServer` in [agent-server.js](../web/runtime/agent-server.js). Token checks use `sameSecret`.
 
@@ -195,7 +196,7 @@ The deployed agent's server follows the same pattern. `createAgentServer` in [ag
 
 - `node --test` runs everything in `tests/`. A test that needs Python is skipped when Python is missing.
 - `npm run check:browser` starts its own Studio with a temporary data folder for each journey. Run it from PowerShell on Windows. Never point the browser checks at your own Studio: they create projects.
-- `npm run package` builds the Windows and Team pilot ZIPs in `dist/`. It copies the `web/` and `backend/` folders whole, so new files are included.
+- `npm run package` builds the Windows, macOS, Linux and Team packages in `dist/` on any system. It copies the `web/` and `backend/` folders whole, so new files are included. CI builds them all, starts the Linux one, and builds and checks the Docker image.
 
 ## Reviewing Everyday agent answers
 

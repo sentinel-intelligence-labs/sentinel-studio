@@ -4,11 +4,14 @@
 // each document is read once.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {spawn}=require('node:child_process')
-const {root,supported,filePath,present,remaining,install,installer,helperServer}=require('./helpers')
+const {root,filePath,present,remaining,install,installer,helperServer}=require('./helpers')
+const {platformName}=require('./platform')
 const {config}=require('./config')
-const {runtime,search}=require('./local-models.json')
+const {search}=require('./local-models.json')
+// The same llama.cpp build as local models.
+const {engine:runtime,llamaBinary:binary,runtimeFolder:folder,runtimeEnv}=require('./local')
+const supported=!!runtime
 const {knowledgeSearch,meaningModels}=require('../web/runtime/search')
-const folder=path.join(root,runtime.folder),binary=path.join(folder,'llama-server.exe')
 const files=[search.embed.file,search.rerank.file]
 const jobs=installer()
 const installed=()=>fs.existsSync(binary)&&files.every(present)
@@ -19,7 +22,7 @@ function llamaServer(model,mode,name,warm){
    async start(port){
      const threads=Math.max(2,Math.min(8,Math.floor(os.cpus().length/2))),gpu=await require('./local').helperDevice(1.5e9)
      const child=spawn(binary,['-m',filePath(model.file),...mode,'--host','127.0.0.1','--port',String(port),'--device',gpu?.id||'none','-ngl',gpu?'99':'0',
-       '-c','8192','-b','8192','-ub','8192','-t',String(threads),'--no-webui','--offline'],{windowsHide:true,stdio:'ignore',cwd:folder})
+       '-c','8192','-b','8192','-ub','8192','-t',String(threads),'--no-webui','--offline'],{windowsHide:true,stdio:'ignore',cwd:folder,env:runtimeEnv()})
      const url='http://127.0.0.1:'+port
      return {child,url,health:url+'/health'}
    }})
@@ -66,14 +69,14 @@ const searchPassages=(passages,query,signal)=>knowledgeSearch(passages,query,mea
 
 function status(){
  return {supported,...jobs.status(),installed:installed(),active:!!embedder.active(),
-   bytes:[runtime,...files].reduce((n,f)=>n+f.size,0),remaining:remaining([runtime,...files])}
+   bytes:[runtime,...files].filter(Boolean).reduce((n,f)=>n+f.size,0),remaining:remaining([runtime,...files].filter(Boolean))}
 }
 // Install and status, from a knowledge block's Search setting.
 async function command(action){
  if(action==='status')return status()
  if(action==='cancel'){jobs.cancel();return status()}
  if(action==='install'){
-   if(!supported)throw Error('Search by meaning on this computer needs Windows x64.')
+   if(!supported)throw Error('Search by meaning on this computer is not available for '+platformName()+' on '+process.arch+'. Use keyword search instead.')
    jobs.start((state,signal)=>install({runtime,binary,files,spare:300e6},state,signal))
    return status()
  }

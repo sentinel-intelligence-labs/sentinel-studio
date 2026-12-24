@@ -7,7 +7,9 @@ const handler=require('../server')
 function open(){
   console.log('Open '+url+' in your browser.')
   if(process.env.STUDIO_NO_OPEN!=='1'){
-    const browser=spawn('explorer.exe',[url],{windowsHide:true,stdio:'ignore'})
+    // The system's way to open a link: Explorer on Windows, open on macOS, xdg-open on Linux desktops.
+    const opener=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open'
+    const browser=spawn(opener,[url],{windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'})
     browser.on('error',()=>console.log('Copy the address above into your browser.'))
     browser.unref()
   }
@@ -26,7 +28,7 @@ server.on('error',async e=>{
   process.exitCode=1
 })
 server.listen(port,'127.0.0.1',()=>{
-  console.log('Sentinel Studio | Windows pilot\nKeep this window open. Press Ctrl+C to stop Studio.\n')
+  console.log('Sentinel Studio | '+({win32:'Windows',darwin:'macOS',linux:'Linux'}[process.platform]||process.platform)+'\nKeep this window open. Press Ctrl+C to stop Studio.\n')
   open()
 })
 process.on('SIGINT',()=>process.exit(0))

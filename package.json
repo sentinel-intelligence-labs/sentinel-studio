@@ -14,7 +14,7 @@
     "smoke": "node scripts/browser-smoke.cjs",
     "smoke:customer": "node scripts/customer-review.cjs",
     "smoke:deploy": "node scripts/deployment-smoke.cjs",
-    "package": "powershell -ExecutionPolicy Bypass -File scripts/package-pilot.ps1",
+    "package": "node scripts/package.cjs",
     "bench:tools": "node benchmarks/tool-prompts.cjs"
   },
   "devDependencies": {

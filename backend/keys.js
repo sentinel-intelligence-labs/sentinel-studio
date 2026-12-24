@@ -1,5 +1,7 @@
-// Desktop-only key store. Keys are encrypted with Windows DPAPI for the signed-in user and never leave the server.
-const fs=require('node:fs'),path=require('node:path')
+// Desktop-only key store. Keys are encrypted for the signed-in user and never leave the server: with Windows DPAPI,
+// or with AES-256-GCM under a key kept in the macOS Keychain or the Linux Secret Service (GNOME Keyring, KWallet).
+// Where Linux has no Secret Service (a server without a desktop), that key is a file only the user can read.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {execFile}=require('node:child_process')
 const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Tavily','GitHub']
 // Connection secrets for API tools and actions use conn:NAME, for example conn:SLACK_SUPPORT.
@@ -20,11 +22,64 @@ function dpapi(mode,values){
    child.stdin.end(JSON.stringify(values))
  })
 }
-function keyStore(dir,platform=process.platform,protect=dpapi){
+// Runs a program with text on stdin, so secrets never appear on a command line.
+function run(file,args,input){
+ return new Promise((resolve,reject)=>{
+   const child=execFile(file,args,{windowsHide:true,timeout:8000},(error,stdout)=>error?reject(error):resolve(stdout))
+   child.stdin.on('error',()=>{})
+   child.stdin.end(input)
+ })
+}
+// The 32-byte key that encrypts keys.json on macOS and Linux, created on first save.
+function masterKey(platform,dir){
+ const service='Sentinel Studio',account='keys:'+crypto.createHash('sha256').update(path.resolve(dir)).digest('hex').slice(0,16)
+ const file=path.join(dir,'keys.key')
+ const valid=text=>/^[0-9a-f]{64}$/.test(String(text||'').trim())?Buffer.from(String(text).trim(),'hex'):null
+ async function read(){
+   if(platform==='darwin')return valid(await run('security',['find-generic-password','-a',account,'-s',service,'-w'],'').catch(()=>''))
+   const stored=await run('secret-tool',['lookup','service',service,'account',account],'').catch(()=>'')
+   if(valid(stored))return valid(stored)
+   try{return valid(fs.readFileSync(file,'utf8'))}catch{return null}
+ }
+ async function create(){
+   const hex=crypto.randomBytes(32).toString('hex')
+   if(platform==='darwin'){
+     // security -i reads the command from stdin.
+     await run('security',['-i'],'add-generic-password -U -a '+account+' -s "'+service+'" -w '+hex+'\n')
+   }else{
+     const saved=await run('secret-tool',['store','--label='+service+' keys','service',service,'account',account],hex).then(()=>true,()=>false)
+     if(!saved){fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.writeFileSync(file,hex,{mode:0o600});fs.chmodSync(file,0o600)}
+   }
+   const key=await read()
+   if(!key||key.toString('hex')!==hex)throw Error('Could not keep the encryption key in the '+(platform==='darwin'?'Keychain':'keyring')+'.')
+   return key
+ }
+ let cached
+ return async create_=>cached||(cached=await read())||(create_?(cached=await create()):null)
+}
+// AES-256-GCM for each value: v1: then the base64 of nonce, tag and ciphertext.
+function sealed(platform,dir){
+ const key=masterKey(platform,dir)
+ return async(mode,values)=>{
+   const k=await key(mode==='protect')
+   if(!k)throw Error('The encryption key for saved keys is missing.')
+   return Object.fromEntries(Object.entries(values).map(([name,value])=>{
+     if(mode==='protect'){
+       const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',k,iv),data=Buffer.concat([c.update(String(value),'utf8'),c.final()])
+       return [name,'v1:'+Buffer.concat([iv,c.getAuthTag(),data]).toString('base64')]
+     }
+     const raw=Buffer.from(String(value).replace(/^v1:/,''),'base64'),d=crypto.createDecipheriv('aes-256-gcm',k,raw.subarray(0,12))
+     d.setAuthTag(raw.subarray(12,28))
+     return [name,Buffer.concat([d.update(raw.subarray(28)),d.final()]).toString('utf8')]
+   }))
+ }
+}
+const protection=(platform,dir)=>platform==='win32'?dpapi:sealed(platform,dir)
+function keyStore(dir,platform=process.platform,protect=protection(platform,dir)){
  const file=path.join(dir,'keys.json')
  const keys=new Map()
  let queue=Promise.resolve()
- const ready=(fs.existsSync(file)&&platform==='win32'
+ const ready=(fs.existsSync(file)
    ?protect('unprotect',JSON.parse(fs.readFileSync(file,'utf8'))).then(values=>{for(const [k,v] of Object.entries(values))if(allowed(k))keys.set(k,v)})
    :Promise.resolve()).catch(()=>console.error('Saved provider keys could not be read. Add them again in Models.'))
  async function persist(){
@@ -40,7 +95,6 @@ function keyStore(dir,platform=process.platform,protect=dpapi){
    async change(action,name,key){
      if(!allowed(name))throw Error('Choose a supported provider.')
      if(action==='save'){
-       if(platform!=='win32')throw Error('Saving keys needs Windows. Set the provider key as an environment variable instead.')
        // An MCP server's variables are KEY=value lines; every other secret is a single value without spaces.
        if(name.startsWith('mcpenv:')){if(typeof key!=='string'||!key.trim()||key.length>8000)throw Error('Enter up to 8,000 characters of variables.')}
        else if(typeof key!=='string'||!key.trim()||key.length>(/^(conn|mcp|model):/.test(name)?4000:500)||/\s/.test(key.trim()))throw Error(/^(conn|mcp|model):/.test(name)?'Paste a single secret without spaces.':'Paste a single provider key.')

@@ -2,7 +2,7 @@
 // agentWorkspaces in web/runtime/workspace.js, shared with deployed agents. Here Studio installs the files: the same
 // pinned wasmtime and python.wasm as code steps, plus the hash-checked Python packages.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const functions=require('./functions.cjs'),{root:runtimeRoot,install:installRuntime}=require('./install-functions.cjs')
+const functions=require('./functions.cjs'),{root:runtimeRoot,install:installRuntime,wasmtimeName}=require('./install-functions.cjs')
 const {sandboxPins,agentWorkspaces,dataEngine,installDataEngine}=require('../web/runtime/workspace')
 const packages=sandboxPins().packages
 
@@ -14,7 +14,7 @@ function sandboxes(folder){
    if(!packagesChecked)try{packagesChecked=packages.every(p=>hash(path.join(store,p.name))===p.sha)}catch{}
    return packagesChecked
  }
- const runtime={wasmtime:path.join(runtimeRoot,'wasmtime.exe'),python:path.join(runtimeRoot,'python.wasm'),packages:packages.map(p=>path.join(store,p.name)),
+ const runtime={wasmtime:path.join(runtimeRoot,wasmtimeName),python:path.join(runtimeRoot,'python.wasm'),packages:packages.map(p=>path.join(store,p.name)),
    ready:()=>functions.ready()&&packagesReady(),
    // NumPy, pandas and matplotlib: installed with the sandbox, used when a program imports them.
    data:dataEngine(path.join(runtimeRoot,'data'))}

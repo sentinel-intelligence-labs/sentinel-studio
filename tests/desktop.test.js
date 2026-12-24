@@ -74,7 +74,14 @@ test('saved keys are encrypted at rest, reloadable and never returned',async()=>
   await reloaded.ready
   assert.equal(reloaded.get('Anthropic'),'sk-ant-example')
   assert.deepEqual(await reloaded.change('forget','Anthropic'),{saved:[]})
-  await assert.rejects(keyStore(folder,'linux',protect).change('save','OpenAI','sk-x'),/needs Windows/)
+  // macOS and Linux keep keys too, encrypted with a key from the Keychain, the Secret Service or a private file.
+  const linux=fs.mkdtempSync(path.join(os.tmpdir(),'studio-keys-linux-'))
+  const sealedStore=keyStore(linux,'linux')
+  await sealedStore.change('save','OpenAI','sk-linux-secret')
+  assert.ok(!fs.readFileSync(path.join(linux,'keys.json'),'utf8').includes('sk-linux-secret'))
+  const again=keyStore(linux,'linux');await again.ready
+  assert.equal(again.get('OpenAI'),'sk-linux-secret')
+  fs.rmSync(linux,{recursive:true,force:true})
   fs.rmSync(folder,{recursive:true,force:true})
 })
 

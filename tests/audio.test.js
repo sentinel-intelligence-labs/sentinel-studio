@@ -105,5 +105,5 @@ test('Whisper on this computer: two pinned models, installed on request, never s
   assert.match(err,/not installed/)
   assert.match(bad,/Choose Whisper small/)
   const {speech}=require('../backend/local-models.json')
-  for(const f of [speech.runtime,...speech.models.map(m=>m.file)])assert.match(f.hash,/^[0-9a-f]{64}$/)
+  for(const f of [...Object.values(speech.runtimes),...speech.models.map(m=>m.file)])assert.match(f.hash,/^[0-9a-f]{64}$/)
 })
