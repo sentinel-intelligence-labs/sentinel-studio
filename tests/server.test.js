@@ -1,3 +1,7 @@
+// Studio picks its data folder when loaded; tests never use the real one.
+const studioData=require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'studio-test-'))
+process.env.STUDIO_DATA=studioData
+process.on('exit',()=>require('node:fs').rmSync(studioData,{recursive:true,force:true}))
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {Readable}=require('node:stream')

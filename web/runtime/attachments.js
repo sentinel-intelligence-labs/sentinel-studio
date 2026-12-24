@@ -110,7 +110,8 @@ async function generateVideo({prompt,shape='landscape',seconds=8},film,env,signa
  if(film.engine==='Gemini'){
    const head={'Content-Type':'application/json','x-goog-api-key':key}
    let res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':predictLongRunning',{method:'POST',signal,headers:head,
-     body:JSON.stringify({instances:[{prompt}],parameters:{aspectRatio:portrait?'9:16':'16:9'}})})
+     // Veo makes 4, 6 or 8 seconds; a longer request gets its longest.
+     body:JSON.stringify({instances:[{prompt}],parameters:{aspectRatio:portrait?'9:16':'16:9',durationSeconds:Math.min(8,length)}})})
    let op=await res.json().catch(()=>({}))
    if(!res.ok||!op.name)fail(res,op)
    while(!op.done){

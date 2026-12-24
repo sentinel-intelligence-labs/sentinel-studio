@@ -57,7 +57,7 @@ test('one prompt becomes one video with OpenAI or Gemini, waiting until it is re
   const g=await generateVideo({prompt:'A paper boat'},{engine:'Gemini',model:'veo-3.1-generate-preview'},{GEMINI_API_KEY:'g'},undefined,{wait:1})
   assert.equal(g.model,'veo-3.1-generate-preview')
   assert.match(calls[0].url,/models\/veo-3\.1-generate-preview:predictLongRunning$/)
-  assert.deepEqual(calls[0].body.parameters,{aspectRatio:'16:9'})
+  assert.deepEqual(calls[0].body.parameters,{aspectRatio:'16:9',durationSeconds:8})
   assert.equal(calls.at(-1).headers['x-goog-api-key'],'g')
   await assert.rejects(generateVideo({prompt:'x'},{engine:'OpenAI',model:'sora-2'},{}),/OpenAI key/)
   await assert.rejects(generateVideo({prompt:' '},{engine:'OpenAI',model:'sora-2'},{OPENAI_API_KEY:'k'}),/Describe the video/)
