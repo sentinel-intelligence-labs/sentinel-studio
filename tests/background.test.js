@@ -23,7 +23,7 @@ test('Windows: a Startup-folder script starts the start script without a window,
   const text=raw.toString('utf16le')
   assert.match(text,/vars\("STUDIO_NO_OPEN"\) = "1"/)
   assert.match(text,/vars\("STUDIO_BACKGROUND"\) = "1"/)
-  assert.ok(text.includes('shell.Run "cmd /d /s /c """"'+path.join(root,'Start Sentinel Studio.cmd')+'""""", 0, False'),'the whole path stays one argument; 0 hides the window')
+  assert.ok(text.includes('shell.Run "cmd /d /s /c """"'+path.join(root,'Start Sentinel Studio.cmd').replace(/"/g,'""')+'""""", 0, False'),'the whole path stays one argument; 0 hides the window')
   assert.deepEqual([b.status().atLogin,b.status().elsewhere],[true,false])
   b.setAtLogin(false)
   assert.equal(fs.existsSync(b.entry),false)
