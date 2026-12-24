@@ -543,9 +543,21 @@ function returnFields(n){
    (auto&&list.includes('images')?'<label class="field">Create images with<select data-draw>'+[['Z-Image Turbo','On this computer · Z-Image Turbo'],['OpenAI','OpenAI'],['Gemini','Gemini']].map(([v,l])=>'<option value="'+v+'" '+(engine===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
      (engine==='Z-Image Turbo'?'':'<label class="field">Image model<input data-draw-model autocomplete="off" spellcheck="false" value="'+esc(n.drawModel||'')+'" placeholder="'+(engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image')+'"></label>')+'<div id="imageStatus"></div>':'')+
    (auto&&list.includes('videos')?'<label class="field">Create videos with<select data-film>'+[['OpenAI','OpenAI · Sora'],['Gemini','Gemini · Veo']].map(([v,l])=>'<option value="'+v+'" '+((n.film==='Gemini'?'Gemini':'OpenAI')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
-     '<label class="field">Video model<input data-film-model autocomplete="off" spellcheck="false" value="'+esc(n.filmModel||'')+'" placeholder="Newest your key can use"></label><p class="hint">A video takes a few minutes and is billed by the provider per second of video.</p>':'')+
+     '<label class="field">Video model<input data-film-model autocomplete="off" spellcheck="false" value="'+esc(n.filmModel||'')+'" placeholder="Newest your key can use"></label><p class="hint">A video takes a few minutes and is billed by the provider per second of video.</p><div id="filmStatus" role="status"></div>':'')+
    '</fieldset>'+speechFields(n)+
    '<button class="outline full" id="designPageOut">'+icon('Pencil',14)+'Customize the chat page</button>'
+}
+// Whether the key for the chosen video engine lists a video model, so a missing one shows here rather than in a run.
+async function filmStatus(n){
+ const box=$('filmStatus'),engine=n.film==='Gemini'?'Gemini':'OpenAI'
+ if(!box||location.protocol==='file:')return
+ if(!hasKey(engine)){box.innerHTML='<p class="modeHint">Add '+esc(engine)+' in Models to create videos.</p>';return}
+ try{
+   const {abilities}=await fetchModels(engine)
+   if(!$('filmStatus')||(n.film==='Gemini'?'Gemini':'OpenAI')!==engine||!abilities)return
+   box.innerHTML=abilities.video.length?'<p class="modeHint">'+icon('Check',13)+'Your '+esc(engine)+' key can create videos.</p>'
+     :'<p class="danger"><span>Your '+esc(engine)+' key has no video model.</span> <span>'+(engine==='Gemini'?'Video needs a Google project with billing.':'Video needs a verified OpenAI organisation.')+'</span></p>'
+ }catch{}
 }
 // Whether an on-device helper (Whisper, Z-Image Turbo, search by meaning) is on this computer, with Install and its
 // progress. o names its box, its server route and request, the model in the status reply, and the deployment setting.
@@ -664,7 +676,7 @@ function show(id,details=true){
  const drawModel=p.querySelector('[data-draw-model]')
  if(drawModel)drawModel.onchange=()=>{checkpoint();const v=drawModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID such as '+drawModel.placeholder+'.');if(v)n.drawModel=v;else delete n.drawModel;save()}
  const filmWith=p.querySelector('[data-film]')
- if(filmWith)filmWith.onchange=()=>{checkpoint();n.film=filmWith.value;delete n.filmModel;save();show(n.id)}
+ if(filmWith){filmWith.onchange=()=>{checkpoint();n.film=filmWith.value;delete n.filmModel;save();show(n.id)};filmStatus(n)}
  const filmModel=p.querySelector('[data-film-model]')
  if(filmModel)filmModel.onchange=()=>{checkpoint();const v=filmModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID, or leave it empty for the newest.');if(v)n.filmModel=v;else delete n.filmModel;save()}
  if($('setModel'))$('setModel').onclick=()=>modelLibrary(n)

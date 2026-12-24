@@ -18,7 +18,7 @@ function project(plugin,agent={},before=[]){
   return {name:'Shop',nodes,edges:[...chain.slice(1).map((id,i)=>[chain[i],id]),['t','a'],['a','o']]}
 }
 
-test('tool manifests are checked and normalised, and imported files cannot carry code',()=>{
+test('tool manifests are checked and normalised, and code runs only as a sandboxed code tool',()=>{
   const m=createWorkflow.toolManifest(orders)
   assert.equal(m.runs.server,'SHOP')
   assert.equal(m.effects,'read')
@@ -29,7 +29,7 @@ test('tool manifests are checked and normalised, and imported files cannot carry
   bad({id:'sentinel.orders'},/reserved/)
   bad({description:''},/when to use/)
   bad({effects:'maybe'},/read or write/)
-  bad({runs:{kind:'script',source:'process.exit()'}},/mcp, http, sql, connector or steps/)
+  bad({runs:{kind:'script',source:'process.exit()'}},/mcp, http, sql, connector, steps or code/)
   bad({runs:{kind:'steps',steps:[{op:'Python',a:'print(1)'}]}},/cannot contain Python/)
   bad({inputs:{type:'object',properties:{filter:{type:'object'}}}},/Nested objects/)
   bad({runs:{kind:'http',url:'https://api.acme.com/orders/{{order}}'}},/\{\{order\}\} is not one of the inputs/)

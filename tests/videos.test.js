@@ -94,3 +94,19 @@ test('a text-only chat still shows the videos the agent created',async()=>{
   assert.deepEqual(job.film,{engine:'Gemini',model:''})
   assert.equal(r.value.answer,'Done.\n\nDownload · videos/teaser.mp4 → /files/'+'b'.repeat(32)+'/videos/teaser.mp4')
 })
+
+test('a key’s model list shows what it can make besides chat, chosen the way creating them chooses',()=>{
+  const {keyAbilities}=require('../web/runtime/remote')
+  assert.deepEqual(keyAbilities('OpenAI',[{id:'gpt-6'},{id:'gpt-image-2'},{id:'dall-e-3'},{id:'sora-2'},{id:'gpt-4o-mini-tts'},{id:'whisper-1'}]),
+    {images:['gpt-image-2','dall-e-3'],video:['sora-2'],speech:['gpt-4o-mini-tts']})
+  assert.deepEqual(keyAbilities('OpenAI',[{id:'gpt-6'}]),{images:[],video:[],speech:[]})
+  // Gemini lists Veo only for projects that can use it, and video needs the long-running method video creation calls.
+  assert.deepEqual(keyAbilities('Gemini',[
+    {name:'models/gemini-4-flash',supportedGenerationMethods:['generateContent']},
+    {name:'models/gemini-3.1-flash-image',supportedGenerationMethods:['generateContent']},
+    {name:'models/veo-3.1-generate-preview',supportedGenerationMethods:['predictLongRunning']},
+    {name:'models/veo-listed-only',supportedGenerationMethods:[]},
+    {name:'models/gemini-3-flash-tts',supportedGenerationMethods:['generateContent']}]),
+    {images:['gemini-3.1-flash-image'],video:['veo-3.1-generate-preview'],speech:['gemini-3-flash-tts']})
+  assert.deepEqual(keyAbilities('Gemini',undefined),{images:[],video:[],speech:[]})
+})

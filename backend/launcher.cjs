@@ -22,7 +22,10 @@ function open(){
   }
 }
 const server=http.createServer(handler)
+// Moving to the background starts this copy while the windowed one is still stopping, so it waits for the port.
+let waits=0
 server.on('error',async e=>{
+  if(e.code==='EADDRINUSE'&&process.env.STUDIO_TAKE_OVER==='1'&&waits++<60)return setTimeout(()=>server.listen(port,'127.0.0.1'),250)
   if(e.code==='EADDRINUSE'){
     try{
       const status=await fetch(url+'/studio-status',{redirect:'error',signal:AbortSignal.timeout(1500)})
@@ -34,10 +37,11 @@ server.on('error',async e=>{
   console.error('Studio could not start. Check whether another app is using port '+port+'.')
   process.exitCode=1
 })
-server.listen(port,'127.0.0.1',()=>{
-  console.log('Sentinel Studio | '+({win32:'Windows',darwin:'macOS',linux:'Linux'}[process.platform]||process.platform)+'\nKeep this window open. Press Ctrl+C to stop Studio.\n')
+server.on('listening',()=>{
+  console.log('Sentinel Studio | '+({win32:'Windows',darwin:'macOS',linux:'Linux'}[process.platform]||process.platform)+(process.env.STUDIO_BACKGROUND==='1'?'\nRunning in the background.\n':'\nKeep this window open. Press Ctrl+C to stop Studio.\nTo keep Studio running without this window, choose Settings > Run in the background.\n'))
   open()
 })
+server.listen(port,'127.0.0.1')
 process.on('SIGINT',()=>process.exit(0))
 process.on('SIGTERM',()=>process.exit(0))
 

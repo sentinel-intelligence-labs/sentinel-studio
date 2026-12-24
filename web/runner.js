@@ -314,7 +314,7 @@ function run(target){
  if(needsSetup)warning=location.protocol==='file:'?'Start the Studio server to run AI models.':provider(needsSetup.model)==='On device'?'This agent uses a model on a person’s computer. Select an available model for the team server.':provider(modelFor(needsSetup))==='Custom'?'The '+modelId(modelFor(needsSetup)).split(':')[0]+' endpoint that '+needsSetup.name+' uses is not set up on this server.':'Add a '+provider(needsSetup.model)+' key for '+needsSetup.name+' before running.'
  const cloud=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))
  const catalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
- const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&t.plugin?.runs?.kind==='steps'))
+ const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&['steps','code'].includes(t.plugin?.runs?.kind)))
  const names=cloud.map(n=>n.name+' → '+providerName(provider(modelFor(n)))+' / '+modelId(modelFor(n)))
  for(const n of agents.filter(a=>a.toolMode==='Autonomous'))names.push(n.name+' works autonomously · '+[n.extensions?.web===false?'':'searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files',n.extensions?.browser===true?'uses a web browser on this computer to open pages, click and fill in forms (you allow each step that submits or buys something)':'',n.extensions?.computer===true?'uses this computer\'s screen, mouse and keyboard once you allow it':'',n.code===false?'':'runs code in a sandbox without internet access'].filter(Boolean).reduce((text,part,i,all)=>text+(i===0?'':i===all.length-1?'; and ':'; ')+part,''))
  const papersOnly=online.length&&online.every(t=>t.value==='Paper search')&&!cloud.length
@@ -606,6 +606,8 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  }
  thinking(null)
  if(!final||final.error)throw Error(final?.error||'The agent stopped early. Try again.')
+ // Steps that failed and never worked, as Studio saw them, whatever the answer says.
+ for(const f of final.failed||[])say('Not done · '+f.tool.replace(/_/g,' ')+' · '+f.error)
  if(final.stopped)say(final.stopped==='repeats'?'Stopped · the agent repeated the same steps without progress':'Stopped at the '+(final.stopped==='time'?'time':'step')+' limit')
  if(!testing)for(const skill of final.proposals||[])offerSkill(n,skill)
  return final

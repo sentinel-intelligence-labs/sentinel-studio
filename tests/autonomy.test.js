@@ -428,3 +428,29 @@ test('messages the person adds while the agent works reach it at the next step, 
  assert.equal(result.answer,'The heights in metres, and the total.')
  assert.deepEqual(events.filter(e=>e.type==='steer').map(e=>e.text),['Use metres, not feet','Also give the total'])
 })
+
+test('a step that failed and never worked is owned up to, and Studio reports it whatever the answer says',async()=>{
+  const store=new Map(),files={list:()=>[...store].map(([name,data])=>({name,size:data.length})),read:name=>({name,data:store.get(name)}),write:(name,data)=>{store.set(name,data);return {name,size:data.length}}}
+  const film=async()=>{throw Error('This Gemini key has no video model. Set one under Create videos with, or check the key.')}
+  // The model claims success; Studio asks it to say what was not done, and it does.
+  const asked=[]
+  const replies=[
+    {text:'',calls:[{id:'1',name:'generate_video',input:{prompt:'Glowing tiles',seconds:4}}]},
+    {text:'I have submitted the video request.',calls:[]},
+    {text:'I could not make the video: this Gemini key has no video model.',calls:[]}]
+  const result=await runAutonomous({task:'Make a 4 second ad',turn:async r=>{asked.push(r.conversation.at(-1));return replies.shift()},caps:{files,film}})
+  assert.match(asked.at(-1).content,/These steps failed and did not work later:\n- generate_video: This Gemini key has no video model/)
+  assert.match(asked.at(-1).content,/Never say a failed step worked, was submitted/)
+  assert.equal(result.answer,'I could not make the video: this Gemini key has no video model.')
+  assert.deepEqual(result.failed,[{tool:'generate_video',error:'This Gemini key has no video model. Set one under Create videos with, or check the key.'}])
+  // With no turn left to ask, Studio adds the note itself.
+  const last=[{text:'',calls:[{id:'1',name:'generate_video',input:{prompt:'x'}}]},{text:'Submitted.',calls:[]}]
+  const short=await runAutonomous({task:'x',turn:async()=>last.shift(),caps:{files,film},limits:{turns:2}})
+  assert.match(short.answer,/^Submitted\.\n\nNot done: generate video failed \(This Gemini key has no video model/)
+  // A step that failed, then worked, is not reported; nor is a page that could not be read.
+  let tries=0
+  const retry=[{text:'',calls:[{id:'1',name:'generate_video',input:{prompt:'x'}}]},{text:'',calls:[{id:'2',name:'generate_video',input:{prompt:'x again'}}]},{text:'Done.',calls:[]}]
+  const fixed=await runAutonomous({task:'x',turn:async()=>retry.shift(),caps:{files,film:async()=>{if(!tries++)throw Error('Busy');return {data:Buffer.from('v'),type:'video/mp4',model:'m'}}},limits:{review:false}})
+  assert.equal(fixed.failed,undefined)
+  assert.equal(fixed.answer,'Done.')
+})

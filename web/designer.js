@@ -2,7 +2,7 @@
 function designCatalog(){
  const list=assistantCapabilities().map(m=>({name:m.name,description:m.description,block:{type:'tool',name:m.name,value:m.name},online:m.runs.where!=='device'}))
  for(const m of myTools().filter(t=>t.effects==='read')){
-   list.push({name:m.name,description:m.description,block:{type:'tool',name:m.name,value:'Plugin',plugin:structuredClone(m)},online:m.runs.kind!=='steps'})
+   list.push({name:m.name,description:m.description,block:{type:'tool',name:m.name,value:'Plugin',plugin:structuredClone(m)},online:!['steps','code'].includes(m.runs.kind)})
  }
  for(const b of workspace.blocks||[]){
    if(!(b.type==='skill'&&b.value==='Markdown instructions'||b.type==='knowledge'||b.type==='tool'&&['MCP tool','Custom tool','Table lookup'].includes(b.value)&&!studioSecurity().fixedSelection(b)))continue

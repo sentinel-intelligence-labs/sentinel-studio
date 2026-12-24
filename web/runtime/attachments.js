@@ -96,6 +96,25 @@ async function newestVideoModel(engine,env,signal){
  newestVideo.set(engine+key,pick)
  return pick
 }
+// What a key can make besides chat, from the models it lists, chosen as image, video and speech creation choose:
+// {images:[ids], video:[ids], speech:[ids]}. list is OpenAI's /v1/models data or Gemini's v1beta models.
+function keyAbilities(provider,list){
+ const out={images:[],video:[],speech:[]}
+ for(const m of Array.isArray(list)?list:[]){
+   const id=String(m?.id||m?.name||'').replace(/^models\//,''),methods=m?.supportedGenerationMethods||[]
+   if(!/^[\w./:-]{1,150}$/.test(id))continue
+   if(provider==='OpenAI'){
+     if(/^(gpt-image|dall-e)/.test(id))out.images.push(id)
+     if(/^sora/.test(id))out.video.push(id)
+     if(/tts/.test(id))out.speech.push(id)
+   }else if(provider==='Gemini'){
+     if(/veo/i.test(id)&&methods.includes('predictLongRunning'))out.video.push(id)
+     if(/image/i.test(id)&&methods.includes('generateContent')||/imagen/i.test(id)&&methods.includes('predict'))out.images.push(id)
+     if(/tts/i.test(id))out.speech.push(id)
+   }
+ }
+ return out
+}
 // One video from a text prompt: {data (Buffer), type, model}. Both providers make it in the background; this waits,
 // checking every few seconds, for up to ten minutes. shape is landscape or portrait; seconds is 4, 8 or 12.
 async function generateVideo({prompt,shape='landscape',seconds=8},film,env,signal,{wait=5000,progress=()=>{}}={}){
@@ -371,4 +390,4 @@ function attachmentParts(provider,list){
    return {type:'file',file:{filename:a.name,file_data:'data:application/pdf;base64,'+a.data}}
  })
 }
-if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,newestVideoModel,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,speechSettings,speakableText,synthesizeSpeech,speechPricePerChar,openaiVoices,withFileText,withTranscripts,checkAttachments,attachmentParts}
+if(typeof module!=='undefined')module.exports={keyAbilities,hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,newestVideoModel,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,speechSettings,speakableText,synthesizeSpeech,speechPricePerChar,openaiVoices,withFileText,withTranscripts,checkAttachments,attachmentParts}

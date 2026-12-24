@@ -491,6 +491,8 @@ function runAutonomous(options){
  const skillNudge=' If the procedure would help with similar tasks (the source that worked, the steps, code that worked, pitfalls), also call propose_skill once before you answer.'
  return (async()=>{
    // made: the task produced files; troubled: a tool failed. With those, or many calls, the draft answer gets one review.
+   // unresolved: steps that make or change something, failed, and never worked later, by tool name.
+   const unresolved=new Map();let owned=false
    let answer='',turns=0,stopped='',reviewed=false,toolCalls=0,stuck=0,draft='',fixed=false,made=false,troubled=false,nudgedEmpty=false,nudgedAnnounce=false,announcement=null,failure=''
    while(true){
      if(turns>=limits.turns||options.remaining?.()<=1){stopped='turns';break}
@@ -540,6 +542,12 @@ function runAutonomous(options){
          conversation.push({role:'user',content:review+(tools.some(t=>t.name==='propose_skill')&&!proposals.length?skillNudge:'')})
          continue
        }
+       // A step that failed and never worked must not read as done, however the model words it.
+       if(unresolved.size&&!owned&&turns<limits.turns-1){
+         owned=true
+         conversation.push({role:'user',content:'These steps failed and did not work later:\n'+[...unresolved].map(([name,e])=>'- '+name+': '+e).join('\n')+'\nIf you can still do them another way, do it now. Otherwise give the final answer, and start it by saying plainly what was not done and why. Never say a failed step worked, was submitted or is still in progress.'})
+         continue
+       }
        break
      }
      announcement=null
@@ -551,14 +559,14 @@ function runAutonomous(options){
        if(tool&&!call.invalid)call.input=coerce(tool.schema,call.input||{})
        const key=call.name+' '+JSON.stringify(call.input)
        repeats.set(key,(repeats.get(key)||0)+1)
-       let content,error=false,images
+       let content,error=false,images,ran=false
        if(!tool){content='There is no tool named '+call.name+'. Your tools: '+tools.map(t=>t.name).join(', ')+'.';error=true}
        else if(call.invalid){content='The inputs for '+call.name+' were not valid JSON. Call it again with a JSON object with these fields: '+JSON.stringify(tool.schema.properties||{}).slice(0,1500);error=true}
        // Checking a background command again is expected: its output changes while it runs.
        else if(repeats.get(key)>2&&call.name!=='shell_output'){content='You already made this exact call twice'+(lastResults.has(key)?' and it gave this result:\n'+lastResults.get(key)+'\n\n':'. ')+'Repeating it will not change the result. Change the code or inputs to fix the problem, or try another approach.';error=true;refused++}
        else{
          if(limits.tools!=null&&executed>=limits.tools)throw Error('Harness tool call limit reached.')
-         executed++
+         executed++;ran=true
          options.beforeTool?.()
          emit({type:'tool',name:call.name,input:call.input})
          try{
@@ -575,6 +583,10 @@ function runAutonomous(options){
        if(reviewed&&!error&&(['write_file','edit_file','share_file','install_package'].includes(call.name)||call.name==='fetch_url'&&call.input?.save_as||/Files written:/.test(content)))fixed=true
        if(!error&&(['write_file','edit_file','share_file'].includes(call.name)||/Files written:/.test(content)))made=true
        if(error)troubled=true
+       if(ran&&!readOnly.has(call.name)&&!['update_plan','propose_skill','view_image'].includes(call.name)){
+         if(error)unresolved.set(call.name,content.replace(/^Error:\s*/,'').split('\n').find(l=>l.trim())?.slice(0,240)||'It failed.')
+         else unresolved.delete(call.name)
+       }
        return {id:call.id,content:content||'(empty)',error,...(images?.length?{images}:{}),...(call.name==='web_search'||call.name==='fetch_url'&&!String(call.input?.save_as||'').trim()?{page:true}:{})}
      }
      // Calls that only read run at the same time, up to six at once, and so do specialists started together (they split
@@ -617,7 +629,10 @@ function runAutonomous(options){
    answer=answer.replace(/\[([^\]]+)\]\((?:sandbox|file|attachment):[^)]*\)/g,'$1')
    // A picture embedded by its file name shows with the download links, so its Markdown goes; others keep their caption.
    answer=answer.replace(/!\[([^\]]*)\]\((?!https?:)([^)\s]+)\)\n?/g,(s,alt,target)=>files.some(f=>f.name.split('/').pop()===target.split('/').pop())?'':alt)
-   return {answer:answer.trim(),files,proposals,plan:plan.steps,turns,usage,stopped:stopped||undefined}
+   const failed=[...unresolved].map(([tool,error])=>({tool,error}))
+   // Without a turn left to say so, Studio says it.
+   if(failed.length&&!owned)answer=answer.trim()+'\n\nNot done: '+failed.map(f=>f.tool.replace(/_/g,' ')+' failed ('+f.error+')').join('; ')+'.'
+   return {answer:answer.trim(),files,proposals,plan:plan.steps,turns,usage,stopped:stopped||undefined,...(failed.length?{failed}:{})}
  })()
 }
 

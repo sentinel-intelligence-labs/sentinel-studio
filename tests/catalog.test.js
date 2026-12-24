@@ -64,7 +64,7 @@ test('every item in Studio’s own catalog matches its hash and opens in Studio'
     const data=fs.readFileSync(path.join(root,'catalog',item.url))
     assert.ok(!data.includes(13),item.url+' must use LF line endings, as GitHub serves it')
     assert.equal(sha(data),item.sha256,item.url+' changed: run node scripts/catalog.cjs')
-    if(item.kind==='tool'){const c=JSON.parse(data);for(const t of c.sentinelToolPack===1?c.tools:[c])assert.equal(createWorkflow.toolManifest(t).runs.kind==='steps'||createWorkflow.toolManifest(t).runs.kind==='http',true)}
+    if(item.kind==='tool'){const c=JSON.parse(data);for(const t of c.sentinelToolPack===1?c.tools:[c])assert.equal(['steps','http','code'].includes(createWorkflow.toolManifest(t).runs.kind),true)}
     if(item.kind==='template'){const t=JSON.parse(data);assert.equal(t.studioTemplate,1);assert.equal(typeof t.agent.instructions,'string')}
     if(item.kind==='skill')assert.ok(data.toString().replace(/^---[\s\S]*?---\n/,'').trim().length<=24000)
   }

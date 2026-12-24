@@ -12,4 +12,5 @@ rem An update may bring a new Node.js runtime, which can only replace the old on
 if exist "runtime\node.new.exe" move /y "runtime\node.new.exe" "runtime\node.exe" >nul
 "runtime\node.exe" "backend\launcher.cjs"
 if %errorlevel%==75 goto start
-if errorlevel 1 pause
+rem In the background nobody can press a key, so only a window waits after an error.
+if errorlevel 1 if not "%STUDIO_BACKGROUND%"=="1" pause

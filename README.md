@@ -46,9 +46,9 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 - **Agents that finish the job.** They plan, search the web, write and run Python, use a browser, and can see the screen and use the mouse and keyboard. Big tasks split across specialist agents.
 - **Rich input and output.** PDFs, spreadsheets, Word, images, voice and video in. Tables, charts, Excel files, images, video and speech out. Talk to an agent live by voice.
 - **Your tools and accounts.** Files, shell, SQL, HTTP APIs, MCP servers, Google, Microsoft 365, Notion, Jira and GitHub.
-- **You stay in control.** Per agent: **Ask for approval**, **Approve for me** or **Full access**. Add test cases, budgets and human approval steps.
+- **You stay in control.** Per agent: **Ask for approval**, **Approve for me** or **Full access**. Add test cases, budgets and human approval steps. When a step fails, the agent says what was not done.
 - **What you test is what you ship.** Tests and deployments use the same settings and tools.
-- **Deploy anywhere.** On this computer with a private link for your phone, or as a server package with a chat page, API and MCP endpoint. Start agents on a schedule, from a webhook, a new file or a new email, or chat with them in Telegram, Slack, WhatsApp or Teams.
+- **Deploy anywhere.** On this computer with a private link for your phone, or as a server package with a chat page, API and MCP endpoint. Studio can run in the background and start when you sign in. Start agents on a schedule, from a webhook, a new file or a new email, or chat with them in Telegram, Slack, WhatsApp or Teams.
 - **English and 简体中文.** Adding a language is one JSON file.
 
 <img src="docs/images/canvas.png" alt="The canvas: a chat input, an assistant agent and a chat output, with tools the agent can use" width="100%">
