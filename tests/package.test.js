@@ -4,13 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=r
 const createWorkflow=require('../web/runtime/engine')
 const remote=require('../web/runtime/remote')
 
-// Loads the browser's package builder with the runtime functions it serializes.
-function builder(){
-  const el=new Proxy(function(){},{get:(f,k)=>k==='then'?undefined:el,set:()=>true,apply:()=>el})
-  const context=vm.createContext({createWorkflow,...remote,...require('../web/runtime/chart'),...require('../web/runtime/chat-page'),...require('../web/runtime/shell'),...require('../web/runtime/pdf'),...require('../web/runtime/autonomy'),...require('../web/runtime/workspace'),...require('../web/runtime/security'),console,$:()=>el,icon:()=>'',document:el,window:el,location:{}})
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','web','deploy.js'),'utf8')+'\nthis.packageFiles=packageFiles',context)
-  return context.packageFiles
-}
+const builder=require('./package-builder.cjs')
 const project={name:'Guide',nodes:[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Guide'},{id:'k',type:'knowledge',name:'Notes',value:'The museum opens at 9.'},{id:'o',type:'output',name:'Out'}],
   edges:[['i','a'],['k','a'],['a','o']],
   testCases:[{input:'When does the museum open?',expected:'opens at 9',match:'Contains'},{input:'When does the museum open?',expected:'closed',match:'Contains'},{input:'',expected:'x'}]}
@@ -106,9 +100,13 @@ test('packaged Web research answers greetings locally and searches without a Tav
    assert.equal(new URL(url).searchParams.get('gsrlimit'),'1')
    return Response.json({query:{pages:[{title:'Solar panel',fullurl:'https://en.wikipedia.org/wiki/Solar_panel',extract:'Photovoltaic cells.'}]}})
  })
+ // The packaged agent searches DuckDuckGo first. Offline here, so Wikipedia stands in.
+ const looked=[]
+ t.mock.method(require('node:dns'),'lookup',(host,o,done)=>{looked.push(host);(typeof o==='function'?o:done)(Object.assign(Error('offline'),{code:'ENOTFOUND'}))})
  assert.match((await agent.chat('What can you help me with?')).answer,/look up/)
  assert.equal(calls.length,0)
  assert.match((await agent.chat('Solar panels')).answer,/Photovoltaic cells/)
+ assert.ok(looked.includes('html.duckduckgo.com'))
  assert.match((await agent.chat('Latest news about energy')).answer,/Energy markets/)
  assert.equal(calls.length,2)
  tool.searchProvider='Public sources'
@@ -149,4 +147,11 @@ test('the deployed chat page carries the chart code and its script parses',()=>{
   const scripts=[...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1])
   assert.ok(scripts.some(s=>s.includes('function chartSvg(')&&s.includes('function answerParts(')))
   for(const s of scripts)new vm.Script(s)
+})
+
+test('the runtime carries every runtime file whole, so new helpers need no packaging step',()=>{
+  const runtime=builder()(remote.deploymentSpec(project),'x')['runtime.cjs']
+  for(const f of ['runtime/engine.js','runtime/agent-server.js','runtime/providers.js','runtime/tools/currency.js','runtime/workspace.js'])
+    assert.ok(runtime.includes(fs.readFileSync(path.join(__dirname,'..','web',f),'utf8')),f)
+  assert.match(runtime,/function chatEndpoint\(provider\)/)
 })

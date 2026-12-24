@@ -60,6 +60,9 @@ body.sideClosed #topName{display:block}
 /* A new chat puts the greeting and the message box in the middle of the page. */
 #main.fresh #scroll{display:flex;flex-direction:column;justify-content:flex-end}
 #main.fresh .dock{flex:1}
+.dock>.thread{position:relative}
+#latest{position:absolute;top:-46px;left:50%;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.12);z-index:2;padding:0}
+#latest[hidden]{display:none}#latest svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 /* Suggested first messages, under the message box of a new chat. */
 #starters{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:14px 0 0}
 #main:not(.fresh) #starters{display:none}
@@ -109,11 +112,18 @@ body.sideClosed #topName{display:block}
 /* A run with one agent: its row would repeat the heading, so its activity sits directly under the heading. */
 .acts.single .act>details>summary{display:none}
 .acts.single .act ul{margin:2px 0 6px 0}
-.io{display:grid;grid-template-columns:36px minmax(0,1fr);border:1px solid var(--line);border-radius:8px;background:var(--code);margin:0 0 4px;overflow:hidden}
-.io>span{font:11px ui-monospace,Consolas,monospace;color:var(--faint);padding:7px 0 0 9px}
-.io pre{margin:0;padding:6px 10px 6px 0;font:12.5px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;color:var(--ink)}
+.io{border:1px solid var(--line);border-radius:8px;background:var(--code);margin:0 0 4px;overflow:hidden}
+.io>summary{list-style:none;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 9px;cursor:pointer;min-width:0}
+.io>summary::-webkit-details-marker{display:none}
+.io>summary:hover{background:var(--hover)}
+.io .tag{font:11px ui-monospace,Consolas,monospace;color:var(--faint);flex:none}
+.io .first{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12.5px ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--ink)}
+.io .more{flex:none;font-size:11.5px;color:var(--faint)}
+.io .chev{flex:none;width:13px;height:13px;color:var(--faint);transition:transform .15s}
+.io[open] .chev{transform:rotate(90deg)}.io[open] .first,.io[open] .more{visibility:hidden}
+.io.out .first{color:var(--soft)}.io.bad .first{color:var(--danger)}
+.io pre{margin:0;padding:2px 10px 7px 9px;font:12.5px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;color:var(--ink)}
 .io.out pre{color:var(--soft)}.io.bad pre{color:var(--danger)}
-.lang{font-size:12.5px;font-weight:600;color:var(--ink);margin:0 0 4px}
 .ask{display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 4px;background:var(--panel);font-size:13px;color:var(--ink)}
 .ask span{flex:1;min-width:180px}.ask button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:5px 12px;font:inherit;cursor:pointer}
 .ask button.allow{background:var(--send);color:var(--sendInk);border-color:var(--send)}.ask button:disabled{opacity:.5;cursor:default}
@@ -160,6 +170,9 @@ body.sideClosed #topName{display:block}
 .chip .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip button{display:inline-flex;padding:2px;border-radius:6px;color:var(--faint)}
 .fine{text-align:center;font-size:12px;color:var(--faint);margin:auto 0 0;padding-top:10px}
+.fine .built{color:var(--faint);text-decoration:none}.fine .built:hover{color:var(--soft);text-decoration:underline}
+.logo{width:24px;height:24px;border-radius:7px;object-fit:contain;flex:none}
+.logoBig{display:block;width:56px;height:56px;margin:0 auto 14px;border-radius:14px;object-fit:contain}
 @media(max-width:760px){
  #side{position:fixed;z-index:5;top:0;bottom:0;left:0;transform:translateX(-100%);transition:transform .2s;display:flex!important}
  body.sideOpen #side{transform:none;box-shadow:0 0 24px rgba(0,0,0,.2)}
@@ -171,7 +184,7 @@ body.sideClosed #topName{display:block}
 </style></head>
 <body data-mode="__MODE__">
 <aside id="side" aria-label="Chats">
- <div class="sideTop"><span class="mark" aria-hidden="true"></span><b id="name">__NAME__</b><span id="version" class="pill" hidden></span>
+ <div class="sideTop">__MARK__<b id="name">__NAME__</b><span id="version" class="pill" hidden></span>
  <button id="collapse" class="icon" title="Close sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
  <button id="reset" class="nav"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>New chat</button>
  <div id="recentsBox"><h2>Recents</h2><ul id="recents"></ul><p id="noChats">No chats yet</p></div>
@@ -181,8 +194,9 @@ body.sideClosed #topName{display:block}
 <div id="main" class="fresh">
 <header class="top"><button id="openSide" class="icon" title="Open sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
 <button id="newTop" class="icon" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button><b id="topName">__NAME__</b></header>
-<main id="scroll"><div id="log" class="thread" aria-live="polite"><div id="empty"><h1 id="greeting">How can I help?</h1><p id="intro" hidden></p></div></div></main>
+<main id="scroll"><div id="log" class="thread" aria-live="polite"><div id="empty">__LOGOBIG__<h1 id="greeting"__CUSTOM__>__GREETING__</h1><p id="intro"__INTRO_HIDDEN__>__INTRO__</p></div></div></main>
 <div class="dock"><div class="thread">
+<button id="latest" type="button" title="Go to the latest message" aria-label="Go to the latest message" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
 <div id="access" hidden></div>
 <div id="status" role="status"></div>
 <form id="composer"><div id="chips"></div>
@@ -190,9 +204,9 @@ body.sideClosed #topName{display:block}
 <textarea id="entry" rows="1" maxlength="20000" placeholder="Message" aria-label="Message"></textarea>
 <button type="button" id="decline" hidden>Decline</button>
 <button type="button" id="mic" class="icon" title="Record a voice message" aria-label="Record a voice message" hidden><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
-<button id="send" aria-label="Send" disabled></button></div></form>
-<div id="starters" data-list="__STARTERS__"></div>
-</div><p class="fine" id="notice">AI answers can be wrong. Check important information.</p></div>
+<button id="send" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button></div></form>
+<div id="starters" data-list="__STARTERS__">__STARTER_BUTTONS__</div>
+</div><p class="fine"><span id="notice">AI answers can be wrong. Check important information.</span> · <a class="built" href="https://github.com/sentinel-intelligence-labs/sentinel-studio" target="_blank" rel="noopener">Built with Sentinel Studio</a></p></div>
 </div>
 <script>
 /*SCRIPTS*/
@@ -280,8 +294,16 @@ function answerHtml(text){
 }
 
 // ---- Conversation
-function nearBottom(){return scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<120}
-function follow(stick){if(stick)scroller.scrollTop=scroller.scrollHeight}
+// The page stays on the newest message until the reader scrolls up, and again once they scroll back down.
+var stuck=true
+function nearBottom(){return scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<40}
+function follow(force){if(force)stuck=true;if(stuck)scroller.scrollTop=scroller.scrollHeight;by('latest').hidden=stuck}
+scroller.addEventListener('scroll',function(){stuck=nearBottom();by('latest').hidden=stuck},{passive:true})
+scroller.addEventListener('wheel',function(e){if(e.deltaY<0&&scroller.scrollHeight>scroller.clientHeight)stuck=false},{passive:true})
+scroller.addEventListener('touchmove',function(){stuck=nearBottom()},{passive:true})
+// Steps that grow, folds that open and images that load keep the page on the newest line too.
+if(window.ResizeObserver)new ResizeObserver(function(){follow()}).observe(log)
+by('latest').onclick=function(){follow(true)}
 function started(){by('empty').hidden=true;main.classList.remove('fresh')}
 // Suggested first messages from the agent's examples: a click sends one, or puts it in the box until the chat can start.
 // A server package has them in the page; an agent on this computer sends them with its details, after the share code.
@@ -313,7 +335,7 @@ function showHeard(list,t){
 function botTurn(){
  started()
  var t=document.createElement('div');t.className='turn bot'
- var acts=document.createElement('details');acts.className='acts';acts.open=true
+ var acts=document.createElement('details');acts.className='acts'
  acts.innerHTML='<summary>'+ICON.spin+'<span class="label shimmer">Thinking…</span>'+ICON.chev+'</summary><ol></ol>'
  t.append(acts);log.append(t);follow(true)
  var steps={},order=[],begun=Date.now(),record={role:'bot',steps:[]}
@@ -341,19 +363,19 @@ function botTurn(){
    var step={li:li,start:Date.now(),saved:saved};steps[e.id]=step;order.push(step)
    acts.classList.toggle('single',order.length===1)
    if(order.length===2&&!order[0].li.classList.contains('running'))order[0].li.querySelector('details').open=false
-   if(order.length>1)label(e.name+'…','shimmer');follow(nearBottom())
+   if(order.length>1)label(e.name+'…','shimmer');follow()
   },
   // The model writing: one line in its step that counts the tokens, gone when the step does something.
   think:function(e){
    var step=steps[e.id];if(!step)return
    var text='Thinking'+(e.tokens?' ('+tokensShort(e.tokens)+(e.tokens===1?' token)':' tokens)'):'…')
    // With one agent the heading says it; with several, the step's own line does.
-   if(order.length===1){label(text,'shimmer');follow(nearBottom());return}
+   if(order.length===1){label(text,'shimmer');follow();return}
    var li=step.li.querySelector('li.thinking')
    if(!li){li=document.createElement('li');li.className='thinking';step.li.querySelector('ul').append(li)}
    li.innerHTML=ICON.spin+'<span></span>';li.lastChild.textContent=text
    // The open list already shows the count in the step; the summary repeats it only when the list is folded.
-   label(acts.open?step.saved.name+'…':text,'shimmer');follow(nearBottom())
+   label(acts.open?step.saved.name+'…':text,'shimmer');follow()
   },
   // Code the agent runs: what went in, then what came out.
   code:function(e){
@@ -361,7 +383,7 @@ function botTurn(){
    unthink(step)
    var saved={lang:String(e.lang),text:String(e.text)};if(step.saved.lines.length<60)step.saved.lines.push(saved)
    step.li.querySelector('ul').append(codeItem(saved))
-   label('Running '+e.lang+' code','shimmer');follow(nearBottom())
+   label('Running '+e.lang+' code','shimmer');follow()
   },
   // A command the agent wants to run on the computer it runs on waits here for Allow or Deny.
   ask:function(e){
@@ -375,7 +397,7 @@ function botTurn(){
      fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:i===0})}).catch(function(){})
    }})
    if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
-   li.append(box);label('Waiting for you to allow a command','');follow(nearBottom())
+   li.append(box);label('Waiting for you to allow a command','');follow()
   },
   asked:function(e){
    var box=document.querySelector('.ask[data-ask="'+String(e.ask).replace(/[^a-f0-9]/g,'')+'"]');if(!box)return
@@ -386,7 +408,7 @@ function botTurn(){
    var step=steps[e.id];if(!step)return
    var items=step.li.querySelectorAll('li.code'),li=items[items.length-1];if(!li)return
    var saved=step.saved.lines.filter(function(x){return typeof x==='object'}).pop();if(saved){saved.out=String(e.text);saved.error=!!e.error}
-   li.append(ioBlock('OUT',e.text,e.error));follow(nearBottom())
+   li.append(ioBlock('OUT',e.text,e.error));follow()
   },
   line:function(e){
    var step=steps[e.id];if(!step)return
@@ -394,7 +416,7 @@ function botTurn(){
    if(step.saved.lines.length<60)step.saved.lines.push(String(e.text))
    var li=document.createElement('li');li.textContent=e.text;step.li.querySelector('ul').append(li)
    if(step.li.classList.contains('running'))label(String(e.text).slice(0,90),'shimmer')
-   follow(nearBottom())
+   follow()
   },
   end:function(e,ms){if(steps[e.id])stepEnd(steps[e.id],e.status,ms)},
   progress:function(text){if(!order.length)label(text.slice(0,90),'shimmer')},
@@ -420,16 +442,20 @@ function replayBot(saved){
  return turn.record
 }
 function tokensShort(n){return n<1000?String(n):(n/1000).toFixed(1).replace(/\.0$/,'')+'k'}
+// Code and its output show their first line; a click opens all of it.
 function ioBlock(kind,text,bad){
- var box=document.createElement('div');box.className='io'+(kind==='OUT'?' out':'')+(bad?' bad':'')
- var tag=document.createElement('span');tag.textContent=kind
- var pre=document.createElement('pre');pre.textContent=String(text).replace(/\s+$/,'')||'(no output)'
- box.append(tag,pre);return box
+ var box=document.createElement('details');box.className='io'+(kind==='OUT'?' out':'')+(bad?' bad':'')
+ var all=String(text).replace(/\s+$/,'').replace(/^\s*\n/,'')||'(no output)',lines=all.split('\n')
+ box.innerHTML='<summary><span class="tag"></span><code class="first"></code><span class="more"></span>'+ICON.chev+'</summary><pre></pre>'
+ box.querySelector('.tag').textContent=kind==='OUT'?'Output':kind
+ box.querySelector('.first').textContent=lines[0]
+ if(lines.length>1)box.querySelector('.more').textContent='+'+(lines.length-1)+(lines.length===2?' line':' lines')
+ box.querySelector('pre').textContent=all
+ return box
 }
 function codeItem(saved){
  var li=document.createElement('li');li.className='code'
- var lang=document.createElement('div');lang.className='lang';lang.textContent=saved.lang
- li.append(lang,ioBlock('IN',saved.text))
+ li.append(ioBlock(saved.lang,saved.text))
  return li
 }
 function seconds(ms){return ms<1000?ms+' ms':ms<60000?(ms/1000).toFixed(1)+' s':Math.floor(ms/60000)+' min '+Math.round(ms%60000/1000)+' s'}
@@ -465,7 +491,7 @@ function showAnswer(turn){
   }
   tools.append(b)
  })
- turn.el.append(tools);follow(nearBottom())
+ turn.el.append(tools);follow()
 }
 function showReview(turn,data){
  var card=document.createElement('div');card.className='review'
@@ -548,7 +574,7 @@ function showChips(){
  })
 }
 // Files sent with the next message, as the agent's Chat input allows: images and PDF files (up to four, 10 MB in all),
-// and files such as CSV or Excel for agents that work autonomously (up to ten in all, 25 MB). The server checks the
+// and files such as CSV or Excel (up to ten in all, 25 MB). The server checks the
 // same. They come from the paperclip, a paste into the message (such as a copy from the Snipping Tool) or a drop.
 var accepts=['images','pdf'],kindNames={images:'images',pdf:'PDF files',files:'files such as CSV or Excel',audio:'audio'}
 function kindOf(type){return /^image\/(png|jpeg|webp|gif)$/.test(type)?'images':type==='application/pdf'?'pdf':/^audio\//.test(type)?'audio':'files'}
@@ -694,7 +720,8 @@ by('reset').onclick=by('newTop').onclick=async function(){
 // ---- Start
 send.innerHTML=ICON.up
 showRecents()
-if(MODE==='local'){
+if(MODE==='preview'){setSend()}
+else if(MODE==='local'){
  post({action:'info'}).then(function(data){
   info=data;by('name').textContent=by('topName').textContent=document.title=data.name
   by('version').hidden=false;by('version').textContent=(data.status==='Live'?'':data.status+' · ')+'v'+data.version
@@ -708,7 +735,7 @@ if(MODE==='local'){
     if(stored&&stored.revision===data.revision){session=stored.session;remember.checked=true;statusLine.textContent='Using saved team findings. New chat clears them.'}
    }catch(e){remember.disabled=true}
   }
-  if(data.papers){by('greeting').textContent='What would you like to research?';entry.placeholder='Ask a research question';by('notice').textContent='Search terms go to OpenAlex and, if needed, Crossref. Use public topics only.'}
+  if(data.papers&&!by('greeting').hasAttribute('data-custom')){by('greeting').textContent='What would you like to research?';entry.placeholder='Ask a research question';by('notice').textContent='Search terms go to OpenAlex and, if needed, Crossref. Use public topics only.'}
   if(data.status!=='Live')statusLine.textContent='This agent is paused.'
   setSend();entry.focus()
  }).catch(function(e){statusLine.textContent=e.message})
@@ -774,13 +801,36 @@ function pastedImages(data){
 // Up to three suggested first messages: the examples and sample question the builder wrote for people to see. Test
 // questions stay out, as they may hold private details.
 function chatStarters(project){
+ // Suggested questions the builder chose in the chat page design come first.
+ if(Array.isArray(project?.page?.starters)&&project.page.starters.length)return project.page.starters.filter(t=>typeof t==='string'&&t.trim()).map(t=>t.trim().slice(0,200)).slice(0,3)
  const seen=new Set()
  return [...(Array.isArray(project?.examples)?project.examples:[]),project?.sample]
    .map(t=>typeof t==='string'?t.trim():'').filter(t=>t&&t.length<=200&&!/^(?:what can you help me with|hello)[?!. ]*$/i.test(t)&&!seen.has(t)&&seen.add(t)).slice(0,3)
 }
-function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf']){
+// design is the builder's chat page design (pageDesign): title, logo, colour, greeting, intro line and light or dark.
+// "preview" is the same page for the Studio preview, without a connection.
+function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf'],design={}){
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
- return chatPageTemplate.replace('__MODE__',mode==='server'?'server':'local').replace('__TITLE__',esc(name)).replace(/__NAME__/g,()=>esc(name)).replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts)))
+ const d=design||{}
+ const title=typeof d.title==='string'&&d.title.trim()?d.title.trim().slice(0,60):name
+ const logo=typeof d.logo==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d.logo)?d.logo:''
+ const color=typeof d.color==='string'&&/^#[0-9a-f]{6}$/i.test(d.color)?d.color:''
+ const greeting=typeof d.greeting==='string'&&d.greeting.trim()?d.greeting.trim().slice(0,80):''
+ const intro=typeof d.intro==='string'&&d.intro.trim()?d.intro.trim().slice(0,240):''
+ // Text on the colour is white, or near black on a light colour.
+ const ink=c=>{const [r,g,b]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b>.45?'#1f2328':'#fff'}
+ // The preview only shows the page, so it has no script.
+ let page=mode==='preview'?chatPageTemplate.replace(/<script>[\s\S]*<\/script>/,''):chatPageTemplate
+ if(d.theme==='light')page=page.replace('@media(prefers-color-scheme:dark){','@media not all{')
+ if(d.theme==='dark')page=page.replace('@media(prefers-color-scheme:dark){','@media all{')
+ if(color)page=page.replace('</style></head>',()=>':root{--accent:'+color+';--send:'+color+';--sendInk:'+ink(color)+'}.mark{background:'+color+'}\n</style></head>')
+ return page.replace('__MODE__',['server','preview'].includes(mode)?mode:'local').replace('__TITLE__',esc(title)).replace(/__NAME__/g,()=>esc(title))
+   .replace('__MARK__',()=>logo?'<img class="logo" src="'+logo+'" alt="">':'<span class="mark" aria-hidden="true"></span>')
+   .replace('__LOGOBIG__',()=>logo?'<img class="logoBig" src="'+logo+'" alt="">':'')
+   .replace('__CUSTOM__',greeting?' data-custom':'').replace('__GREETING__',()=>esc(greeting||'How can I help?'))
+   .replace('__INTRO_HIDDEN__',intro?'':' hidden').replace('__INTRO__',()=>esc(intro))
+   .replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__STARTER_BUTTONS__',()=>starters.map(t=>'<button type="button" title="'+esc(t)+'">'+esc(t)+'</button>').join(''))
+   .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts)))
    .replace('/*SCRIPTS*/',()=>scripts+'\n'+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString())
 }
 if(typeof module!=='undefined')module.exports={chatPage,pastedImages,chatStarters,answerSources,audioToWav}

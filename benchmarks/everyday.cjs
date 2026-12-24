@@ -7,9 +7,11 @@ const generate=require('./local-generate.cjs')
 const model='device:'+(process.argv[2]||'Qwen/Qwen3.5-2B')
 const cases=require('./everyday.json')
 // Use the same graph factory as the UI, with no access to a user's workspace.
-const {everydayAgents,everydayGraph}=vm.runInNewContext(
- fs.readFileSync(require.resolve('../web/templates.js'),'utf8')+'\n;({everydayAgents,everydayGraph})',
+const {templateGraph}=vm.runInNewContext(
+ fs.readFileSync(require.resolve('../web/templates.js'),'utf8')+'\n;({templateGraph})',
  {provider:()=> 'On device',make:(type,x,y,data)=>({id:crypto.randomUUID(),type,x,y,...data})})
+const folder=require('node:path').join(__dirname,'../web/templates')
+const everydayAgents=require(folder+'/index.json').templates.map(f=>require(folder+'/'+f))
 async function run(){
  let failed=0
  for(const [name,input] of Object.entries(cases)){
@@ -17,7 +19,7 @@ async function run(){
    const calls=[]
    try{
      if(!t)throw Error('Template not found')
-     const flow=createWorkflow(everydayGraph(t,model))
+     const flow=createWorkflow(templateGraph(t,model))
      const hooks={generate,signal:AbortSignal.timeout(240000),activity:(_,message)=>calls.push(message),
        search:(q,s,f,o)=>f==='News search'?remote.newsSearch(q,s):remote.webResearch(q,undefined,s,o)}
      const {value}=await flow.execute(input,new Map(),hooks).next()

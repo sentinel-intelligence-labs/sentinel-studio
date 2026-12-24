@@ -258,7 +258,7 @@ function plan(){
    }
    if(n.field&&!availableFields(n).includes(n.field))throw Error('Choose an available input field for '+n.name+'.')
    if(!['Supervisor','Report'].includes(n.behavior)&&modelFor(n)===models[0]&&!n.field&&!n.bindings?.some(b=>parents(n).some(m=>m.id===b.from))&&parents(n).length===1&&!list.some(c=>['skill','knowledge','tool'].includes(c.type)))
-     throw Error('Add notes, a skill or an AI model to '+n.name+'.')
+     throw Error('Choose an AI model for '+n.name+', or give it knowledge or a skill.')
    }catch(error){error.nodeId=n.id;throw error}
  }
  const pending=new Set(main),levels=[]
@@ -1220,8 +1220,8 @@ async function* execute(question,history,hooks){
  const attachedFiles=Array.isArray(original.files)&&original.files.length?original.files:null
  // A Chat output set to return text only: agents can't send files, and download links are left out of the answer.
  const textOnly=(()=>{const out=graph.nodes.find(n=>n.type==='output');return Array.isArray(out?.returns)&&!out.returns.includes('files')})()
- // Images the agents create, when the Chat output returns them (imageMaker in remote.js).
- const draw=(typeof imageMaker==='function'?imageMaker:require('./remote').imageMaker)(graph)
+ // Images the agents create, when the Chat output returns them (imageMaker in attachments.js).
+ const draw=(typeof imageMaker==='function'?imageMaker:require('./attachments').imageMaker)(graph)
  hooks={...original,get signal(){return original.signal},
    async generate(request,...args){
      if(sees(request.input)&&!request.images)request={...request,images}

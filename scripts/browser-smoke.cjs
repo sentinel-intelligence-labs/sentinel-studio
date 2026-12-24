@@ -69,7 +69,7 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  await c(expand);await f('#expandedText','Use the attached handbook.');await c('#confirm')
  await c(expand);await f('#expandedText','discard');await c('#cancel')
  assert.equal(await p.inputValue('[data-key=instructions]'),'Use the attached handbook.')
- await c('#findBlock');await f('#blockSearch','Chat output');await p.keyboard.press('Enter')
+ await menu('View','Find a block');await f('#blockSearch','Chat output');await p.keyboard.press('Enter')
  assert.equal(await txt('#scale'),'100%')
  assert.equal(await p.inputValue('#settings [data-key=name]'),'Chat output')
  await c('#run');await f('#query','Full workflow draft')
@@ -91,7 +91,7 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#deploySetup')
  await c('.panelTabs button:has-text("Test")')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
- await c('#findBlock');await f('#blockSearch','9B');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter')
+ await menu('View','Find a block');await f('#blockSearch','9B');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
  assert.equal(await width('#panel'),original+164)
  await c('#tryAgent')
@@ -111,9 +111,9 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
 }
 await c('#tryAgent');await c('#panel .close')
 await c('#newTab');await c('#startAgent');await c('#tabs .tab:first-child button:last-child');assert.ok(await p.isVisible('#tryAgent'))
-await menu('Tabs','Duplicate');await menu('Tabs','Next tab');await menu('Tabs','Close tab');await menu('Tabs','New blank tab');assert.equal(await p.isVisible('#modal'),false)
+await menu('File','Duplicate');await menu('View','Next tab');await menu('View','Close tab');await menu('File','Blank canvas');assert.equal(await p.isVisible('#modal'),false)
 await c('#startAgent');await c('#collapse');await c('#openLibrary')
-for(const id of ['#panTool','#selectTool','#plus','#minus','#scale','#layout','#fit','#compactView','#compactView','#note','#undo','#redo'])await c(id)
+for(const id of ['#plus','#minus','#scale','#layout','#fit','#note','#undo','#redo'])await c(id)
 console.log('nav OK')
 if(!await p.isVisible('[data-type=skill]'))await c('#viewMode')
 for(const type of ['tool','skill','function'])await modal('[data-type='+type+']')
@@ -127,10 +127,10 @@ await c('#pluginSettings summary');await f('[data-try="net"]','15');await c('#tr
 await p.waitForFunction(()=>/including/.test(document.querySelector('#tryResult')?.textContent||''))
 assert.equal(await txt('#tryResult'),'18.00 including 20% VAT')
 console.log('blocks OK')
-for(const [name,items] of Object.entries({File:['Rename','Import SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Tests','Web research','Model library','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
+for(const [name,items] of Object.entries({File:['Rename','Import SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Tests','Models','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
  for(const item of items){await menu(name,item);await c('#modal .close')}
 }
-if(await p.evaluate(()=>$('improveDesign').disabled)){await menu('Edit','Improve with AI');assert.match(await txt('#toast'),/Choose an AI model/)}else{await menu('Edit','Improve with AI');await c('#modal .close')}
+if(await p.evaluate(()=>$('improveDesign').disabled)){await menu('Edit','Improve with AI');assert.match(await txt('#toast'),/Choose a model/)}else{await menu('Edit','Improve with AI');await c('#modal .close')}
 // New local templates respect the workspace preference without rewriting existing agents.
 assert.ok(await p.evaluate(()=>{
  const saved=workspace.defaultModel,before=JSON.stringify(workspace.projects)
@@ -158,7 +158,7 @@ await f('#foreignText','from agents import WebSearchTool, Agent, Runner\nsearch 
 await c('#confirm')
 assert.ok(await p.evaluate(()=>graph.name.startsWith('Imported helper')&&graph.nodes.some(n=>n.type==='agent'&&n.name==='Helper'&&n.model==='gpt-5'&&n.toolMode==='Automatic')&&graph.nodes.some(n=>n.type==='tool'&&n.value==='Web research')&&graph.nodes.some(n=>n.type==='note'&&/handoffs/.test(n.value))&&graph.nodes.every(n=>typeof n.x==='number')))
 assert.match(await txt('#toast'),/1 item to check/)
-await menu('Tabs','Close tab')
+await menu('View','Close tab')
 // The Code view: editing the YAML updates the canvas, canvas changes update the code, and mistakes show on their line.
 await c('#codeView');await p.waitForSelector('#codeHost .CodeMirror')
 assert.match(await p.evaluate(()=>codeEditor.getValue()),/\nsteps:\n/)
@@ -208,11 +208,11 @@ for(let i=0;i<6;i++){await c('#templates');await c('.otherKits summary');await c
  await p.waitForSelector('#deploySetup');await c('#panel .close')
  if(i===0){await c('#run');await c('#editDesk');await p.waitForSelector('.node.agent')}}
 console.log('business OK',errors)
-await c('#templates');await c('.otherKits summary');const everyday=await p.locator('[data-everyday]').count()
+await c('#templates');await c('.otherKits summary');const everyday=await p.locator('[data-template^="builtin:"]').count()
 assert.ok(everyday>=9)
 for(let i=0;i<everyday;i++){
  if(i){await c('#templates');await c('.otherKits summary')}
- await c('[data-everyday="'+i+'"]')
+ await c('[data-template="builtin:'+i+'"]')
  await p.waitForSelector('.node.agent')
  if(await p.isVisible('#panel .close'))await c('#panel .close')
 }
@@ -226,7 +226,7 @@ for(let i=0;i<count;i++){
  if(await p.isVisible('#panel .close'))await c('#panel .close')
 }
 console.log('starter templates OK',count)
-await menu('Tabs','New blank tab');await c('#startAgent')
+await menu('File','Blank canvas');await c('#startAgent')
 await c('#run');await c('#back')
 await f('#detailRole','Customer success');await c('#setModel');await c('[data-mode="API"]')
 assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','Local models','API'])
@@ -413,7 +413,7 @@ await p.waitForSelector('#chat a.download')
 // The code it ran appears on the canvas, outside the saved workflow.
 assert.match(await txt('#activityNodes .liveNode:has-text("Python code")'),/Python code.*1 run/s)
 // What it may use but did not use this run stays on the canvas, faded.
-assert.match(await txt('#activityNodes .liveNode.idle'),/Web search.*not used yet/s)
+assert.match(await txt('#activityNodes .liveNode.idle'),/Web search.*Available/s)
 await p.evaluate(()=>fit());await c('#activityNodes .liveNode:has-text("Python code")');assert.match(await txt('#activityDetail'),/Done.*import csv/s)
 await c('#activityDetail .close')
 // A Studio tool the assistant used can be kept as a connected block.

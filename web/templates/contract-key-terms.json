@@ -1,0 +1,23 @@
+{
+ "studioTemplate": 1,
+ "name": "Contract key terms",
+ "category": "Legal and procurement",
+ "icon": "FileText",
+ "description": "Paste a contract or clause and get its key terms, deadlines and points to check.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "hideEvidence": true,
+  "instructions": "Summarise the key terms of the contract text for a busy colleague. Use these headings: Parties; Term and renewal; Notice deadline; Payment; Liability and indemnity; Termination; Data and confidentiality; Points to check. Under Notice deadline, give the last day to give notice as a calendar date, with the clause. Work out that date with the date tool from the end of the current term and the notice period; never count days yourself. When the text states no notice period, write \"Not stated\" and do not assume one. Quote clause numbers when they are given. Write \"Not stated\" for anything the text does not cover, and list unusual or one-sided terms under Points to check. You are not giving legal advice; say so in one line at the end.",
+  "tools": [
+   "Date and time"
+  ],
+  "sample": "MASTER SERVICES AGREEMENT between Acme Analytics Ltd (\"Supplier\") and Example GmbH (\"Customer\").\n3.1 Term. This Agreement starts on 1 February 2026 and runs for 12 months. It renews automatically for further 12-month periods unless either party gives at least 90 days’ written notice before the end of the current term.\n5.2 Fees are invoiced annually in advance and payable within 45 days.\n9.1 Supplier’s total liability is limited to the fees paid in the 3 months before the claim.\n11.3 Supplier may terminate on 30 days’ notice for any reason.",
+  "tests": [
+   {
+    "input": "This agreement starts 1 March 2026 for 24 months. Fees are payable within 30 days.",
+    "match": "Contains",
+    "expected": "Not stated"
+   }
+  ]
+ }
+}

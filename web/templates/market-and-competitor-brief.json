@@ -1,0 +1,26 @@
+{
+ "studioTemplate": 1,
+ "name": "Market and competitor brief",
+ "category": "Sales and marketing",
+ "icon": "Search",
+ "description": "Name a company, product or market and get a short, sourced brief of recent news and background.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "instructions": "Write a brief for a busy colleague about the company, product or market in the message. Search recent news, the web and Wikipedia, and read any page the user links. Structure: a two-sentence overview, then \"What’s new\" with dated items, then \"Why it matters\" for our team. Name the source of every fact, keep it under 300 words, and say clearly what you could not confirm.",
+  "tools": [
+   "News search",
+   "Web research",
+   "Read web page",
+   "Wikipedia"
+  ],
+  "calls": 6,
+  "sample": "Brief me on what’s new with Nvidia this week.",
+  "tests": [
+   {
+    "input": "Brief me on Spotify.",
+    "match": "Contains",
+    "expected": "Spotify"
+   }
+  ]
+ }
+}

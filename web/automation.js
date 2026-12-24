@@ -33,7 +33,7 @@ function evolutionControls(g){
  const skills=g.nodes.filter(n=>n.type==='skill'&&n.value==='Markdown instructions'&&g.edges.some(([u,v])=>u===n.id&&g.nodes.some(a=>a.id===v&&a.type==='agent'&&modelFor(a)!==models[0])))
  if(!skills.length)return '<p>To improve a skill automatically, attach a Markdown instruction skill to an AI agent.</p>'
  return '<label class="field">Automatically improve a skill after failed tests<select id="evolveSkill"><option value="">Off</option>'+skills.map(n=>'<option value="'+esc(n.id)+'">'+esc(n.name)+'</option>').join('')+'</select></label>'+
- '<p>One revision per batch. The connected model sees the skill and up to five failed examples. Studio reruns the suite and saves a new tab only if more cases pass with no regressions. Extra calls may incur charges. Use separate tests to verify the result.</p>'
+ '<p>The model revises the skill from failed cases. Studio keeps the revision only if more cases pass.</p>'
 }
 function betterSkill(before,after){
  return before.length>0&&before.length===after.length&&before.every((r,i)=>!r.draft&&!after[i].draft&&['Pass','Fail'].includes(r.status)&&['Pass','Fail'].includes(after[i].status)&&(r.status!=='Pass'||after[i].status==='Pass'))&&before.some((r,i)=>r.status==='Fail'&&after[i].status==='Pass')
@@ -151,7 +151,7 @@ function apiManifest(entry,settings){
  return createWorkflow.toolManifest({sentinelTool:1,id:'api.'+crypto.randomUUID(),name:settings.name,description:settings.description,inputs:{type:'object',properties:props,required:Object.keys(props)},runs})
 }
 function apiWizard(){
- dialog('Create tools from an API','<p>Choose the service\u2019s OpenAPI 3 JSON document. Studio reads it locally. No requests are sent when creating the tool.</p><label class="field">API definition<input id="apiSpec" type="file" accept=".json,application/json"></label><div id="operation"></div><p id="apiIssue" class="danger" role="alert"></p>','Add to My tools',()=>{
+ dialog('Create tools from an API','<p>Choose the service\u2019s OpenAPI 3 JSON document.</p><label class="field">API definition<input id="apiSpec" type="file" accept=".json,application/json"></label><div id="operation"></div><p id="apiIssue" class="danger" role="alert"></p>','Add to My tools',()=>{
    try{
      const tool=build()
      installTools([tool])

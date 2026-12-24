@@ -1,0 +1,20 @@
+{
+ "studioTemplate": 1,
+ "name": "Invoice and receipt extractor",
+ "category": "Finance and administration",
+ "icon": "Files",
+ "description": "Paste the text of an invoice or receipt and get its fields as structured data for your accounts.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "instructions": "Extract the fields from the invoice or receipt text. Copy names, numbers and dates exactly as written; write dates as YYYY-MM-DD. Use an empty value, or 0 for amounts, when a field is not in the document. Do not calculate missing amounts.",
+  "fields": "vendor (text): the company that issued the invoice\ninvoice_number (text): the invoice or receipt number\ninvoice_date (text): the issue date, YYYY-MM-DD\ndue_date (text): the payment due date, YYYY-MM-DD, or empty\ncurrency (text): the three-letter currency code, such as EUR\nsubtotal (number): the amount before tax\ntax (number): the tax amount\ntotal (number): the amount due\nline_items (list): one entry per line, as \"description · quantity · amount\"\npurchase_order (text): the PO number if one is given",
+  "sample": "NORTHWIND OFFICE SUPPLIES LTD\nInvoice no. NW-20931   Date: 14 Dec 2026   Payment due: 13 Jan 2027\nBill to: Example GmbH, PO 4500-1182\n2 × Ergonomic chair  @ 189.00 = 378.00\n10 × A4 paper box   @ 24.50  = 245.00\nSubtotal EUR 623.00\nVAT 19% EUR 118.37\nTotal due EUR 741.37",
+  "tests": [
+   {
+    "input": "Receipt 5521 from Cafe Lumen, 3 Jan 2027. Total EUR 12.40 incl. VAT 1.98.",
+    "match": "Valid JSON",
+    "expected": ""
+   }
+  ]
+ }
+}

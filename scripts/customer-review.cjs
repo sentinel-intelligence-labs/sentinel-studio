@@ -50,6 +50,7 @@ for(const [i,[q,a]] of testCases.entries()){
  await row.locator('textarea').first().fill(q)
 await row.locator('textarea').last().fill(a)
 }
+await c('[data-pane=limits]')
 await f('#capmodels','0')
 await f('#captools','0')
 await c('.hAdvanced summary')
@@ -63,6 +64,7 @@ await f('#callPrice','0.05')
 await c('#runTests')
 await p.waitForSelector('#testResults details')
 assert.match(await txt('#testStatus'),/3 passed/)
+await c('[data-pane=tests]')
 await p.locator('.hCase textarea').last().fill('another expectation');
 assert.match(await txt('#testStatus'),/Run again/)
 assert.equal(await p.locator('#testResults details').count(),0)

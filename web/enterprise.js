@@ -165,7 +165,7 @@ function researchDialog(){
    const info=$('researchInfo')
    if(choice==='demo'){info.innerHTML='<p>Compares two fictional bids from sample notes. No network requests.</p>';return}
    if(choice==='papers'){
-     info.innerHTML='<p>Searches OpenAlex and falls back to Crossref. Get linked evidence and a synthesis when a writing model is available. No model or account required.</p><div class="teamPreview">'+['Surveys','Recent research','Evaluations'].map(name=>'<div>'+icon('BookOpenText',16)+name+'</div>').join('')+'</div><p>Internet required. Review the question and press Send to start.</p>'
+     info.innerHTML='<p>Searches OpenAlex and Crossref. No account needed.</p><div class="teamPreview">'+['Surveys','Recent research','Evaluations'].map(name=>'<div>'+icon('BookOpenText',16)+name+'</div>').join('')+'</div><p>Internet required. Review the question and press Send to start.</p>'
      return
    }
    const options=[...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(g=>g.nodes.map(n=>n.model)),'gpt-4.1-mini','hf:Qwen/Qwen3.5-9B',...(!teamSession?['device:Qwen/Qwen3.5-2B']:[])].filter(m=>m&&m!=='Local search'))]
@@ -398,15 +398,6 @@ function openKit(i,existing,caseID){
  display()
  if(writer&&provider(modelFor(writer))==='On device'){intakePanel(writer.model,()=>active);$('caseIntake').hidden=!!sourceID}
 }
-function searchSettings(){
- dialog('Web research','<p>Without a key, search uses DuckDuckGo and reads the top pages itself, with Google News for current events and Wikipedia when DuckDuckGo is busy. Add a Tavily key for steadier search without rate limits. Tavily charges may apply.</p><label class="field">Tavily key<input type="password" id="searchKey" autocomplete="off" placeholder="'+(savedKeys.has('Tavily')?'Saved on this computer':keys.has('Tavily')?'Key in memory':'Enter a key')+'"></label>'+(diskSession?'<label class="check"><input id="rememberSearch" type="checkbox" '+(savedKeys.has('Tavily')?'checked':'')+'> Remember on this computer (encrypted for your Windows account)</label>':'')+'<p>'+(diskSession?'Unless remembered, the key':'Stored')+' stays in memory until reload. Desktop can use TAVILY_API_KEY on the server.</p><button id="forgetSearch" class="danger">Forget session key</button>','Save',()=>{
-   const key=$('searchKey').value.trim(),remember=$('rememberSearch')
-   if(key)keys.set('Tavily',key)
-   if(remember?.checked&&key)changeSavedKey('save','Tavily',key)
-   else if(remember&&!remember.checked&&savedKeys.has('Tavily'))changeSavedKey('forget','Tavily')
- })
- $('forgetSearch').onclick=()=>{keys.delete('Tavily');$('modal').close()}
-}
 async function publicSearch(input,signal,focus,options){
  const res=await fetch('/research',{method:'POST',headers:studioHeaders(),body:JSON.stringify({input,focus,options,key:focus||options?.searchProvider==='Public sources'?undefined:keys.get('Tavily')}),signal})
  const data=await res.json()
@@ -420,9 +411,9 @@ function orchestrationOptions(n){
  return '<details class="advanced" '+(mode==='Supervisor'?'open':'')+'><summary>Behavior · '+esc(mode)+'</summary>'+field('behavior','Agent behavior',mode,['Standard','Supervisor','Report'])+
  (mode==='Supervisor'?'<p>Connect to specialist agents with no other incoming paths. '+(fixed?'Case checks always run. Exceptions trigger a second pass.':modelFor(n)==='Local search'?'Local rules assign every worker the same question. Choose an AI model for dynamic planning.':'The model assigns tasks and can delegate follow-up searches.')+'</p>'+(!fixed&&modelFor(n)!=='Local search'?'<label class="check"><input type="checkbox" data-block="allFirst" '+(n.allFirst?'checked':'')+'>Send the original request to every specialist in round one</label>':'')+control('rounds','Maximum rounds',5,2)+control('tasks','Maximum tasks',20,8):
  (mode==='Report'&&n.reviewScope?field('reviewScope','Scope of this review',n.reviewScope,null,3):'')+
- (mode==='Report'&&!n.reviewScope?field('paperCount','Sources per search',String(n.paperCount||2),['1','2','3','4'])+field('reviewMode','Paper synthesis',n.reviewMode||'Single pass',['Single pass','Check evidence'])+'<p>Check evidence uses two model calls to extract and compare claims against available abstracts. Requires a writing model larger than the 0.5B starter.</p>':'')+
+ (mode==='Report'&&!n.reviewScope?field('paperCount','Sources per search',String(n.paperCount||2),['1','2','3','4'])+field('reviewMode','Paper synthesis',n.reviewMode||'Single pass',['Single pass','Check evidence'])+'<p>Compares claims against paper abstracts. Uses two extra model calls.</p>':'')+
  field('toolMode','Lookup tools',n.toolMode||'All connected',['All connected','Automatic','Autonomous'])+
- (n.toolMode==='Autonomous'?'<p>The agent works through the task by itself: it plans, searches the web, downloads data into a private workspace, writes and runs Python in a sandbox, fixes errors and shares the files it makes. Connected tools, skills and documents are available to it, with your saved skills and read-only tools.</p>'+
+ (n.toolMode==='Autonomous'?'<p>The agent plans, searches, runs code in a sandbox and shares the files it makes.</p>'+
    control('autonomySteps','Steps per task · up to 60',60,40)+
    '<label class="check"><input type="checkbox" data-block="code" '+(n.code!==false?'checked':'')+'>Write and run code in the sandbox</label><div id="sandboxState"></div>':'')+
  '<label class="check"><input type="checkbox" data-block="hideEvidence" '+(n.hideEvidence?'checked':'')+'>Leave tool results out of the answer · for drafts such as emails. Runs still show them.</label>'+

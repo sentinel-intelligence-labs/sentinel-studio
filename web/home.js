@@ -61,15 +61,22 @@ function markSaved(){
  dirty=false;$('saveWarning').hidden=true
  $('saved').innerHTML=icon('CloudCheck',16)+(teamSession?'Saved to server':diskSession?'Saved on this computer':'Saved in browser')
 }
+// Typing saves after a short pause, so a large workspace is not copied on every keystroke.
 function persistProjects(){
+ if(blocked)return
+ dirty=true
+ clearTimeout(saveTimer)
+ saveTimer=setTimeout(writeProjects,250)
+}
+function writeProjects(){
+ saveTimer=undefined
  if(blocked)return
  const text=JSON.stringify(workspace)
  if(teamSession||diskSession){
    queued=text
-   if(!writing&&text===lastSaved){clearTimeout(saveTimer);markSaved();return}
-   dirty=true;$('saved').textContent='Saving…'
-   clearTimeout(saveTimer)
-   saveTimer=setTimeout(syncTeam,250)
+   if(!writing&&text===lastSaved){markSaved();return}
+   $('saved').textContent='Saving…'
+   void syncTeam()
    return
  }
  try{
@@ -94,9 +101,11 @@ async function syncTeam(){
    migrating=false
    if(queued===text)markSaved()
  }catch{blocked=true;saveProblem(diskSession?'Cannot save to the Studio data folder. Check that Studio is running and the folder is writable, then retry.':'Cannot reach Studio. Check your connection and retry.',true)}
- finally{writing=false;if(!blocked&&dirty)void syncTeam()}
+ finally{writing=false;if(!blocked&&dirty&&queued!==lastSaved)void syncTeam()}
 }
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}})
+// Browser storage is written at once when the page goes away; a disk or server save still pending asks first.
+window.addEventListener('pagehide',()=>{if(saveTimer&&!teamSession&&!diskSession){clearTimeout(saveTimer);writeProjects()}})
+window.addEventListener('beforeunload',e=>{if(saveTimer&&!teamSession&&!diskSession){clearTimeout(saveTimer);writeProjects()}if(dirty){e.preventDefault();e.returnValue=true}})
 window.addEventListener('storage',e=>{
  if(!teamSession&&!diskSession&&e.key==='studio-tabs'&&e.newValue!==lastSaved){
    blocked=true
@@ -137,7 +146,7 @@ function openHome(){
  <div class="kitList"><button class="primary" data-setup="API">Connect API</button>${location.protocol==='http:'?'<button data-setup="On device">Use this computer</button>':''}</div></div>`:''}
  <div class="projectsHeading"><h2>My projects</h2>${teamSession?'<button id="teamReleases">Team releases</button>':''}${!teamSession&&location.protocol==='http:'?'<button id="homeDeployments">Local deployments</button>':''}<button id="exportAll">${icon('Download',16)}Export projects</button></div>
  <div id="projectList">${items.map((g,i)=>g.placeholder?'':`<div class="projectRow"><button data-open="${i}">${icon('Workflow')}<span>${esc(g.name)}</span><small>${g.nodes.filter(n=>n.type==='agent').length} ${g.nodes.filter(n=>n.type==='agent').length===1?'agent':'agents'} · ${i<workspace.projects.length?'Open tab':'Saved'}</small>${icon('ChevronRight',16)}</button>${i>=workspace.projects.length?'<button title="Delete project" class="danger" data-delete="'+i+'">'+icon('Trash2',16)+'</button>':''}</div>`).join('')||'<p>Your projects will appear here.</p>'}</div>
- <p class="storageHint">${teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects are saved in the Studio data folder on this computer.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.'} Closing a tab keeps its project here. Export projects downloads the workflows as JSON files in a ZIP.</p>
+ <p class="storageHint">${teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects are saved in the Studio data folder on this computer.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.'}</p>
  </div>`
  $('exportAll').disabled=!items.some(g=>!g.placeholder)
  if(!graph.placeholder){
@@ -463,7 +472,7 @@ function previewBusiness(id,goal){
 }
 
 function describeBuild(initial=''){
- const examples=[{name:'Deep research',goal:'Build a deep researcher.'},{name:'My documents',goal:'Find matching passages in my documents.'},{name:'Two topics',goal:'Route questions about parking and food to separate agents.'},{name:'Text tools',goal:'Convert my text to uppercase, then count the words.'},{name:'Market news',goal:'Find the latest financial market news.'},{name:'Supplier risk',goal:'Review supplier delivery risks and prepare a weekly report.'},{name:'Weather',goal:'Look up weather for a city and let me review the result.'}]
+ const examples=[{name:'Deep research',goal:'Build a deep researcher.'},{name:'My documents',goal:'Find matching passages in my documents.'},{name:'Route by topic',goal:'Route questions about parking and food to separate agents.'},{name:'Uppercase and count',goal:'Convert my text to uppercase, then count the words.'},{name:'Market news',goal:'Find the latest financial market news.'},{name:'Supplier risk',goal:'Review supplier delivery risks and prepare a weekly report.'},{name:'Weather',goal:'Look up weather for a city and let me review the result.'}]
  dialog('Create an agent','<div id="builder"><p class="stepLine">1 of 2 · Your task</p><label class="field">What should your agent do?<textarea rows="4" id="goal" maxlength="1500" placeholder="Answer questions from my notes, then let me approve the answer.">'+esc(initial)+'</textarea></label><h3>Try a starting point</h3><div class="kitList">'+examples.map((k,i)=>'<button class="outline" data-kit="'+i+'">'+esc(k.name)+'</button>').join('')+'</div><div role="alert" id="buildError" class="danger"></div></div>','Preview workflow',()=>{
    if(!$('goal').value.trim()){$('buildError').textContent='Describe a task or choose a starting point.';return false}
    const goal=$('goal').value.trim()
@@ -687,7 +696,7 @@ function servers(){
 // open: 'api' or 'servers' expands that section, for callers that send people here for one thing.
 function connections(onReturn,open){
  const connected=['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Hugging Face'].filter(hasKey).map(providerName)
- dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p class="'+(connected.length?'':'danger')+'">'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No model key connected yet.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your Windows account.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Approve the hosts your HTTP tools and actions may call, and save their secrets. Secrets are encrypted for your Windows account and never saved in projects.</p><label class="field">Approved hosts · one per line, *.example.com includes subdomains<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name · used as the credential name in tools<input id="credName" maxlength="40" placeholder="CRM"></label><label class="field">Header · optional, Bearer token in Authorization if blank<input id="credHeader" maxlength="60" placeholder="X-API-Key"></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name · letters, numbers or _<input id="mcpName" maxlength="40" placeholder="GITHUB"></label><label class="field">Address · Streamable HTTP<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token · optional, sent as a Bearer token<input id="mcpToken" type="password" autocomplete="off"></label><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL, and optionally _TOKEN, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details><details class="hubSection" '+(open==='servers'?'open':'')+'><summary>Deployment servers</summary><p>Save the address only. Deploy checks the server with a token before you can replace a workflow.</p><div id="destList"></div><label class="field">Name<input id="destName" maxlength="50" placeholder="Staging"></label><label class="field">Server address<input id="destOrigin" type="url" placeholder="https://agent.example.com"></label><button class="outline" id="saveDest">Save server</button><p id="destError" role="alert"></p></details></div>')
+ dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p class="'+(connected.length?'':'danger')+'">'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No model key connected yet.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your Windows account.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Hosts your HTTP tools may call, and their secrets. Secrets are never saved in projects.</p><label class="field">Approved hosts · one per line, *.example.com includes subdomains<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name · used as the credential name in tools<input id="credName" maxlength="40" placeholder="CRM"></label><label class="field">Header · optional, Bearer token in Authorization if blank<input id="credHeader" maxlength="60" placeholder="X-API-Key"></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name · letters, numbers or _<input id="mcpName" maxlength="40" placeholder="GITHUB"></label><label class="field">Address · Streamable HTTP<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token · optional, sent as a Bearer token<input id="mcpToken" type="password" autocomplete="off"></label><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL, and optionally _TOKEN, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details><details class="hubSection" '+(open==='servers'?'open':'')+'><summary>Deployment servers</summary><p>Save the address only. Deploy checks the server with a token before you can replace a workflow.</p><div id="destList"></div><label class="field">Name<input id="destName" maxlength="50" placeholder="Staging"></label><label class="field">Server address<input id="destOrigin" type="url" placeholder="https://agent.example.com"></label><button class="outline" id="saveDest">Save server</button><p id="destError" role="alert"></p></details></div>')
  if(typeof onReturn==='function'){
    const back=document.createElement('button')
    back.className='outline full';back.textContent='Return to server check';back.onclick=onReturn

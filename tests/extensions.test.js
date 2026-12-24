@@ -3,7 +3,8 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {agentTask}=require('../web/runtime/autonomy')
 const {agentWorkspaces}=require('../web/runtime/workspace')
-const remote=require('../web/runtime/remote')
+// Autonomous agents reach the web through web-tools.js, so tests replace its functions there.
+const webTools=require('../web/runtime/web-tools')
 function environment(t){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-extensions-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
@@ -57,20 +58,20 @@ test('tools are opt-in, packages need code and source policy is checked before n
    assert.ok(!q.tools.some(t=>['install_package','fetch_skill','spawn_agent'].includes(t.name)))
    return {text:'OK'}
  })
- t.mock.method(remote,'readWebPage',async()=>{throw Error('Unexpected network')})
+ t.mock.method(webTools,'readWebPage',async()=>{throw Error('Unexpected network')})
  t.mock.method(workspaces,'installPackage',async()=>{throw Error('Unexpected install')})
  let i=0
  const r=await run({extensions:{github:true,packages:'example==1.0'}},async()=>[
    invoke('fetch_skill',{source:'https://example.org/SKILL.md'}),
    invoke('install_package',{package:'example==2.0'}),{text:'Done'}][i++])
- assert.equal(remote.readWebPage.mock.callCount(),0)
+ assert.equal(webTools.readWebPage.mock.callCount(),0)
  assert.equal(workspaces.installPackage.mock.callCount(),0)
  assert.equal(r.steps.filter(s=>s.error).length,2)
  await run({extensions:{packages:'*'},code:false},async q=>{assert.ok(!q.tools.some(t=>t.name==='install_package'));return {text:'ok'}})
 })
 test('skill validation, GitHub normalization and review-only retention',async t=>{
  const {run}=environment(t)
- t.mock.method(remote,'readWebPage',async url=>({data:Buffer.from(url.includes('bad')?'Bad':'---\nname: review\n---\nInspect notes.')}))
+ t.mock.method(webTools,'readWebPage',async url=>({data:Buffer.from(url.includes('bad')?'Bad':'---\nname: review\n---\nInspect notes.')}))
  const calls=['bad','good'].map(s=>invoke('fetch_skill',{source:'https://github.com/org/repo/blob/main/'+s+'/SKILL.md'}))
  const result=await run({extensions:{github:true}},async()=>calls.shift()||{text:'Done'})
  assert.equal(result.proposals.length,1)
@@ -139,12 +140,12 @@ test('find_skills lists registries and GitHub folders, and fetch_skill loads onl
    'https://raw.githubusercontent.com/team/skills/main/broken/SKILL.md':Buffer.from('<html>'),
    'https://raw.githubusercontent.com/someone/else/main/SKILL.md':skill('stranger','Unlisted skill')
  }
- t.mock.method(remote,'readWebPage',async(url,signal,q,options)=>{
+ t.mock.method(webTools,'readWebPage',async(url,signal,q,options)=>{
    assert.equal(options.noRedirect,true)
    if(!pages[url])throw Error('Unexpected '+url)
    return {data:pages[url]}
  })
- t.mock.method(remote,'searchWeb',async()=>{throw Error('GitHub search is off')})
+ t.mock.method(webTools,'searchWeb',async()=>{throw Error('GitHub search is off')})
  const results=[]
  const calls=[invoke('find_skills',{query:'correlation of stock returns'}),invoke('find_skills',{query:'excel charts'}),
    invoke('fetch_skill',{source:'stock-returns'}),invoke('fetch_skill',{source:'https://skills.example.org/excel/SKILL.md'}),
@@ -165,11 +166,11 @@ test('find_skills lists registries and GitHub folders, and fetch_skill loads onl
 })
 test('with GitHub allowed, find_skills searches GitHub for skill files and repositories',async t=>{
  const {run}=environment(t)
- t.mock.method(remote,'searchWeb',async q=>{
+ t.mock.method(webTools,'searchWeb',async q=>{
    assert.match(q,/^site:github\.com SKILL\.md pdf forms/)
    return {sources:[{url:'https://github.com/acme/tools/blob/main/pdf/SKILL.md'},{url:'https://github.com/acme/tools/issues/4'},{url:'https://example.org/pdf'}]}
  })
- t.mock.method(remote,'readWebPage',async url=>{
+ t.mock.method(webTools,'readWebPage',async url=>{
    if(url==='https://raw.githubusercontent.com/acme/tools/main/pdf/SKILL.md')return {data:Buffer.from('---\nname: pdf-forms\ndescription: Fill PDF forms\n---\nUse pypdf.')}
    throw Error('Unexpected '+url)
  })
@@ -180,11 +181,11 @@ test('with GitHub allowed, find_skills searches GitHub for skill files and repos
 })
 test('a deployed chat streams every autonomous step',async t=>{
  const {workspaces}=environment(t)
- const spec=remote.deploymentSpec({name:'Steps',nodes:[{id:'i',type:'input'},{type:'agent',id:'a',name:'Analyst',model:'gpt-4.1',toolMode:'Autonomous',code:false},{type:'output',id:'o'}],edges:[['i','a'],['a','o']]})
+ const spec=require('../web/runtime/agent-server').deploymentSpec({name:'Steps',nodes:[{id:'i',type:'input'},{type:'agent',id:'a',name:'Analyst',model:'gpt-4.1',toolMode:'Autonomous',code:false},{type:'output',id:'o'}],edges:[['i','a'],['a','o']]})
  Object.assign(spec,{threads:new Map(),pending:new Map(),workspaces,fileUrl:()=>'x'})
  const replies=[{calls:[{name:'write_file',input:{path:'a.txt',content:'1'},id:'1'},{name:'read_file',input:{path:'missing.txt'},id:'2'}]},{text:'Finished'}]
  const steps=[],progress=[]
- const out=await remote.runConversation(spec,{message:'Go'},new AbortController().signal,async()=>replies.shift(),{},undefined,()=>{},(n,text)=>progress.push(text),{step:(n,text)=>steps.push(n.name+' · '+text)})
+ const out=await require('../web/runtime/agent-server').runConversation(spec,{message:'Go'},new AbortController().signal,async()=>replies.shift(),{},undefined,()=>{},(n,text)=>progress.push(text),{step:(n,text)=>steps.push(n.name+' · '+text)})
  assert.equal(out.answer,'Finished')
  assert.deepEqual(steps.slice(0,3),['Analyst · Writing · a.txt','Analyst · Reading · missing.txt','Analyst · Problem · No file named missing.txt in the workspace.'])
  assert.ok(progress.length>=3)
@@ -192,7 +193,7 @@ test('a deployed chat streams every autonomous step',async t=>{
 test('a GitHub token goes only to the GitHub API, and the limit without one is explained',async t=>{
  const {workspaces}=environment(t)
  const seen=[]
- t.mock.method(remote,'readWebPage',async(url,signal,q,options)=>{
+ t.mock.method(webTools,'readWebPage',async(url,signal,q,options)=>{
    seen.push([url,options.headers?.Authorization])
    if(url.startsWith('https://api.github.com/'))throw Error('api.github.com answered 403: the page needs a sign-in or blocks automated readers.')
    throw Error('Unexpected '+url)

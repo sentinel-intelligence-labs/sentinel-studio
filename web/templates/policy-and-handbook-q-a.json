@@ -1,0 +1,24 @@
+{
+ "studioTemplate": 1,
+ "name": "Policy and handbook Q&A",
+ "category": "HR and operations",
+ "icon": "BookOpenText",
+ "description": "Answer staff questions from your handbook and policies, with the passage each answer comes from.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "instructions": "Answer staff questions using only the attached handbook. Give the answer first in one or two sentences, then the steps to follow. Cite the handbook passage you used. If the handbook does not answer the question, say so and suggest asking HR; never guess.",
+  "requireEvidence": true,
+  "notes": {
+   "name": "Staff handbook",
+   "value": "Replace this sample handbook with your own, or add documents and folders to this knowledge block.\n\nAnnual leave: Full-time staff get 25 days of annual leave a year, plus public holidays. Request leave in the HR portal at least two weeks ahead; your manager approves it.\n\nSick leave: Tell your manager before 10:00 on the first day. From the fourth day, upload a doctor’s note to the HR portal.\n\nExpenses: Submit receipts in the expenses app within 30 days. Meals on business trips are covered up to €40 a day.\n\nRemote work: You can work remotely up to three days a week. Agree the days with your team lead.\n\nIT equipment: Report a lost or stolen laptop to IT immediately on extension 4400."
+  },
+  "sample": "I’m sick today. What do I need to do?",
+  "tests": [
+   {
+    "input": "How many days of annual leave do I get?",
+    "match": "Contains",
+    "expected": "25"
+   }
+  ]
+ }
+}

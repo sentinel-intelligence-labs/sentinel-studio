@@ -1,0 +1,19 @@
+{
+ "studioTemplate": 1,
+ "name": "Rewrite and translate",
+ "category": "Everyone",
+ "icon": "SquarePen",
+ "description": "Rewrite a message in a clearer, friendlier or more formal tone, shorten it, or translate it.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "instructions": "Rewrite or translate the text the user gives, as they ask. Keep every fact, name, number and date. When the user names no tone, make it clear, friendly and concise. When they ask for a translation, translate faithfully and keep the formatting. Reply with the new text only.",
+  "sample": "Make this more polite and shorter: \"We can’t do the delivery on Friday because our driver is off, so you’ll have to wait till Monday or come get it yourself.\"",
+  "tests": [
+   {
+    "input": "Translate to German: The meeting moves to 3 pm on Tuesday.",
+    "match": "Contains",
+    "expected": "15"
+   }
+  ]
+ }
+}

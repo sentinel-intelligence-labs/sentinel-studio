@@ -1,0 +1,215 @@
+// What a chat may attach and how it reaches the model: accepted inputs, file text, audio transcripts, images for
+// the provider, and images the agents create.
+// In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
+// Streams a run to a chat page as JSON lines: progress for the status line; act lines for the step list (a block
+// starting, each thing it does, and how it ended); step lines for autonomous agents; then the result, written by the caller.
+// owner is who may answer the Allow or Deny questions for commands the agent wants to run.
+// A message may be audio alone: it becomes the message once transcribed.
+function hasAudio(data){return Array.isArray(data?.attachments)&&data.attachments.some(a=>attachmentKind(String(a?.type||''))==='audio')}
+// Images and PDF files attached to a chat message, for models that can read them: up to four, 10 MB in all.
+// What a workflow's Chat input takes besides text: images, PDF files, and other files such as CSV or Excel for agents
+// that work autonomously (they find them in data/). Projects from before the setting take images and PDF files, and
+// files when an agent works autonomously. The same rule holds in Studio's test panel and in every deployment.
+// Audio (voice messages and audio files) is only accepted when ticked; it becomes text before the run (transcribeAudio).
+function acceptedInputs(project){
+ const nodes=project?.nodes||[],input=nodes.find(n=>n.type==='input')
+ // Workflows saved before the choice existed accept files only with an autonomous agent.
+ const autonomous=nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')
+ const list=Array.isArray(input?.accepts)?input.accepts:autonomous?['images','pdf','files']:['images','pdf']
+ return ['images','pdf','files','audio'].filter(k=>list.includes(k))
+}
+// How a workflow's agents create images, when its Chat output returns them and an agent works autonomously:
+// {engine:'Z-Image Turbo'|'OpenAI'|'Gemini', model} or null. The cloud model can be changed, as names move quickly.
+function imageMaker(project){
+ const nodes=project?.nodes||[],out=nodes.find(n=>n.type==='output')
+ if(!Array.isArray(out?.returns)||!out.returns.includes('images')||!nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))return null
+ const engine=['Z-Image Turbo','OpenAI','Gemini'].includes(out.draw)?out.draw:'Z-Image Turbo'
+ const model=engine==='Z-Image Turbo'?engine:typeof out.drawModel==='string'&&/^[\w.:-]{1,80}$/.test(out.drawModel.trim())?out.drawModel.trim():engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image'
+ return {engine,model}
+}
+// One image from a text prompt: {data (base64), type}. shape is square, landscape or portrait. OpenAI and a
+// stable-diffusion.cpp server share the OpenAI image format; Gemini returns the image as a part of its reply.
+// env.imageUrl is desktop Studio's own Z-Image server; a package uses LOCAL_IMAGE_URL, that server's base address.
+async function generateImage({prompt,shape='square'},draw,env,signal){
+ prompt=String(prompt||'').trim().slice(0,4000)
+ if(!prompt)throw Error('Describe the image to create.')
+ const sizes={square:['1024x1024','1:1'],landscape:['1536x1024','3:2'],portrait:['1024x1536','2:3']},[size,ratio]=sizes[shape]||sizes.square
+ let res,data
+ if(draw.engine==='Gemini'){
+   if(!env.GEMINI_API_KEY)throw Error('Add a Gemini key to create images, or choose another engine in the Chat output settings.')
+   res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(draw.model)+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
+     body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio:ratio}}})})
+   data=await res.json().catch(()=>({}))
+   const part=data?.candidates?.[0]?.content?.parts?.find(p=>p.inlineData?.data)
+   if(res.ok&&part)return {data:part.inlineData.data,type:part.inlineData.mimeType||'image/png'}
+ }else{
+   let url,headers={'Content-Type':'application/json'},body={prompt,n:1,size}
+   if(draw.engine==='OpenAI'){
+     if(!env.OPENAI_API_KEY)throw Error('Add an OpenAI key to create images, or choose another engine in the Chat output settings.')
+     url='https://api.openai.com/v1/images/generations';headers.Authorization='Bearer '+env.OPENAI_API_KEY;body.model=draw.model
+   }else{
+     const base=typeof env.imageUrl==='function'?await env.imageUrl(signal):env.LOCAL_IMAGE_URL
+     if(!base)throw Error('Set LOCAL_IMAGE_URL to a stable-diffusion.cpp server to create images.')
+     url=String(base).replace(/\/+$/,'')+'/v1/images/generations'
+     if(env.LOCAL_IMAGE_TOKEN)headers.Authorization='Bearer '+env.LOCAL_IMAGE_TOKEN
+     // Z-Image Turbo makes a good image in 8 steps without guidance; smaller sizes keep it quick on a laptop.
+     body.size={square:'1024x1024',landscape:'1216x832',portrait:'832x1216'}[shape]||'1024x1024'
+     body.prompt=prompt+' <sd_cpp_extra_args>{"sample_params":{"sample_steps":8,"guidance":{"txt_cfg":1}}}</sd_cpp_extra_args>'
+     body.output_format='png'
+   }
+   res=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal})
+   data=await res.json().catch(()=>({}))
+   if(res.ok&&data?.data?.[0]?.b64_json)return {data:data.data[0].b64_json,type:'image/'+(data.output_format||'png')}
+ }
+ const reason=data?.error?.message||data?.error
+ throw Error('Image creation failed'+(typeof reason==='string'?': '+reason.slice(0,300):' (HTTP '+res.status+')')+'.')
+}
+function attachmentKind(type){return /^image\/(png|jpeg|webp|gif)$/.test(type)?'images':type==='application/pdf'?'pdf':/^audio\/[\w.+-]+(;.*)?$/.test(type)?'audio':'files'}
+// How audio becomes text: Whisper on this computer (or the package's whisper.cpp server), or OpenAI.
+function transcriber(project){const input=(project?.nodes||[]).find(n=>n.type==='input');return ['Whisper small','Whisper base','OpenAI'].includes(input?.transcribe)?input.transcribe:'Whisper small'}
+// Each audio attachment as text, before the run, so every model, on this computer or in the cloud, works with it.
+// env.speechUrl is desktop Studio's own Whisper; a package uses LOCAL_TRANSCRIBE_URL, a whisper.cpp server's /inference.
+async function transcribeAudio(list,project,env,signal){
+ const how=transcriber(project),heard=[]
+ for(const a of list){
+   const form=new FormData()
+   form.append('file',new Blob([Buffer.from(a.data,'base64')],{type:a.type.split(';')[0]}),a.name)
+   let res
+   if(how==='OpenAI'){
+     if(!env.OPENAI_API_KEY)throw Error('Add an OpenAI key to transcribe audio, or choose Whisper in the Chat input settings.')
+     form.append('model','gpt-transcribe')
+     res=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY},body:form,signal})
+   }else{
+     const url=typeof env.speechUrl==='function'?await env.speechUrl(how,signal):env.LOCAL_TRANSCRIBE_URL
+     if(!url)throw Error('Set LOCAL_TRANSCRIBE_URL to a whisper.cpp server to transcribe audio.')
+     form.append('response_format','json')
+     res=await fetch(url,{method:'POST',body:form,signal,headers:env.LOCAL_TRANSCRIBE_TOKEN?{Authorization:'Bearer '+env.LOCAL_TRANSCRIBE_TOKEN}:{}})
+   }
+   const data=await res.json().catch(()=>({}))
+   if(!res.ok)throw Error('Transcription failed'+(typeof data?.error?.message==='string'?': '+data.error.message.slice(0,200):' (HTTP '+res.status+')')+'.')
+   const text=String(data?.text||'').replace(/\s+/g,' ').trim()
+   if(!text)throw Error('No speech was heard in '+a.name+'. Record again, or type the message.')
+   heard.push({name:a.name,text:text.slice(0,20000)})
+ }
+ return heard
+}
+// Attached files such as CSV or Excel as text, for agents that don't work autonomously: text files as they are,
+// each sheet of an Excel workbook as CSV, a Word document's paragraphs. Each is cut at 60,000 characters.
+async function attachedFileText(file){
+ const bin=typeof atob==='function'?atob(file.data):Buffer.from(file.data,'base64').toString('latin1')
+ const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i)
+ const utf8=b=>new TextDecoder().decode(b)
+ const unzip=async name=>{
+   const view=new DataView(bytes.buffer)
+   let end=bytes.length-22
+   while(end>=0&&view.getUint32(end,true)!==0x06054b50)end--
+   if(end<0)throw Error(file.name+' is damaged.')
+   for(let i=0,at=view.getUint32(end+16,true),n=view.getUint16(end+10,true);i<n;i++){
+     const size=view.getUint32(at+20,true),length=view.getUint16(at+28,true),local=view.getUint32(at+42,true)
+     if(utf8(bytes.subarray(at+46,at+46+length))===name){
+       const start=local+30+view.getUint16(local+26,true)+view.getUint16(local+28,true),data=bytes.subarray(start,start+size)
+       if(view.getUint16(at+10,true)===0)return utf8(data)
+       if(typeof DecompressionStream==='function')return utf8(new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()))
+       return utf8(require('node:zlib').inflateRawSync(data))
+     }
+     at+=46+length+view.getUint16(at+30,true)+view.getUint16(at+32,true)
+   }
+   return null
+ }
+ const plain=x=>x.replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,c)=>String.fromCharCode(+c)).replace(/&amp;/g,'&')
+ const cell=v=>/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v
+ const name=file.name.toLowerCase()
+ let text
+ if(/\.xlsx$/.test(name)){
+   const strings=[...((await unzip('xl/sharedStrings.xml'))||'').matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>plain(m[1].replace(/<rPh[\s\S]*?<\/rPh>/g,'')))
+   const rels=Object.fromEntries([...((await unzip('xl/_rels/workbook.xml.rels'))||'').matchAll(/<Relationship\b[^>]*>/g)].map(m=>[m[0].match(/Id="([^"]+)"/)?.[1],m[0].match(/Target="([^"]+)"/)?.[1]]))
+   const sheets=[...((await unzip('xl/workbook.xml'))||'').matchAll(/<sheet\b[^>]*>/g)].map(m=>({name:plain(m[0].match(/name="([^"]*)"/)?.[1]||''),target:rels[m[0].match(/r:id="([^"]+)"/)?.[1]]}))
+   if(!sheets.length)throw Error(file.name+' has no sheets.')
+   const parts=[]
+   for(const sheet of sheets){
+     const xml=await unzip('xl/'+String(sheet.target||'').replace(/^\/?xl\//,'').replace(/^\//,''))
+     if(!xml)continue
+     const rows=[...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map(r=>{
+       const out=[]
+       for(const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
+         const ref=c[1].match(/r="([A-Z]+)/)?.[1],type=c[1].match(/t="(\w+)"/)?.[1],body=c[2]||''
+         const v=body.match(/<v>([\s\S]*?)<\/v>/)?.[1]
+         const value=type==='s'?strings[+v]??'':type==='inlineStr'?plain(body.match(/<is>([\s\S]*?)<\/is>/)?.[1]||''):type==='b'?(v==='1'?'TRUE':'FALSE'):plain(v||'')
+         const col=ref?[...ref].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1:out.length
+         out[col]=cell(value)
+       }
+       return Array.from(out,v=>v||'').join(',')
+     })
+     parts.push((sheets.length>1?'Sheet '+sheet.name+':\n':'')+rows.join('\n'))
+   }
+   text=parts.join('\n\n')
+ }else if(/\.docx$/.test(name)){
+   const xml=await unzip('word/document.xml')
+   if(!xml)throw Error(file.name+' is not a Word document.')
+   text=[...xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].map(p=>plain(p[0].replace(/<w:tab\/>/g,'\t'))).join('\n')
+ }else{
+   if(!readableFile(file))throw Error(file.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), JSON or other text files.')
+   text=utf8(bytes)
+ }
+ return text.length>60000?text.slice(0,60000)+'\n[cut at 60,000 characters]':text
+}
+// Whether an attached file can be read as text: Excel and Word documents, or a file without zero bytes at its start.
+function readableFile(file){
+ if(/\.(xlsx|docx)$/i.test(file.name))return true
+ if(/\.(xls|doc|ppt|pptx|zip|7z|rar|exe|dll|bin)$/i.test(file.name))return false
+ const head=String(file.data).slice(0,10668),bin=typeof atob==='function'?atob(head):Buffer.from(head,'base64').toString('latin1')
+ return !bin.includes('\0')
+}
+// The message with attached files' text after it.
+function withFileText(message,list){
+ return [String(message||'').trim(),...list.map(f=>'Attached file '+f.name+':\n'+f.text)].filter(Boolean).join('\n\n')
+}
+// The message the workflow gets: a lone voice message is the message; otherwise transcripts follow the text.
+function withTranscripts(message,heard){
+ const text=String(message||'').trim()
+ if(!heard?.length)return text
+ if(!text&&heard.length===1)return heard[0].text
+ return [text,...heard.map(h=>'Transcript of '+h.name+':\n'+h.text)].filter(Boolean).join('\n\n')
+}
+// Attachments with a message: up to four images or PDF files (10 MB), and with files up to ten in all (25 MB).
+// project limits them to what its Chat input accepts.
+function checkAttachments(list,project){
+ if(list==null)return undefined
+ const accepts=project?acceptedInputs(project):['images','pdf']
+ const names={images:'images',pdf:'PDF files',files:'files such as CSV or Excel',audio:'audio'}
+ if(!Array.isArray(list)||!list.every(a=>a&&typeof a.name==='string'&&a.name.length<=120&&typeof a.type==='string'&&a.type.length<=200&&typeof a.data==='string'&&/^[A-Za-z0-9+/=]*$/.test(a.data)))
+   throw Object.assign(Error('Check the attached files.'),{attachments:true})
+ const refused=list.find(a=>!accepts.includes(attachmentKind(a.type)))
+ if(refused)throw Object.assign(Error(accepts.length?'This agent doesn\'t accept '+names[attachmentKind(refused.type)]+'. It accepts text, '+accepts.map(k=>names[k]).join(' and ')+'.':'This agent accepts text only.'),{attachments:true})
+ // Agents that don't work autonomously read files as text.
+ const unreadable=project&&!project.nodes?.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')&&list.find(a=>attachmentKind(a.type)==='files'&&!readableFile(a))
+ if(unreadable)throw Object.assign(Error(unreadable.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), JSON or other text files.'),{attachments:true})
+ const visual=list.filter(a=>['images','pdf'].includes(attachmentKind(a.type))),size=l=>l.reduce((n,a)=>n+a.data.length,0)
+ const audio=list.filter(a=>attachmentKind(a.type)==='audio')
+ if(audio.length>3||size(audio)>27e6)throw Object.assign(Error('Attach up to three audio files or voice messages, 20 MB in all.'),{attachments:true})
+ if(visual.length>4||size(visual)>14e6||list.length>10||size(list)>34e6)
+   throw Object.assign(Error(accepts.includes('files')?'Attach up to ten files, 25 MB in all, of which up to four images or PDF files (10 MB).':'Attach up to four images or PDF files, 10 MB in all.'),{attachments:true})
+ return list.length?list.map(({name,type,data})=>({name,type,data})):undefined
+}
+// The attachments as message parts in the provider's own format.
+function attachmentParts(provider,list){
+ // Local models see images through their vision file, and read PDF files as text read from them beforehand, on this
+ // computer or in the server package (the PDF's text property).
+ if(provider==='On device')return list.map(a=>{
+   if(a.type==='text/plain')return {type:'text',text:'Attached file '+a.name+' (text from the PDF):\n'+a.text}
+   if(a.type==='application/pdf'){
+     // Text read from the PDF before the run (runConversation and Studio do this for local models).
+     if(typeof a.text==='string')return {type:'text',text:'Attached file '+a.name+' (text from the PDF):\n'+a.text}
+     throw Error('This PDF could not be read for the local model. Attach images of its pages, or choose a Claude or OpenAI model.')
+   }
+   return {type:'image_url',image_url:{url:'data:'+a.type+';base64,'+a.data}}
+ })
+ if(provider==='DeepSeek')throw Error('DeepSeek models can\'t read images or PDF files. Choose a Claude, Gemini or OpenAI model for this agent.')
+ if(provider==='Anthropic')return list.map(a=>({type:a.type==='application/pdf'?'document':'image',source:{type:'base64',media_type:a.type,data:a.data}}))
+ return list.map(a=>{
+   if(a.type!=='application/pdf')return {type:'image_url',image_url:{url:'data:'+a.type+';base64,'+a.data}}
+   if(!['OpenAI','OpenRouter'].includes(provider))throw Error((provider==='Gemini'?'Gemini':'This model')+' can\'t read PDF files here. Choose a Claude or OpenAI model, or paste the text.')
+   return {type:'file',file:{filename:a.name,file_data:'data:application/pdf;base64,'+a.data}}
+ })
+}
+if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,readableFile,withFileText,withTranscripts,checkAttachments,attachmentParts}

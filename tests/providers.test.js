@@ -223,3 +223,14 @@ test('OpenRouter takes its key as a bearer token and calls tools through its Ope
   assert.equal(options.headers.Authorization,'Bearer or-key')
   assert.equal(JSON.parse(options.body).model,'anthropic/claude-opus-5.6')
 })
+
+test('autonomous turns read streams like workflow calls: a cut-off stream fails, [DONE] ends it',async t=>{
+  const {agentTurn}=require('../web/runtime/remote')
+  const turn={provider:'OpenAI',model:'gpt-test',instructions:'Help.',conversation:[{role:'user',content:'Hi'}],onTokens:()=>{}}
+  t.mock.method(globalThis,'fetch',async()=>sse([{choices:[{delta:{content:'Hi'}}]}]))
+  await assert.rejects(agentTurn(turn,'k',AbortSignal.timeout(1000)),/part way/)
+  globalThis.fetch.mock.mockImplementation(async()=>sse([{choices:[{delta:{content:'Hi'}}]},'[DONE]']))
+  const reply=await agentTurn(turn,'k',AbortSignal.timeout(1000))
+  assert.equal(reply.text,'Hi')
+  assert.equal(reply.stop,'stop')
+})

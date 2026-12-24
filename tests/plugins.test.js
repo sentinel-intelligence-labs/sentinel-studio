@@ -226,12 +226,8 @@ test('desktop connections keep MCP servers, with tokens in the key store',async 
 })
 
 test('a packaged agent server runs tool plugins with the bundled runtime',async t=>{
-  const vm=require('node:vm'),remote=require('../web/runtime/remote')
-  const el=new Proxy(function(){},{get:(f,k)=>k==='then'?undefined:el,set:()=>true,apply:()=>el})
-  const context=vm.createContext({createWorkflow,...remote,...require('../web/runtime/chart'),...require('../web/runtime/chat-page'),...require('../web/runtime/shell'),...require('../web/runtime/pdf'),...require('../web/runtime/autonomy'),...require('../web/runtime/workspace'),...require('../web/runtime/security'),console,$:()=>el,icon:()=>'',document:el,window:el,location:{}})
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','web','deploy.js'),'utf8')+'\nthis.packageFiles=packageFiles',context)
   const shout={sentinelTool:1,id:'acme.shout',name:'Shout',description:'Upper-cases text.',inputs:{type:'object',properties:{text:{type:'string'}},required:['text']},runs:{kind:'steps',steps:[{op:'Uppercase'}]}}
-  const files=context.packageFiles(deploymentSpec(project(shout,{model:''})),'http://127.0.0.1:4180')
+  const files=require('./package-builder.cjs')()(deploymentSpec(project(shout,{model:''})),'http://127.0.0.1:4180')
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pkg-plugin-'))
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
   for(const [name,text] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});fs.writeFileSync(path.join(dir,name),text)}

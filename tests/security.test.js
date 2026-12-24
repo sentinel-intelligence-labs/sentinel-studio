@@ -62,5 +62,7 @@ test('the Studio server answers only its own page, as JSON, and serves only file
  assert.equal(server.webFile(root,'/')[1],'text/html')
  assert.equal(server.webFile(root,'/runtime/security.js')[1],'text/javascript')
  for(const url of ['/../server.js','/%2e%2e/server.js','/runtime/../app.js','/local-chat.html','/vendor/pdfjs-LICENSE','/nope.js','/app.js?x=1'])assert.equal(server.webFile(root,url),null,url)
+ assert.equal(server.webFile(root,'/templates/index.json')[1],'application/json')
+ for(const url of ['/templates/../keys.json','/vendor/x.json','/templates/a/b.json'])assert.equal(server.webFile(root,url),null,url)
  assert.match(server.pagePolicy,/frame-ancestors 'none'/)
 })

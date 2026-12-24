@@ -367,3 +367,15 @@ test('a Chat output that returns text only keeps files out of the answer, in Stu
  await runAutonomous({task:'Summarise',turn:open.turn,caps:{files:memoryFiles()}})
  assert.ok(open.seen[0].tools.includes('share_file'))
 })
+
+test('a picture the answer embeds by file name shows with the download links, not as Markdown',async()=>{
+ const files=memoryFiles()
+ files.write('chart.png',Buffer.from([137,80,78,71]))
+ const {turn}=scripted([
+   {text:'',calls:[call('share_file',{path:'chart.png',description:'Monthly revenue'})]},
+   {text:'Services grew most.\n\n![Monthly revenue](chart.png)\n![Logo](missing.png) above.',calls:[]}
+ ])
+ const result=await runAutonomous({task:'Chart revenue',turn,caps:{files,fileUrl:name=>'/agent-files/x/'+name},emit:()=>{}})
+ assert.equal(result.answer,'Services grew most.\n\nLogo above.')
+ assert.equal(result.files[0].name,'chart.png')
+})

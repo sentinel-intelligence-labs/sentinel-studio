@@ -336,8 +336,11 @@ function run(target){
  query.addEventListener('blur',remember)
  for(const example of $('compose').querySelectorAll('.example')){
    example.title=example.textContent
-   example.onclick=()=>{query.value=example.id==='secondCase'?project.examples[1]:sample();remember();query.focus()}
+   example.onclick=()=>{query.value=example.id==='secondCase'?project.examples[1]:sample();remember();examples();query.focus()}
  }
+ // A suggestion already in the message box is not offered again.
+ const examples=()=>{for(const ex of $('compose').querySelectorAll('.example'))if(!desk)ex.hidden=query.value.trim()===(ex.id==='secondCase'?project.examples[1]:sample()).trim()}
+ query.addEventListener('input',examples);setTimeout(examples)
  renderChat(log);query.focus()
  const cache=desk&&modelFor(writer)!==models[0]&&online.length&&online.every(t=>t.value==='Paper search')?new Map():null
  if(cache&&provider(modelFor(writer))==='On device'&&agents.some(n=>n.behavior==='Supervisor'&&modelFor(n)===models[0])){
@@ -380,7 +383,7 @@ const chatImages=id=>(chatData.get(id)||[]).filter(f=>seeTypes.includes(f.type))
 function attachButton(project){
  const accepts=acceptedInputs(project)
  if(!accepts.length)return ''
- const names={images:'images',pdf:'PDF files',files:'data files such as CSV, Excel and JSON',audio:'audio'}
+ const names={images:'images',pdf:'PDF files',files:'files such as CSV or Excel',audio:'audio'}
  const types=accepts.includes('files')?'':[accepts.includes('images')?'image/png,image/jpeg,image/webp,image/gif':'',accepts.includes('pdf')?'application/pdf':'',accepts.includes('audio')?'audio/*':''].filter(Boolean).join(',')
  const kinds=accepts.map(k=>names[k]),title='Attach '+(kinds.length>1?kinds.slice(0,-1).join(', ')+' or '+kinds.at(-1):kinds[0])+(accepts.includes('files')?', 25 MB in all':': up to four, 10 MB in all')
  return '<button class="outline iconOnly" id="attachData" aria-label="Attach files" title="'+esc(title)+'">'+icon('Paperclip',16)+'</button><input type="file" id="dataInput" '+(types?'accept="'+types+'" ':'')+'multiple hidden>'+
@@ -414,6 +417,7 @@ function dataAttachments(project){
      if(files.length>=10){toast('Attach up to ten files.');break}
      if(files.reduce((n,f)=>n+f.size,0)+file.size>25e6){toast(file.name+' is too large: attached files are limited to 25 MB in all.');continue}
      const data=await new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=fail;r.readAsDataURL(file)})
+     if(kind==='files'&&!project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')&&!readableFile({name:file.name,data})){toast(file.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), JSON or other text files.');continue}
      const at=files.findIndex(f=>f.name===file.name)
      at<0?files.push({name:file.name,size:file.size,type:file.type,data}):files.splice(at,1,{name:file.name,size:file.size,type:file.type,data})
    }
@@ -617,7 +621,7 @@ function drawActivity(){
  const boxes=activityBoxes()
  layer.innerHTML=boxes.map(({card,x,y,w},i)=>{
    if(card.idle)return '<button class="liveNode idle" data-card="'+i+'" style="left:'+x+'px;top:'+y+'px;width:'+w+'px" title="Change what this agent can use">'+
-     '<span class="liveTop">'+icon(card.glyph,17)+'<b>'+esc(card.title)+'</b></span><small>Available · not used yet</small></button>'
+     '<span class="liveTop">'+icon(card.glyph,17)+'<b>'+esc(card.title)+'</b></span><small>Available</small></button>'
    if(card.specialist){
      const working=card.status==='Started',last=card.steps.at(-1)
      const summary=working?(last?(last.label.split('\n').find(l=>l.trim())||'').slice(0,80):'Starting…'):(card.status==='Completed'?'Done':card.status==='Limited'?'Stopped at its limit':'Problem')+' · '+card.steps.length+' step'+(card.steps.length===1?'':'s')
@@ -691,7 +695,7 @@ function offerSkill(n,skill){
  row.className='proposal'
  row.innerHTML='<b>'+esc(n.name)+' proposed a skill</b><small>'+esc(skill.name)+' · '+esc(skill.description)+'</small><button class="outline">Review and save</button>'
  row.querySelector('button').onclick=()=>{
-   dialog('Save skill to My blocks',field('skillName','Name',skill.name)+field('skillDescription','When to use it',skill.description)+'<label class="field">Instructions<textarea id="skillGuide" rows="14"></textarea></label><p>Review the instructions before saving. Agents follow a saved skill when it fits the task: remove anything you do not want repeated, such as private details or untrusted sources.</p>','Save skill',()=>{
+   dialog('Save skill to My blocks',field('skillName','Name',skill.name)+field('skillDescription','When to use it',skill.description)+'<label class="field">Instructions<textarea id="skillGuide" rows="14"></textarea></label><p>Agents follow a saved skill when it fits the task. Remove anything you do not want repeated.</p>','Save skill',()=>{
      const name=$('modal').querySelector('[data-key=skillName]').value.trim(),description=$('modal').querySelector('[data-key=skillDescription]').value.trim(),guide=$('skillGuide').value.trim()
      if(!name||!guide){toast('Give the skill a name and instructions.');return false}
      saveBlock({type:'skill',value:'Markdown instructions',name,description,guide})
@@ -955,6 +959,14 @@ async function execute(levels,q,project,log,memory,cache,permission){
      log.splice(log.findLastIndex(l=>l[0]==='msg user')+1,0,...data.heard.map(h=>['small','Heard: “'+h.text+'”']))
      renderChat(log)
      message=withTranscripts(q,data.heard)
+     if(trace)trace.question=message
+   }
+   // Files such as CSV or Excel reach agents that don't work autonomously as text, as in every deployment.
+   const dataFiles=(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)==='files')
+   if(dataFiles.length&&!project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')){
+     const read=[]
+     for(const f of dataFiles)read.push({name:f.name,text:await attachedFileText(f)})
+     message=withFileText(message,read)
      if(trace)trace.question=message
    }
    const iterator=workflow.execute(message,memory,hooks)

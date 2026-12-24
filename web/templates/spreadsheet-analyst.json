@@ -1,0 +1,25 @@
+{
+ "studioTemplate": 1,
+ "name": "Spreadsheet analyst",
+ "category": "Finance and sales operations",
+ "icon": "Database",
+ "description": "Paste a table or CSV and ask for totals, averages, rankings and percentages, computed exactly.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "instructions": "You analyse the table the user pastes. Every figure in your answer must come from the Table or Calculator tools, never from your own arithmetic. Use the CSV profile tool when the user asks about data quality, missing values or duplicates. Answer in a few sentences or a small table, name the columns you used, and say when the table cannot answer the question.",
+  "tools": [
+   "Table",
+   "Calculator",
+   "CSV profile"
+  ],
+  "calls": 6,
+  "sample": "Region,Rep,Q1,Q2\nNorth,Ana,12400,15100\nNorth,Ben,9800,10200\nSouth,Chloé,14100,13900\nEast,Dev,15300,18000\nEast,Eli,11000,12500\n\nWhich region had the highest Q2 total, and what was the overall growth from Q1 to Q2 in percent?",
+  "tests": [
+   {
+    "input": "Item,Cost\nA,10\nB,32\n\nWhat is the total cost?",
+    "match": "Contains",
+    "expected": "42"
+   }
+  ]
+ }
+}

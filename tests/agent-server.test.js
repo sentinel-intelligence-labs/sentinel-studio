@@ -188,3 +188,16 @@ test('a deployed agent is an MCP server: initialize, list its one tool, call it 
   assert.equal((await rpc('resources/list')).error.code,-32601)
   assert.equal((await rpc('ping')).result && 'ok','ok')
 })
+
+test('the chat widget takes the colour and title of the chat page design',()=>{
+  const {chatWidget}=require('../web/runtime/remote')
+  const plain=chatWidget()
+  assert.match(plain,/background:#3267ef;color:#fff/)
+  assert.match(plain,/script\.dataset\.title\|\|"Chat with us"/)
+  const designed=chatWidget({color:'#f5d90a',title:'Acme "help"'})
+  assert.doesNotMatch(designed,/#3267ef/)
+  assert.match(designed,/background:#f5d90a;color:#1f2328/)
+  assert.match(designed,/script\.dataset\.title\|\|"Acme \\"help\\""/)
+  assert.doesNotThrow(()=>new Function(designed))
+  assert.match(chatWidget({color:'red;}x{'}),/#3267ef/)
+})

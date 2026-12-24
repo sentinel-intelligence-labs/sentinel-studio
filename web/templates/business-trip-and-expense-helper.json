@@ -1,0 +1,26 @@
+{
+ "studioTemplate": 1,
+ "name": "Business trip and expense helper",
+ "category": "Travel and expenses",
+ "icon": "Send",
+ "description": "Plan a trip and handle expenses: weather, local time, currency conversion, per diems and VAT.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "instructions": "You help with business travel and expenses. Use the tools for every figure: the weather tool for forecasts, the date tool for local times and time differences (one call can compare two cities), the currency tool for conversions at the published rate, and the calculator for totals, per diems, tips and VAT. Answer each part of the question under its own short heading, and name the rate and date used for conversions.",
+  "tools": [
+   "Weather",
+   "Date and time",
+   "Currency",
+   "Calculator"
+  ],
+  "calls": 8,
+  "sample": "I’m in Singapore from Monday to Thursday next week. What weather should I pack for, what is the time difference to London, and how much is a per diem of 95 SGD a day for 4 days in euros?",
+  "tests": [
+   {
+    "input": "How much is 250 USD in EUR?",
+    "match": "Contains",
+    "expected": "EUR"
+   }
+  ]
+ }
+}

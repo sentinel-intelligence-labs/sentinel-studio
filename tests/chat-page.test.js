@@ -98,3 +98,45 @@ test('the chat page offers only what the Chat input accepts',()=>{
  // Before the agent's details arrive, a local page offers images and PDF files.
  assert.match(chatPage('local'),/data-accepts="\[&quot;images&quot;,&quot;pdf&quot;\]"/)
 })
+
+test('the builder\'s chat page design is checked and drawn the same for every deployment',()=>{
+  const {pageDesign,deploymentSpec}=require('../web/runtime/remote')
+  const {chatStarters}=require('../web/runtime/chat-page')
+  const logo='data:image/png;base64,iVBORw0KGgo='
+  const design=pageDesign({title:'  Helpdesk  ',greeting:'Hi <there>',intro:'Ask about orders.',color:'#0F9D74',logo,theme:'dark',starters:['Where is my order?','',' Refunds '],extra:'x'})
+  assert.deepEqual(design,{title:'Helpdesk',greeting:'Hi <there>',intro:'Ask about orders.',color:'#0f9d74',logo,theme:'dark',starters:['Where is my order?','Refunds']})
+  assert.equal(pageDesign({color:'red',logo:'data:image/svg+xml;base64,PHN2Zz4=',theme:'neon',starters:[]}),null)
+  assert.equal(pageDesign('x'),null)
+  // Deployments keep the design, and its suggested questions replace the automatic ones.
+  const project={name:'Shop',sample:'Hello there friend',page:{title:'Helpdesk',starters:['Refunds'],color:'#0f9d74'},nodes:[{id:'i',type:'input'},{id:'a',type:'agent',name:'A',model:'claude:claude-haiku-5-5',instructions:'Help.'},{id:'o',type:'output'}],edges:[['i','a'],['a','o']]}
+  const spec=deploymentSpec(project)
+  assert.deepEqual(spec.project.page,{title:'Helpdesk',color:'#0f9d74',starters:['Refunds']})
+  assert.deepEqual(chatStarters(spec.project),['Refunds'])
+  const page=chatPage('server','','Shop',['Refunds'],['images'],design)
+  assert.match(page,/<title>Helpdesk<\/title>/)
+  assert.match(page,/<h1 id="greeting" data-custom>Hi &lt;there&gt;<\/h1>/)
+  assert.match(page,/<p id="intro">Ask about orders\.<\/p>/)
+  assert.match(page,/<img class="logo" src="data:image\/png;base64,iVBORw0KGgo="/)
+  assert.match(page,/--send:#0f9d74;--sendInk:#fff/)
+  assert.match(page,/@media all\{:root\{--bg:#212121/)
+  assert.match(page,/<button type="button" title="Refunds">Refunds<\/button>/)
+  assert.match(page,/Built with Sentinel Studio/)
+  // A light colour gets dark text; no design keeps the defaults; a bad logo or colour never reaches the page.
+  assert.match(chatPage('local','','A',[],[],{color:'#f5d90a'}),/--sendInk:#1f2328/)
+  const plain=chatPage('local','','Agent')
+  assert.match(plain,/<h1 id="greeting">How can I help\?<\/h1>/)
+  assert.match(plain,/@media\(prefers-color-scheme:dark\)/)
+  assert.doesNotMatch(plain,/:root\{--accent:/)
+  const bad=chatPage('local','','A',[],[],{logo:'javascript:alert(1)',color:'red;}body{display:none'})
+  assert.doesNotMatch(bad,/javascript:|red;\}body/)
+  assert.match(chatPage('preview','','A'),/data-mode="preview"/)
+  assert.doesNotMatch(chatPage('preview','','A'),/<script>/)
+})
+
+test('the chat page folds a run\'s steps and code, and stays on the newest message',()=>{
+  const page=chatPage('local','','Agent')
+  assert.doesNotMatch(page,/acts\.open=true;acts\.innerHTML/)
+  assert.match(page,/createElement\('details'\);box\.className='io'/)
+  assert.match(page,/<button id="latest" type="button"[^>]*hidden>/)
+  assert.match(page,/new ResizeObserver\(function\(\)\{follow\(\)\}\)\.observe\(log\)/)
+})

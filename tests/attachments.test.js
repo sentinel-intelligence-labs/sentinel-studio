@@ -103,10 +103,68 @@ test('the Chat input decides what a message may carry, the same in Studio and ev
   // Before the setting: images and PDF files, plus files for autonomous agents.
   assert.deepEqual(acceptedInputs(flow()),['images','pdf'])
   assert.deepEqual(acceptedInputs(flow(undefined,'Autonomous')),['images','pdf','files'])
-  // Files only reach agents that work autonomously, whatever is ticked.
-  assert.deepEqual(acceptedInputs(flow(['images','files'])),['images'])
+  // Once ticked, files reach every agent: autonomous ones in their workspace, others as text.
+  assert.deepEqual(acceptedInputs(flow(['images','files'])),['images','files'])
   assert.deepEqual(checkAttachments([png,csv],flow(['images','files'],'Autonomous')).map(a=>a.name),[png.name,'sales.csv'])
   assert.throws(()=>checkAttachments([pdf],flow(['images'],'Autonomous')),/doesn't accept PDF files\. It accepts text, images\./)
   assert.throws(()=>checkAttachments([png],flow([])),/accepts text only/)
   assert.throws(()=>checkAttachments(Array(11).fill(csv),flow(undefined,'Autonomous')),/up to ten files, 25 MB/)
+})
+
+test('attached CSV, Excel and Word files reach agents that don\'t work autonomously as text',async()=>{
+  const {attachedFileText,withFileText}=require('../web/runtime/remote')
+  const zlib=require('node:zlib')
+  // A minimal zip, as Excel and Word write them: deflated entries and a central directory.
+  const zip=entries=>{
+    const locals=[],central=[];let at=0
+    for(const [name,text] of Object.entries(entries)){
+      const raw=Buffer.from(text),data=zlib.deflateRawSync(raw),n=Buffer.from(name)
+      const local=Buffer.alloc(30);local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(8,8);local.writeUInt32LE(data.length,18);local.writeUInt32LE(raw.length,22);local.writeUInt16LE(n.length,26)
+      const dir=Buffer.alloc(46);dir.writeUInt32LE(0x02014b50,0);dir.writeUInt16LE(8,10);dir.writeUInt32LE(data.length,20);dir.writeUInt32LE(raw.length,24);dir.writeUInt16LE(n.length,28);dir.writeUInt32LE(at,42)
+      locals.push(local,n,data);central.push(dir,n);at+=30+n.length+data.length
+    }
+    const size=central.reduce((s,b)=>s+b.length,0),end=Buffer.alloc(22)
+    end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(central.length/2,8);end.writeUInt16LE(central.length/2,10);end.writeUInt32LE(size,12);end.writeUInt32LE(at,16)
+    return Buffer.concat([...locals,...central,end]).toString('base64')
+  }
+  const xlsx=zip({
+    'xl/workbook.xml':'<workbook><sheets><sheet name="Sales" sheetId="1" r:id="rId1"/><sheet name="Notes &amp; more" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+    'xl/sharedStrings.xml':'<sst><si><t>Region</t></si><si><t>Total</t></si><si><r><t>North,</t></r><r><t> east</t></r></si></sst>',
+    'xl/worksheets/sheet1.xml':'<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="C2"><v>12.5</v></c></row></sheetData></worksheet>',
+    'xl/worksheets/sheet2.xml':'<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Checked</t></is></c><c r="B1" t="b"><v>1</v></c></row></sheetData></worksheet>'})
+  assert.equal(await attachedFileText({name:'q3.xlsx',data:xlsx}),'Sheet Sales:\nRegion,Total\n"North, east",,12.5\n\nSheet Notes & more:\nChecked,TRUE')
+  const docx=zip({'word/document.xml':'<w:document><w:body><w:p><w:r><w:t>Dear team,</w:t></w:r></w:p><w:p><w:r><w:t>Q3 &amp; Q4</w:t></w:r></w:p></w:body></w:document>'})
+  assert.equal(await attachedFileText({name:'Letter.DOCX',data:docx}),'Dear team,\nQ3 & Q4')
+  assert.equal(await attachedFileText({name:'sales.csv',data:Buffer.from('a,b\n1,2').toString('base64')}),'a,b\n1,2')
+  await assert.rejects(attachedFileText({name:'old.xls',data:'AAAA'}),/can't be read as text/)
+  await assert.rejects(attachedFileText({name:'blob.dat',data:Buffer.from([1,0,2]).toString('base64')}),/can't be read as text/)
+  assert.match(await attachedFileText({name:'big.txt',data:Buffer.from('x'.repeat(70000)).toString('base64')}),/x{60000}\n\[cut at 60,000 characters\]$/)
+  assert.equal(withFileText('Sum it',[{name:'sales.csv',text:'a,b'}]),'Sum it\n\nAttached file sales.csv:\na,b')
+})
+
+test('a deployed agent that accepts files reads an attached CSV as text, and refuses files it can\'t read',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  fs.mkdirSync(path.join(dir,'data'))
+  fs.writeFileSync(path.join(dir,'chat.html'),'<p>chat</p>')
+  fs.writeFileSync(path.join(dir,'data','workflow.json'),JSON.stringify({name:'Sums',nodes:[{id:'i',type:'input',accepts:['files']},{id:'a',type:'agent',name:'Analyst',model:'claude:claude-sonnet-5-5'},{id:'o',type:'output'}],edges:[['i','a'],['a','o']]}))
+  const key='a'.repeat(40)
+  const server=createAgentServer({AGENT_TOKEN:key,ANTHROPIC_API_KEY:'k'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  t.after(()=>server.close())
+  const url='http://127.0.0.1:'+server.address().port+'/chat'
+  const real=global.fetch,sent=[]
+  global.fetch=async(target,init)=>{
+    if(String(target).startsWith('http://127.0.0.1'))return real(target,init)
+    sent.push(JSON.parse(init.body));return new Response(JSON.stringify(claudeReply),{status:200,headers:{'Content-Type':'application/json'}})
+  }
+  t.after(()=>{global.fetch=real})
+  const post=body=>real(url,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const ok=await post({message:'Total the sales',attachments:[{name:'sales.csv',type:'text/csv',data:Buffer.from('region,total\nNorth,12').toString('base64')}]})
+  assert.equal(ok.status,200)
+  assert.match(JSON.stringify(sent.at(-1).messages),/Attached file sales\.csv:\\nregion,total\\nNorth,12/)
+  const bad=await post({message:'And this?',attachments:[{name:'old.xls',type:'application/vnd.ms-excel',data:'AAAA'}]})
+  assert.equal(bad.status,400)
+  assert.match((await bad.json()).error,/old\.xls can't be read as text/)
 })

@@ -9,12 +9,7 @@ const desktopSandbox=path.join(__dirname,'..','.studio-local','functions')
 const sandboxReady=sandboxRuntime(desktopSandbox).ready()
 const key='a'.repeat(40)
 
-function builder(){
-  const el=new Proxy(function(){},{get:(f,k)=>k==='then'?undefined:el,set:()=>true,apply:()=>el})
-  const context=vm.createContext({createWorkflow,...remote,...require('../web/runtime/chart'),...require('../web/runtime/chat-page'),...require('../web/runtime/shell'),...require('../web/runtime/pdf'),...require('../web/runtime/autonomy'),...require('../web/runtime/workspace'),...require('../web/runtime/security'),console,$:()=>el,icon:()=>'',document:el,window:el,location:{}})
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','web','deploy.js'),'utf8')+'\nthis.packageFiles=packageFiles',context)
-  return context.packageFiles
-}
+const builder=require('./package-builder.cjs')
 const project=(agent={})=>({name:'Analyst',nodes:[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Analyst',model:'device:test-model',toolMode:'Autonomous',autonomySteps:'8',...agent},{id:'o',type:'output',name:'Out'}],edges:[['i','a'],['a','o']]})
 function write(files){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'auto-pkg-'))

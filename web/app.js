@@ -15,7 +15,7 @@ const categories={'Build':['agent','tool','skill','function'],'Input & output':[
 const badge=(k,s=18)=>`<span class="ic" style="--c:${types[k][2]};--bg:${types[k][3]}">${icon(types[k][1],s)}</span>`
 const roles=['Research assistant','Writing assistant','Customer support','General assistant','Custom']
 const models=['Local search','gpt-4.1-mini','gpt-4.1','gpt-4o-mini']
-const defaults={function:{value:'Trim',steps:[{op:'Trim'}]},decision:{value:'Please clarify the topic.'},approval:{value:'Review the draft before continuing.'},action:{value:'Slack message',credential:'',confirm:true},tool:{value:'Table lookup',table:'Adult | £8\nChild | Free'},agent:{role:roles[0],instructions:'Research the user’s question using the connected knowledge base. Give a clear, concise answer and cite your sources.'},model:{value:models[0]},role:{value:roles[0]},prompt:{value:'Use only verified information. If you are unsure, say so.'},knowledge:{value:''},memory:{value:'4'},skill:{value:'Word count'},note:{value:'Click to edit'},input:{value:'Ask a question'},output:{value:'Agent response'}}
+const defaults={function:{value:'Trim',steps:[{op:'Trim'}]},decision:{value:'Please clarify the topic.'},approval:{value:'Review the draft before continuing.'},action:{value:'Slack message',credential:'',confirm:true},tool:{value:'Table lookup',table:'Adult | £8\nChild | Free'},agent:{role:'General assistant',instructions:'Answer the user’s message clearly and concisely. When knowledge is connected, base the answer on it and cite your sources.'},model:{value:models[0]},role:{value:roles[0]},prompt:{value:'Use only verified information. If you are unsure, say so.'},knowledge:{value:''},memory:{value:'4'},skill:{value:'Word count'},note:{value:'Click to edit'},input:{value:'Ask a question'},output:{value:'Agent response'}}
 const make=(type,x,y,data={})=>({id:crypto.randomUUID(),type,x,y,name:types[type][0],...defaults[type],...data})
 function starter(blank=false){
  if(blank)return {name:'Untitled agent',nodes:[],edges:[]}
@@ -158,6 +158,12 @@ function drawLines(pointer){
    return '<path d="'+d+'" fill="none" stroke="#7199f8" stroke-width="2" class="wire" data-edge="'+index+'"><title>Click to inspect connection</title></path>'
  }
  let html=parts.map(e=>!e?'':e.lane!=null?over(e.from,e.to,e.top-28-e.lane*16,e.i):path(e.from,e.to,e.v,e.i)).join('')
+ // A + in the middle of each connection between steps inserts a step there.
+ if(mode==='edit'&&!busy)html+=parts.map(e=>{
+   if(!e||e.v||graph.edges[e.i].some(id=>folded(node(id))))return ''
+   const x=(e.from.x+e.to.x)/2,y=e.lane!=null?e.top-28-e.lane*16:(e.from.y+e.to.y)/2
+   return '<g class="edgeAdd" data-add="'+e.i+'" transform="translate('+x+' '+y+')"><title>Add a step here</title><circle r="9"/><path d="M-4 0H4M0 -4V4"/></g>'
+ }).join('')
  if(link&&pointer) html+=path(pos(node(link.id),link.port),pointer,config(node(link.id)))
  $('lines').innerHTML=html
  drawActivity()
@@ -274,7 +280,7 @@ function draw(){
  let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(n.value.trim().split(/\n\s*\n/).length):'Add text or files'):k==='memory'?'Whole conversation · compacted to fit':k==='action'?(n.value==='Email'?'Email to '+(n.to||'· add recipients'):n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection'):n.value
  return `<div id="n${n.id}" data-id="${n.id}" class="node ${k} ${selected===n.id?'selected':''}" style="left:${n.x}px;top:${n.y}px;width:${width(n)}px">`+
  (k==='note'?esc(n.value):k==='agent'?agentCard(n):`<div class="nodeTop">${badge(k,21)}<strong>${esc(n.name)}</strong></div><div class="summary">${esc(desc)}</div>`)+
- (selected===n.id&&mode==='edit'&&(flowType(n)||n.type==='input')?'<button class="insertStep" title="Add next step" aria-label="Add next step">'+icon('Plus',16)+'</button>':'')+
+ (selected===n.id&&mode==='edit'&&(flowType(n)||n.type==='input')&&(n.type==='decision'||!graph.edges.some(([a,b])=>a===n.id&&!config(node(b))&&node(b)?.type!=='note'))?'<button class="insertStep" title="Add next step" aria-label="Add next step">'+icon('Plus',16)+'</button>':'')+
  Object.entries(ports(n)).map(([p,[x,y]])=>`<button class="port ${link?.id===n.id&&link.port===p?'ready':''}" data-port="${p}" style="left:${100*x}%;top:${100*y}%" title="${config(n)?"Connect to an agent":{in:"Connect the step before",out:"Connect the next step",base:"Connect knowledge, memory, tools or skills",top:"Connect knowledge, memory, tools or skills"}[p]}"></button>`).join('')+'</div>'
  }).join('')
  $('nodes').querySelectorAll('.node:not(.agent):not(.folded)').forEach(card=>{
@@ -389,8 +395,10 @@ function remove(id){
 }
 function menu(el,opts){
  const p=$('popup');p.hidden=false
- p.innerHTML=opts.map(([k,s])=>'<button>'+icon(k,16)+esc(s)+'</button>').join('')
- Array.from(p.children).forEach((b,i)=>b.onclick=()=>{p.hidden=true;opts[i][2]()})
+ // '-' separates groups; a label can be worked out when the menu opens, such as a toggle's state.
+ const items=opts.filter(o=>o!=='-')
+ p.innerHTML=opts.map(o=>o==='-'?'<hr>':'<button>'+icon(typeof o[0]==='function'?o[0]():o[0],16)+esc(typeof o[1]==='function'?o[1]():o[1])+'</button>').join('')
+ Array.from(p.querySelectorAll('button')).forEach((b,i)=>b.onclick=()=>{p.hidden=true;items[i][2]()})
  p.onkeydown=e=>{
    if(e.key==='Escape'){e.stopPropagation();p.hidden=true;el.focus();return}
    if(!['ArrowDown','ArrowUp'].includes(e.key))return
@@ -441,6 +449,8 @@ $('canvas').onpointerdown=e=>{
  if(port){link={id,port};btn.classList.add('ready');return}
  if(btn||e.target.closest('.cardField,.folded'))return
  if(document.activeElement?.matches('.cardField'))document.activeElement.blur()
+ const plus=e.target.closest('.edgeAdd')
+ if(plus){const [a,b]=graph.edges[+plus.dataset.add];insertStep(node(a),node(b));return}
  const line=e.target.closest('.wire')
  if(line){if(graph.edges[+line.dataset.edge].some(id=>folded(node(id))))return toast('Expand the group to edit connections.');connectionPanel(+line.dataset.edge);return}
  if(!n){drag={x:e.clientX-view.x,y:e.clientY-view.y,blank:true};return}
@@ -485,7 +495,7 @@ function agentFields(n){
  const hasText=!!n.systemPrompt
  const local=modelFor(n)===models[0]
  return modelControl(n.model)+
-   '<div class="advancedOnly">'+roleInput+'</div>'+(local?'<p class="modeHint">Search and tools mode uses the role as a label. Choose an AI model to enable instructions and system prompts.</p>':field('instructions','Instructions',n.instructions,null,4)+
+   '<div class="advancedOnly">'+roleInput+'</div>'+(local?'<p class="modeHint">Choose an AI model so this agent can follow instructions and write answers.</p>':field('instructions','Instructions',n.instructions,null,4)+
    `<details class="promptSettings advancedOnly"><summary>${icon('FileText',16)}System prompt<span>${hasText?'Set':'Optional'}</span>${icon('ChevronDown',14)}</summary>
     <p>Set rules for every reply, such as “Only cite the supplied notes.” These follow the role and instructions.</p>
     ${field('systemPrompt','Agent rules',n.systemPrompt||'',null,4)}</details>`+outputFormat(n))
@@ -499,7 +509,7 @@ function outputFormat(n){
 function workflowToolFields(n){
  const options=[...workspace.projects,...workspace.closed].filter(p=>p!==graph&&!p.placeholder&&typeof p.id==='string')
  const open=workspace.projects.findIndex(p=>p.id===n.flow&&p!==graph)
- return '<p>Runs another project as a tool. The agent sends it one task and receives its final answer. That project uses its own models and tools. Its calls count toward this run’s limits.</p><label class="field">Workflow<select data-key="flow"><option value="">Choose a project</option>'+
+ return '<p>Runs another project as a tool and returns its final answer.</p><label class="field">Workflow<select data-key="flow"><option value="">Choose a project</option>'+
    options.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===n.flow?'selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+
    field('description','When should the agent use it?',n.description||'',null,2)+(open>=0?'<button class="outline full" id="openFlow">Open '+esc(workspace.projects[open].name)+'</button>':'')+
    (options.length?'':'<p>Create another project first. A workflow tool runs another project of yours as one step.</p>')
@@ -507,13 +517,12 @@ function workflowToolFields(n){
 // What a chat message may carry and what the answer may include. The Test panel and every deployment refuse the rest.
 const autonomousAgent=()=>graph.nodes.some(m=>m.type==='agent'&&m.toolMode==='Autonomous')
 function acceptFields(n){
- const list=Array.isArray(n.accepts)?n.accepts:['images','pdf','files'],auto=autonomousAgent()
- const box=(key,label,hint='')=>'<label class="check"><input type="checkbox" data-accept="'+key+'" '+(list.includes(key)?'checked ':'')+(key==='files'&&!auto?'disabled ':'')+'><span>'+label+hint+'</span></label>'
+ const list=Array.isArray(n.accepts)?n.accepts:autonomousAgent()?['images','pdf','files']:['images','pdf']
+ const box=(key,label,hint='')=>'<label class="check"><input type="checkbox" data-accept="'+key+'" '+(list.includes(key)?'checked ':'')+'><span>'+label+hint+'</span></label>'
  return '<fieldset class="modalities"><legend>Accepts</legend><label class="check"><input type="checkbox" checked disabled>Text</label>'+box('images','Images')+box('pdf','PDF files')+
-   box('files','Files such as CSV or Excel',auto?'':'<small>Needs an agent that works autonomously</small>')+
-   box('audio','Audio','<small>Voice messages and audio files, up to ten minutes. The agent gets what was said as text.</small>')+
+   box('files','Files such as CSV or Excel')+box('audio','Audio')+
    (list.includes('audio')?'<label class="field">Transcribe with<select data-transcribe>'+[['Whisper small','On this computer · Whisper small'],['Whisper base','On this computer · Whisper base (faster)'],['OpenAI','OpenAI · gpt-transcribe']].map(([v,l])=>'<option value="'+v+'" '+((n.transcribe||'Whisper small')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><div id="speechStatus"></div>':'')+
-   '<p class="modeHint">A message with anything else is refused, in the Test panel and in every deployment.</p></fieldset>'
+   '</fieldset>'
 }
 // Whether the chosen Whisper model is on this computer, with Install and its progress; OpenAI needs only its key.
 async function speechStatus(n){
@@ -540,21 +549,21 @@ async function speechStatus(n){
 }
 function returnFields(n){
  const list=Array.isArray(n.returns)?n.returns:['text','files'],auto=autonomousAgent()
- const needs=auto?'':'<small>Needs an agent that works autonomously</small>'
- const box=(key,label,hint)=>'<label class="check"><input type="checkbox" data-return="'+key+'" '+(list.includes(key)?'checked ':'')+(auto?'':'disabled ')+'><span>'+label+(hint||needs)+'</span></label>'
+ const needs=auto?'':'<small>Needs an autonomous agent</small>'
+ const box=(key,label,hint)=>'<label class="check"><input type="checkbox" data-return="'+key+'" '+(auto&&list.includes(key)?'checked ':'')+(auto?'':'disabled ')+'><span>'+label+(hint||needs)+'</span></label>'
  const engine=['Z-Image Turbo','OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
  return '<fieldset class="modalities"><legend>Returns</legend><label class="check"><input type="checkbox" checked disabled>Text</label>'+
-   box('files','Files the agent makes, as download links')+
-   box('images','Images the agent creates',auto?'<small>The agent gets a tool to create pictures from a description; they show in the chat.</small>':needs)+
+   box('files','Files')+box('images','Images')+
    (auto&&list.includes('images')?'<label class="field">Create images with<select data-draw>'+[['Z-Image Turbo','On this computer · Z-Image Turbo'],['OpenAI','OpenAI'],['Gemini','Gemini']].map(([v,l])=>'<option value="'+v+'" '+(engine===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
      (engine==='Z-Image Turbo'?'':'<label class="field">Image model<input data-draw-model autocomplete="off" spellcheck="false" value="'+esc(n.drawModel||'')+'" placeholder="'+(engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image')+'"></label>')+'<div id="imageStatus"></div>':'')+
-   '<p class="modeHint">Without files the agent puts its results in the answer.</p></fieldset>'
+   '</fieldset>'+
+   '<button class="outline full" id="designPageOut">'+icon('Pencil',14)+'Customize the chat page</button>'
 }
 // Whether Z-Image Turbo is on this computer, with Install and its progress; OpenAI and Gemini need only their key.
 async function imageStatus(n){
  const box=$('imageStatus'),engine=['OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
  if(!box)return
- if(engine!=='Z-Image Turbo'){box.innerHTML='<p class="modeHint">'+(hasKey(engine)?'Uses your '+engine+' key. ':'Add a '+engine+' key in Models. ')+'Each image is billed to that account. Deployments use '+(engine==='OpenAI'?'OPENAI_API_KEY':'GEMINI_API_KEY')+'.</p>';return}
+ if(engine!=='Z-Image Turbo'){box.innerHTML='<p class="modeHint">'+(hasKey(engine)?'Uses your '+engine+' key. ':'Add a '+engine+' key in Models. ')+'Deployments use '+(engine==='OpenAI'?'OPENAI_API_KEY':'GEMINI_API_KEY')+'.</p>';return}
  if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">Z-Image Turbo runs in the Windows edition. Deployments use LOCAL_IMAGE_URL.</p>';return}
  const ask=action=>fetch('/imagegen',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})}).then(r=>r.json())
  let s
@@ -591,12 +600,12 @@ function show(id,details=true){
  if(k==='agent'){
  if(n.behavior==='Supervisor'&&modelFor(n)!==models[0]&&!n.noMemory)html+='<label class="check"><input type="checkbox" data-block="teamMemory" '+(n.teamMemory?'checked':'')+'>Share recent findings between specialists across turns</label>'
  html+=agentFields(n)+(modelFor(n)!==models[0]&&a.some(c=>c.type==='knowledge')&&n.output!=='JSON'?'<label class="check"><input type="checkbox" data-block="requireEvidence" '+(n.requireEvidence?'checked':'')+'>Require a citation for document answers. Show matching passages if the answer lacks a valid citation.</label>':'')+resourcePanel(n)+'<div class="advancedOnly">'+orchestrationOptions(n)+agentOptions(n)+'</div>'+
-   '<p class="simpleOnly modeHint">Role, system prompt, output format, tool loop, model controls and permissions are in Advanced view. <button class="link" id="showAdvanced">Show advanced settings</button></p>'
+   '<p class="simpleOnly modeHint"><button class="link" id="showAdvanced">Show advanced settings</button></p>'
  }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p>'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="primary full">Edit and test steps</button>'
  else if(k==='decision'||k==='tool'||k==='skill'||k==='approval')html+=workflowFields(n)
  else if(k==='action')html+=actionFields(n)
  else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents<input id="upload" type="file" multiple accept=".txt,.md,.pdf,.docx"></label><div id="sourceBox"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
- else if(k==='memory')html+='<p>Keeps the whole conversation in model requests for this session. When it nears the model\'s context window, the older turns are summarised automatically and the recent ones are kept word for word.</p><div id="memorySettings"></div>'
+ else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><div id="memorySettings"></div>'
  else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
  p.innerHTML=dockedHeading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
@@ -627,6 +636,7 @@ function show(id,details=true){
  p.querySelectorAll('[data-accept]').forEach(b=>b.onchange=()=>{checkpoint();n.accepts=[...p.querySelectorAll('[data-accept]:checked')].map(c=>c.dataset.accept);save();if(b.dataset.accept==='audio')show(n.id)})
  const transcribe=p.querySelector('[data-transcribe]')
  if(transcribe){transcribe.onchange=()=>{checkpoint();n.transcribe=transcribe.value;save();speechStatus(n)};speechStatus(n)}
+ if($('designPageOut'))$('designPageOut').onclick=()=>designChatPage()
  p.querySelectorAll('[data-return]').forEach(b=>b.onchange=()=>{checkpoint();n.returns=['text',...[...p.querySelectorAll('[data-return]:checked')].map(c=>c.dataset.return)];save();if(b.dataset.return==='images')show(n.id)})
  const drawWith=p.querySelector('[data-draw]')
  if(drawWith){drawWith.onchange=()=>{checkpoint();n.draw=drawWith.value;delete n.drawModel;save();show(n.id)};imageStatus(n)}
@@ -732,7 +742,7 @@ function dialog(title,content,ok,fn){
  d.showModal()
 }
 function security(){
- dialog('Permissions','<h3>Workspace storage</h3><p>'+(teamSession?'Projects and notes are saved to this team server. Search and text skills run in your browser.':diskSession?'Projects and notes are saved in the Studio data folder on this computer. Local search and skills run on this device.':'Projects and notes are stored in this browser. Local search and skills run on this device.')+'</p><h3>External model access</h3><p>Cloud requests require confirmation for each run. Disable them here for this project.</p><label class="check"><input id="offline" type="checkbox" '+(graph.offline?'checked':'')+'> Allow local runs only (also disables deployment)</label><p>File access is limited to files you choose. Online tools send incoming text to Google News, Wikipedia, Tavily, OpenAlex, Crossref, Open-Meteo or Frankfurter (currency), and Read web page opens the addresses in messages. Autonomous agents also search DuckDuckGo or Tavily, open public web addresses, and, when you allow it, download Python packages from PyPI and skills from GitHub. Local-only mode blocks all of these.</p>','Save permissions',()=>{
+ dialog('Permissions','<h3>Where your work is saved</h3><p>'+(teamSession?'On this team server.':diskSession?'In the Studio data folder on this computer.':'In this browser.')+'</p><h3>Online access</h3><label class="check"><input id="offline" type="checkbox" '+(graph.offline?'checked':'')+'> Keep this project offline</label><p>Blocks cloud models, online tools such as web search, news and weather, and deployment.</p>','Save permissions',()=>{
  checkpoint();graph.offline=$('offline').checked;save()
  })
 }
@@ -777,10 +787,9 @@ $('importFile').onchange=async e=>{
  hideHome()
  }catch(err){dialog('Cannot open file','<p>Choose a project file exported from Studio, as JSON or YAML. Extract ZIP backups before importing.</p>'+(err?.message&&!/JSON|Unexpected/.test(err.message)?'<p>'+esc(err.message)+'</p>':''))}
 }
-function tool(p){pan=p;$('canvas').classList.toggle('panning',p);$('selectTool').classList.toggle('on',!p);$('panTool').classList.toggle('on',p);$('canvas').style.cursor=p?'grab':''}
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
 for(let [id,k,fn,label] of [
- ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Test & deploy'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['selectTool','MousePointer2',()=>tool(false)],['panTool','Hand',()=>tool(true)],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
+ ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Test & deploy'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
 ]){
  $(id).innerHTML=icon(k,id==='run'?16:18)+(label?'<span>'+label+'</span>':'');$(id).onclick=fn
 }
@@ -788,7 +797,7 @@ $('scale').onclick=()=>focusBlock(node(selected))
 window.onkeydown=e=>{
  if(!$('home').hidden)return
  if($('modal').open||busy||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return
- if(e.key==='Escape'){if(!$('popup').hidden){$('popup').hidden=true;return}if(!link&&!$('settings').hidden){show();fit();return}if(!link&&!$('panel').hidden&&!busy){closeRun();return}link=null;$('popup').hidden=true;tool(false);draw()}
+ if(e.key==='Escape'){if(!$('popup').hidden){$('popup').hidden=true;return}if(!link&&!$('settings').hidden){show();fit();return}if(!link&&!$('panel').hidden&&!busy){closeRun();return}link=null;$('popup').hidden=true;draw()}
  if(e.ctrlKey||e.metaKey){
  if(e.key.toLowerCase()==='s'){e.preventDefault();saveAs();return}
  if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();if(e.shiftKey||e.key==='y')restore(redo,undo);else restore(undo,redo)}
@@ -796,7 +805,6 @@ window.onkeydown=e=>{
  }
  if(e.key==='/'&&!e.altKey){e.preventDefault();findBlock();return}
  if(e.key==='Delete'&&mode==='edit')remove(selected)
- if(e.key==='h'||e.key==='v')tool(e.key==='h')
 }
 
 
@@ -811,13 +819,13 @@ function actionFields(n){
   '<label class="field">Connection name · as saved in Keys & connections<input data-key="credential" maxlength="40" placeholder="SUPPORT_SLACK" list="connectionNames" value="'+esc(n.credential||'')+'"></label><datalist id="connectionNames"></datalist>'+
   (n.value==='Email'?'<label class="field">To · up to 10 addresses, separated by commas<input data-key="to" maxlength="1000" value="'+esc(n.to||'')+'"></label><label class="field">Subject<input data-key="subject" maxlength="200" value="'+esc(n.subject||'')+'"></label>':'')+
   '<label class="check"><input type="checkbox" data-block="confirm" '+(n.confirm===false?'':'checked')+'> Ask before sending (recommended)</label>'+
-  '<p>'+esc(help)+'</p><p>The incoming text is sent as written. '+(n.confirm===false?'Every run sends without review.':'The chat user sees the message, can edit it and must choose Send.')+' Test runs never send.</p>'+
+  '<p>'+esc(help)+'</p><p>'+(n.confirm===false?'Every run sends without review.':'The chat user sees the message, can edit it and must choose Send.')+' Test runs never send.</p>'+
   (diskSession&&!teamSession?'<button class="outline full" id="openConnections">Open Keys & connections</button>':'')
 }
 function workflowFields(n){
  if(n.type==='approval')return field('value','Instructions for the reviewer',n.value,null,3)+'<p>The chat user can edit, approve or decline. Declining stops this run.</p>'
  if(n.type==='tool'&&n.value==='Plugin')return pluginFields(n)
- if(n.type==='tool'||n.type==='skill')return field('value','Action',n.value,actions)+(n.value==='Markdown instructions'?'<p>Import the text of a trusted SKILL.md or write your own. Review it before running. Attached instructions go to the model. Scripts and linked files are never loaded.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Search Google News for a public topic. Returns up to five English headlines from the last seven days with publisher, time and link. No API key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Automatic uses Tavily if connected. Otherwise it searches the web with DuckDuckGo and reads the top pages, keeping the passages that match the query; news questions get recent Google News headlines. Public sources work without a key.</p><p>Searches without a key are rate limited. For steady results, add a Tavily key under Settings → Web research.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search · 1 to 10<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page · 200 to 20,000<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
+ if(n.type==='tool'||n.type==='skill')return field('value','Action',n.value,actions)+(n.value==='Markdown instructions'?'<p>Paste or import SKILL.md instructions. Scripts and linked files are not loaded.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Recent Google News headlines for a topic. No key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Uses Tavily if connected, otherwise DuckDuckGo. No key needed.</p><p>Without a Tavily key, searches are rate limited.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search · 1 to 10<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page · 200 to 20,000<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
  '<label class="field">Method<select data-key="method">'+['GET','POST'].map(m=>'<option '+((n.method||'GET')===m?'selected':'')+'>'+m+'</option>').join('')+'</select></label>'+
  '<label class="field">Address · {{input}} is replaced by the incoming text<input data-key="url" maxlength="2000" placeholder="https://api.example.com/orders?q={{input}}" value="'+esc(n.url||'')+'"></label>'+
  (n.method==='POST'?'<label class="field">JSON body<textarea data-key="body" rows="4" maxlength="4000" placeholder="{&quot;query&quot;:&quot;{{input}}&quot;}">'+esc(n.body||'')+'</textarea></label><p>POST can change data. Studio requires a Human approval step before this agent and fixed tool selection.</p>':'')+
@@ -825,9 +833,9 @@ function workflowFields(n){
  '<label class="field">Credential name · optional<input data-key="credential" maxlength="40" placeholder="CRM" value="'+esc(n.credential||'')+'"></label>'+
  '<label class="field">Parameters · optional, one “name: description” per line. Use {{name}} in the address or body.<textarea data-key="params" rows="3" maxlength="2000" placeholder="city: City name&#10;day: Day of the week">'+esc(n.params||'')+'</textarea></label>'+
  '<label class="field">Description for the agent<textarea data-key="description" rows="2" maxlength="500">'+esc(n.description||'')+'</textarea></label>'+
- (diskSession&&!teamSession?'<p>Approve this API’s host and save its credential in Keys & connections. Studio keeps the secret encrypted on this computer and out of the project.</p><button class="outline full" id="openConnections">Open Keys & connections</button>':'')+
+ (diskSession&&!teamSession?'<p>Approve this API’s host and save its credential in Keys & connections.</p><button class="outline full" id="openConnections">Open Keys & connections</button>':'')+
  '<details class="advanced"><summary>Server settings</summary><p>STUDIO_HTTP_HOSTS lists approved host names separated by commas. Use *.example.com to include subdomains. For a credential named CRM, set STUDIO_HTTP_KEY_CRM. Studio sends it as a Bearer token unless STUDIO_HTTP_HEADER_CRM names another header. Restart the server after changes.</p></details>'
- :n.value==='MCP tool'?'<p>Connect one approved read-only tool. Its inputs are sent to the configured server.'+(n.params?' The agent fills these inputs in a tool loop · '+esc(n.params.split('\n').map(l=>l.split(':')[0]).join(', '))+'.':'')+'</p><button class="outline full" id="listMcp">'+esc(n.mcpName||'Choose MCP tool')+'</button><div id="mcpOptions"></div>':n.value==='CSV profile'?'<p>Paste CSV with column headers into chat. Counts missing values and duplicate rows, and calculates numeric ranges and averages locally.</p>':toolCatalog[n.value]?(n.value==='Table'?field('table','Table · copy it from a spreadsheet, or CSV with the column names on the first line',n.table||'',null,8)+'<label class="field">Or load a CSV or Excel file<input id="tableFile" type="file" accept=".csv,.tsv,.txt,.xlsx"></label>':'')+'<p>'+esc(toolCatalog[n.value].summary)+' When this agent uses an AI model, the model first turns each message into the tool input.</p>':n.value==='Table lookup'?field('table','One key | value per line',n.table,null,6)+'<p>Finds the longest matching key in the incoming message. Runs offline.</p>':'<p>'+(n.value==='Weather'?'Finds the city, day and units in the message and asks Open-Meteo for current conditions or a forecast up to 16 days ahead, for example "Will it rain in Bristol, UK on Saturday?" Add the country or state to choose between places with the same name.':'Sends a short topic to Wikipedia to find article links.')+' When this agent uses an AI model, the model first turns the message into the lookup, so other languages and follow-up questions also work.</p>'))
+ :n.value==='MCP tool'?'<p>Connect one approved read-only tool. Its inputs are sent to the configured server.'+(n.params?' The agent fills these inputs in a tool loop · '+esc(n.params.split('\n').map(l=>l.split(':')[0]).join(', '))+'.':'')+'</p><button class="outline full" id="listMcp">'+esc(n.mcpName||'Choose MCP tool')+'</button><div id="mcpOptions"></div>':n.value==='CSV profile'?'<p>Profiles CSV pasted into chat: missing values, duplicates and numeric ranges.</p>':toolCatalog[n.value]?(n.value==='Table'?field('table','Table · copy it from a spreadsheet, or CSV with the column names on the first line',n.table||'',null,8)+'<label class="field">Or load a CSV or Excel file<input id="tableFile" type="file" accept=".csv,.tsv,.txt,.xlsx"></label>':'')+'<p>'+esc(toolCatalog[n.value].summary)+'</p>':n.value==='Table lookup'?field('table','One key | value per line',n.table,null,6)+'<p>Finds the longest matching key in the incoming message. Runs offline.</p>':'<p>'+(n.value==='Weather'?'Current weather or a forecast up to 16 days ahead, from Open-Meteo.':'Sends a short topic to Wikipedia to find article links.')+'</p>'))
  const w=createWorkflow(graph),paths=w.children(n)
  const incomingFields=[...new Set(w.parents(n).flatMap(p=>w.fieldsFor(p)))].filter(f=>f!=='answer')
  const byField=!!n.routeField
@@ -984,19 +992,30 @@ function connectionPanel(index){
  }
 }
 
-function insertStep(n){
+// After a block, or on the connection to dest.
+function insertStep(n,dest){
  const choices=['agent','decision','approval','function','action']
- if(!graph.nodes.some(m=>m.type==='output')&&n.type!=='input')choices.push('output')
- const next=createWorkflow(graph).children(n)
- const split=next.length>1||n.type==='decision'
+ if(!dest&&!graph.nodes.some(m=>m.type==='output')&&n.type!=='input')choices.push('output')
+ const next=dest?[dest]:createWorkflow(graph).children(n)
+ const split=!dest&&(next.length>1||n.type==='decision')
  dialog(split?'Add a branch':'Add next step','<p>'+esc(split?'Connect a new branch from '+n.name:next.length?'Insert between '+n.name+' and '+next[0].name:'Continue from '+n.name)+'</p>'+choices.map(k=>'<button class="choice" data-insert="'+k+'">'+badge(k)+'<span>'+types[k][0]+'</span></button>').join(''))
  $('modal').querySelectorAll('[data-insert]').forEach(b=>b.onclick=()=>{
    const type=b.dataset.insert
-   const m=make(type,n.x+280,n.y)
+   const m=make(type,dest?(n.x+dest.x)/2:n.x+280,dest?(n.y+dest.y)/2:n.y)
    if(type==='agent')applyDefaults(m)
    $('modal').close()
    checkpoint()
    graph.nodes.push(m)
+   if(dest){
+     // The connection now ends at the new step, so what it passes and a decision's route stay with it.
+     const edge=graph.edges.find(e=>e[0]===n.id&&e[1]===dest.id)
+     edge[1]=m.id
+     for(const r of n.rules||[])if(r.target===dest.id)r.target=m.id
+     if(dest.bindings)dest.bindings=dest.bindings.filter(r=>r.from!==n.id)
+     graph.edges.push([m.id,dest.id])
+     show(m.id);arrange(false)
+     return
+   }
    if(next.length===1&&!split){
      const dest=next[0]
      const edge=graph.edges.find(e=>e[0]===n.id&&e[1]===dest.id)
@@ -1019,7 +1038,7 @@ function blockData(n){
 }
 function reviseBlock(saved,item){
  const version=saved.version||1
- dialog('Update '+esc(item.name)+'?','<p>Save version '+(version+1)+' for future use or create a separate copy. Existing workflows keep their current blocks. The library retains the latest ten versions.</p><button id="forkBlock" class="outline full">Save as a separate copy</button>','Save version '+(version+1),()=>{
+ dialog('Update '+esc(item.name)+'?','<p>Save as version '+(version+1)+' or as a separate copy.</p><button id="forkBlock" class="outline full">Save as a separate copy</button>','Save version '+(version+1),()=>{
    const previous=[...(saved.previous||[]),{version,data:blockData(saved)}].slice(-9)
    workspace.blocks[workspace.blocks.indexOf(saved)]={...item,version:version+1,previous}
    save();library();toast('Updated '+item.name)
@@ -1105,7 +1124,7 @@ function recipeEditor(type,point,n){
  const engine=createWorkflow(graph)
  const steps=structuredClone(n?.steps||[{op:'Trim'}])
  const label=type==='function'?'code step':'tool'
- dialog((n?'Edit ':'Create ')+label,'<div id="recipe"><p>'+(type==='function'?'A code step changes the text passing from one block to the next, for example to trim it, pull out a number or format it as JSON. Add ready-made steps or write Python or JavaScript, try it on sample text below, then connect it between two blocks on the canvas.':'Attach this tool to an agent. It uses the incoming text or the query chosen by the agent.')+' Each step uses the previous result. Runs locally. Review any code you import before running it.</p><label class="field">Name<input id="recipeName" maxlength="60" value="'+esc(n?.name||'')+'" placeholder="e.g. Format invoice number"></label><div id="operations"></div><button id="appendOp" class="outline">'+icon('Plus',15)+'Add step</button><div id="codeSetup" hidden><p>Desktop WebAssembly · Get the current value from <code>text</code>. Print the result with <code>print(...)</code>. No packages, network or shared folders. 3 seconds and 64 MiB guest memory per step.</p><button id="prepareCode" class="outline">Install runtimes from GitHub</button><button id="tryCode" class="primary">Run preview</button><p role="status" id="codeState"></p></div><div class="recipePreview"><label class="field">Test input<textarea rows="3" id="recipeInput">  INV-103  </textarea></label><label class="field">Output<textarea rows="3" readonly id="recipeOutput"></textarea></label></div><label class="check"><input type="checkbox" id="storeRecipe" '+(n?'':'checked')+'> Save a copy in My blocks</label><p id="recipeError" class="danger" role="alert"></p></div>',n?'Apply changes':'Add to canvas',()=>{
+ dialog((n?'Edit ':'Create ')+label,'<div id="recipe"><p>'+(type==='function'?'Changes the text passing between blocks, such as trimming it or formatting JSON.':'Attach this tool to an agent. It uses the incoming text or the query chosen by the agent.')+' Each step uses the previous result.</p><label class="field">Name<input id="recipeName" maxlength="60" value="'+esc(n?.name||'')+'" placeholder="e.g. Format invoice number"></label><div id="operations"></div><button id="appendOp" class="outline">'+icon('Plus',15)+'Add step</button><div id="codeSetup" hidden><p>Desktop WebAssembly · Get the current value from <code>text</code>. Print the result with <code>print(...)</code>. No packages, network or shared folders. 3 seconds and 64 MiB guest memory per step.</p><button id="prepareCode" class="outline">Install runtimes from GitHub</button><button id="tryCode" class="primary">Run preview</button><p role="status" id="codeState"></p></div><div class="recipePreview"><label class="field">Test input<textarea rows="3" id="recipeInput">  INV-103  </textarea></label><label class="field">Output<textarea rows="3" readonly id="recipeOutput"></textarea></label></div><label class="check"><input type="checkbox" id="storeRecipe" '+(n?'':'checked')+'> Save a copy in My blocks</label><p id="recipeError" class="danger" role="alert"></p></div>',n?'Apply changes':'Add to canvas',()=>{
    const name=$('recipeName').value.trim()
    try{
      if(!name)throw Error('Enter a name for this '+label+'.')

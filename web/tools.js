@@ -56,7 +56,7 @@ function bindToolSources(){
 }
 // The tool factory for MCP: lists a server's tools, turns the chosen ones into manifests and adds them to My tools.
 async function importMcpTools(){
- dialog('Add tools from an MCP server','<p>Choose a server, then the tools agents may use. Tools the server does not mark read-only can change data, so Studio asks a person to approve each run that uses them.</p>'+
+ dialog('Add tools from an MCP server','<p>Choose a server, then the tools agents may use. Tools that can change data ask for approval.</p>'+
    '<label class="field">Server<select id="mcpServer" disabled><option>Loading…</option></select></label><div id="mcpToolList" role="status"></div>','Add selected tools',()=>{
    const chosen=[...$('mcpToolList').querySelectorAll('input[data-i]:checked')].map(b=>found[+b.dataset.i].manifest)
    if(!chosen.length){toast('Choose at least one tool');return false}
@@ -258,9 +258,9 @@ function extensionFields(ext={}){
    '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Allow specialists to delegate one level further</label>'+
    '<label class="field">Temporary Python packages<select id="wheelMode"><option value="">Built-in only</option><option value="list" '+(packages&&packages!=='*'?'selected':'')+'>Only packages I list</option><option value="any" '+(packages==='*'?'selected':'')+'>Any compatible PyPI wheel</option></select></label>'+
    '<label class="field" id="packageNames">Allowed packages<textarea id="allowedWheels" rows="2" maxlength="1500" placeholder="humanize==4.12.3, tabulate">'+esc(packages==='*'?'':packages)+'</textarea></label>'+
-   '<p>Requires the Python sandbox. Pure Python only. Each download goes to PyPI, and the dependencies a package needs are installed with it. Packages run inside the task and can access its files.</p>'+
+   '<p>Pure Python packages from PyPI, installed in the sandbox.</p>'+
    '<label class="field">Trusted skills and registries (optional)<textarea id="skillUrls" rows="3" maxlength="5000" placeholder="Name | https://example.org/SKILL.md&#10;Team skills | https://github.com/org/skills">'+esc(ext.sources||'')+'</textarea></label>'+
-   '<p>One HTTPS address per line: a SKILL.md file, a GitHub repository or folder of skills, or a JSON index of skills. The agent searches them and loads what fits the task.</p>'+
+   '<p>One HTTPS address per line: a SKILL.md file, a GitHub folder of skills or a JSON index.</p>'+
    '<label class="check"><input type="checkbox" id="fetchGithub" '+(ext.github?'checked':'')+'>Also allow public SKILL.md files found on GitHub</label>'+
    '<p>External instructions may be unreliable. Linked scripts are not installed. Review skills before saving them.</p></details>'+
    '<p role="alert" id="extensionIssue" class="danger"></p></section>'

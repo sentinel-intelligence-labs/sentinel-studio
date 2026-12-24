@@ -180,7 +180,6 @@ function findBlock(){
      row.innerHTML=badge(n.type)+'<span>'+esc(n.name)+'<small>'+esc(detail)+'</small></span>'
      row.onclick=()=>{
        $('modal').close()
-       tool(false)
        show(n.id,innerWidth>720)
        if(folded(n)){expandGroup(n);if(innerWidth<=720)show(n.id,false)}
        focusBlock(n)

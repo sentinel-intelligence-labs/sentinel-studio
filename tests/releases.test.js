@@ -192,6 +192,21 @@ test('a local deployment runs an autonomous agent in Studio workspaces and links
  const lines=(await res.text()).trim().split('\n').map(l=>JSON.parse(l))
  assert.deepEqual(lines.filter(l=>l.step).map(l=>l.step),['Writer · Writing · note.txt','Writer · Sharing · note.txt','Writer · Shared · note.txt'])
  assert.match(lines.at(-1).answer,/Saved the note\./)
+ // Shared on the network, it works from a phone, and its files download only while it is shared.
+ const lan=http.createServer((req,res)=>handler.network(req,res))
+ await new Promise(r=>lan.listen(0,'127.0.0.1',r))
+ t.after(()=>lan.close())
+ const lanOrigin='http://127.0.0.1:'+lan.address().port
+ const file=run=>fetch(lanOrigin+'/agent-files/'+run+'/note.txt')
+ assert.equal((await file(run)).status,404,'not shared yet')
+ const shared=await post({action:'share',id,revision})
+ const guest=await (await fetch(lanOrigin+'/apps/'+id,{method:'POST',headers:{Origin:lanOrigin,'Content-Type':'application/json','X-Share-Code':shared.share},body:JSON.stringify({message:'Save a note that says hello',revision:shared.revision})})).json()
+ const [, guestRun]=guest.answer.match(/\/agent-files\/([a-f0-9]{32})\/note\.txt/)||[]
+ assert.ok(guestRun,guest.answer)
+ assert.equal(await (await file(guestRun)).text(),'hello')
+ assert.equal((await file('0'.repeat(32))).status,404)
+ await post({action:'unshare',id,revision:shared.revision})
+ assert.equal((await file(guestRun)).status,404,'unshared')
 })
 
 test('a local deployment can be used by apps on this computer over MCP with its own access key',async t=>{
@@ -215,4 +230,16 @@ test('a local deployment can be used by apps on this computer over MCP with its 
  const off=await post({action:'disconnect',id:made.id,revision:again.revision})
  assert.equal(off.mcp,undefined)
  assert.equal((await call(ask,{Authorization:'Bearer '+again.mcp})).status,404)
+})
+
+test('an agent on this computer serves the chat page its builder designed',async t=>{
+ const {post,origin}=await setup(t)
+ const project={...flow('Uppercase'),page:{title:'Order help',greeting:'Ask about your order',color:'#0f9d74',starters:['Where is my parcel?']}}
+ const made=await post({action:'publish',project})
+ const html=await (await fetch(origin+'/apps/'+made.id)).text()
+ assert.match(html,/<title>Order help<\/title>/)
+ assert.match(html,/Ask about your order<\/h1>/)
+ assert.match(html,/--send:#0f9d74/)
+ assert.match(html,/title="Where is my parcel\?"/)
+ assert.equal((await post({action:'info',revision:made.revision},'/apps/'+made.id)).name,'Order help')
 })

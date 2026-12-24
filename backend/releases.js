@@ -35,7 +35,9 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    writeTeams(r.id,[])
    running.delete(r.id)
  }
- async function compile(project){
+ // Which deployment each autonomous run belongs to, so its shared files can be offered to the people it is shared with.
+ const runOwners=new Map()
+ async function compile(project,owner){
    const spec=deploymentSpec(project)
    const settings=env?await env():{}
    // Studio runs local models, Whisper and Z-Image itself.
@@ -54,7 +56,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(!workspaces)throw Error('Autonomous agents need the Studio desktop edition.')
      const ws=workspaces()
      if(spec.autonomous.code&&!ws.ready())throw Error('Install the code sandbox in the agent settings before publishing.')
-     Object.assign(spec,{workspaces:ws,fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/')})
+     Object.assign(spec,{workspaces:ws,fileUrl:(id,name)=>{if(owner){if(runOwners.size>=5000)runOwners.delete(runOwners.keys().next().value);runOwners.set(id,owner)}return '/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/')}})
      if(spec.project.nodes.some(n=>n.toolMode==='Autonomous'&&n.model?.startsWith('device:')))spec.autonomyLimits={context:60000,observation:6000}
    }
    return {...spec,threads:new Map(),pending:new Map()}
@@ -127,7 +129,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    else{
      inflight.set(id,(inflight.get(id)||0)+1)
      try{
-       if(!running.has(id))running.set(id,await compile(live(r)))
+       if(!running.has(id))running.set(id,await compile(live(r),id))
        const settings=await runSettings()
        const reply=await runConversation(running.get(id),{message},AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
        if(reply.error)entry.error=reply.error
@@ -208,7 +210,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    const out=await mcpAnswer(msg,project,r.live,async data=>{
      if(r.status!=='Live')return [409,{error:'This agent is paused in Deployments.'}]
      if((inflight.get(id)||0)>=4)return [429,{error:'Busy. Try again shortly.'}]
-     if(!running.has(id))running.set(id,await compile(project))
+     if(!running.has(id))running.set(id,await compile(project,id))
      const spec=running.get(id),settings=await runSettings()
      for(const map of [spec.threads,spec.pending])for(const [key,val] of map)if(val.until<=Date.now())map.delete(key)
      const controller=new AbortController()
@@ -232,17 +234,30 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    const hook=req.url.match(/^\/apps\/([0-9a-f-]{36})\/hook\/([\w-]{1,100})$/)
    if(hook)return network?json(404,{error:'Unknown agent.'}):webhook(req,res,hook[1],hook[2],json)
    if(tool)return network?json(404,{error:'Unknown agent.'}):mcp(req,res,tool[1],json)
+   // On the local network, files a shared agent created download by their run's random address, like on this computer.
+   if(network&&req.method==='GET'&&req.url.startsWith('/agent-files/')){
+     const [, , run,...rest]=req.url.split('?')[0].split('/'),owner=runOwners.get(run)
+     if(!owner||!read(owner)?.share||!workspaces)return json(404,{error:'File not found.'})
+     try{
+       const file=workspaces().read(run,rest.map(decodeURIComponent).join('/'))
+       const name=file.name.split('/').pop(),ext=(name.match(/\.([a-z0-9]+)$/i)?.[1]||'').toLowerCase()
+       const types={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',csv:'text/csv',json:'application/json',txt:'text/plain',md:'text/markdown',pdf:'application/pdf',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
+       res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Content-Disposition':(/^(png|jpe?g|webp|gif)$/.test(ext)?'inline':'attachment')+'; filename="'+name.replace(/[^\w.\- ]/g,'_')+'"','Content-Security-Policy':"sandbox; default-src 'none'"})
+       return res.end(file.data)
+     }catch{return json(404,{error:'File not found.'})}
+   }
    const admin=req.url==='/releases'&&!network
    const id=req.url.startsWith('/apps/')?req.url.slice('/apps/'.length):''
    if(!admin&&!valid(id))return json(404,{error:'Unknown agent.'})
    if(network&&!read(id)?.share)return json(404,{error:'Unknown agent.'})
-   // Shared files download from this computer only, so autonomous agents are not offered on the network yet.
-   if(network&&(r=>r?.versions.find(v=>v.number===r.live)?.project.nodes.some(n=>n.toolMode==='Autonomous'))(read(id)))return json(403,{error:'This agent works autonomously and runs on the Studio computer only.'})
    if(!admin&&req.method==='GET'){
-     res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+     res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
      // The page draws charts in answers with the same code as Studio, inlined because the page allows inline scripts only.
      const charts=fs.readFileSync(path.join(__dirname,'..','web','runtime','chart.js'),'utf8')
-     return res.end(require('../web/runtime/chat-page').chatPage('local',charts))
+     // The live version's chat page design, so the page looks right before it asks for the agent's details.
+     const r=read(id),live=r?.versions?.find(v=>v.number===r.live)?.project
+     const page=require('../web/runtime/chat-page')
+     return res.end(page.chatPage('local',charts,r?.name||'Agent',live?page.chatStarters(live):[],live?acceptedInputs(live):['images','pdf'],live?.page))
    }
    if(!security.sameOrigin(req,'http://'+req.headers.host))return json(403,{error:'Use Studio on this computer.'})
    let body='',data
@@ -259,7 +274,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(network){
        if(!security.sameSecret(req.headers['x-share-code'],r.share?.code))return json(403,{error:'This link is incomplete or no longer shared. Ask for a new link.'})
      }
-     if(data.action==='info')return json(200,{name:r.name,version:r.live,revision:r.revision,status:r.status,...(!network&&teamIds(r.versions.find(v=>v.number===r.live).project).size?{teamMemory:true}:{}),starters:require('../web/runtime/chat-page').chatStarters(r.versions.find(v=>v.number===r.live)?.project),accepts:acceptedInputs(r.versions.find(v=>v.number===r.live)?.project),papers:r.versions.find(v=>v.number===r.live).project.nodes.some(n=>n.type==='tool'&&n.value==='Paper search')})
+     if(data.action==='info')return json(200,{name:r.versions.find(v=>v.number===r.live)?.project?.page?.title||r.name,version:r.live,revision:r.revision,status:r.status,...(!network&&teamIds(r.versions.find(v=>v.number===r.live).project).size?{teamMemory:true}:{}),starters:require('../web/runtime/chat-page').chatStarters(r.versions.find(v=>v.number===r.live)?.project),accepts:acceptedInputs(r.versions.find(v=>v.number===r.live)?.project),papers:r.versions.find(v=>v.number===r.live).project.nodes.some(n=>n.type==='tool'&&n.value==='Paper search')})
      // Allow or Deny for a command the agent wants to run, from the chat on this computer that was asked.
      if(data.action==='approve'){const [code,reply]=require('../web/runtime/shell').answerApproval(data,'local:'+id);return json(code,reply)}
      if(r.status!=='Live'||data.revision!==r.revision)return json(409,{error:'This deployment changed or paused. Reload the page.'})
@@ -273,7 +288,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      }else if(typeof data.message!=='string'||!data.message.trim()&&!hasAudio(data)||data.message.length>20000)return json(400,{error:'Enter a message of up to 20,000 characters.'})
      try{checkAttachments(data.attachments,r.versions.find(v=>v.number===r.live)?.project)}catch(e){return json(400,{error:e.message})}
      if((inflight.get(id)||0)>=4)return json(429,{error:'Busy. Try again shortly.'})
-     if(!running.has(id))running.set(id,await compile(r.versions.find(v=>v.number===r.live).project))
+     if(!running.has(id))running.set(id,await compile(r.versions.find(v=>v.number===r.live).project,id))
      const spec=running.get(id),settings=await runSettings()
      for(const map of [spec.threads,spec.pending])for(const [key,val] of map)if(val.until<=Date.now())map.delete(key)
      const teams=teamIds(spec.project),remember=!network&&data.remember===true&&teams.size
@@ -289,6 +304,8 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(data.stream===true){
        res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
        ;({progress,overrides:step}=chatStream(res,'local:'+id))
+       // People on the network can't allow commands on this computer: their runs are refused shell commands.
+       if(network)delete step.approve
      }
      try{
        let response
