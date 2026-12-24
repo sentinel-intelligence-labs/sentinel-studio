@@ -98,7 +98,7 @@ Every step is an ordinary block: change the model, the prompts, the number of se
 
 ## Everyday agents
 
-**Templates → More examples → Everyday agents** has ten ready agents for common work tasks. Each one opens with a sample request in the Test panel and a test case under **Tests & limits**. Press **Send** to try it, then replace the sample with your own text.
+**Templates → More examples → Everyday agents** has ready agents for common work tasks. Studio reads them from its catalog on GitHub, so new ones appear without an update; offline it uses the last copy it read. Each one opens with a sample request in the Test panel and a test case under **Tests & limits**. Press **Send** to try it, then replace the sample with your own text.
 
 | Agent | Who uses it | What you paste or ask | Tools and knowledge |
 |---|---|---|---|
@@ -558,7 +558,7 @@ File tools read Google Docs, Sheets and Slides, PDF, Word, Excel, PowerPoint, HT
   - `{"kind":"connector","service":"github","operation":"github_search"}` uses a connected account. Add account tools writes these files; the operation, not the file, decides whether the tool changes data.
   - `{"kind":"sql","connection":"SALES","query":"SELECT … WHERE id = :id"}` runs a fixed query on a database in Keys & connections, with `:name` for each input. Without `query` the tool takes the SQL itself in an input named `sql`; `"schema": true` lists tables and columns instead. A query that is not a read (INSERT, UPDATE, DELETE and so on) makes the tool one that changes data.
 
-A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools.
+A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools, and optionally a `name`, `description` and `author` for the catalog.
 
 ### Plugins on servers and deployments
 
@@ -579,7 +579,7 @@ Install templates, tools and skills other people share: **File → Community cat
 - **Search** finds items by name, description or author. Cards show **Installed**, or **Update available** when the item's file changed since you installed it. Open an installed item to update it, install it again or **Remove** it.
 - To use another catalog, such as your team's, enter its https:// address under **Catalog address**.
 
-To share your own, see [catalog/README.md](../catalog/README.md).
+To share your own, add one file to the catalog folder in a pull request; see [catalog/README.md](../catalog/README.md). Once merged it appears in every Studio, without an update.
 
 ## Connected workflows
 

@@ -58,7 +58,7 @@ web/                      Browser editor, plain scripts that share one global sc
   tools.js                Tool plugins: My tools, MCP and tool-file import
   accounts.js             Keys & connections → Accounts, and Add account tools
   workspace.js            Tabs, saving, model and on-device setup dialogs
-  templates.js            Templates: loads web/templates and saved templates, and makes a project from one
+  templates.js            Templates: the gallery (from the catalog) and saved templates, and makes a project from one
   templates/              Built-in templates, one JSON file each, listed in index.json
   navigation.js, sources.js, enterprise.js, runner.js (test runs and traces), deploy.js (packages)
   i18n/                   Interface languages, one JSON file each: en.json lists every text (see below)
@@ -178,7 +178,7 @@ An agent with `toolMode:'Autonomous'` does not use the engine's tool loop. The e
 
 ## Add an everyday agent template
 
-Templates are JSON files in [web/templates](../web/templates), listed in its `index.json`; [web/templates/README.md](../web/templates/README.md) describes the format. An `agent` template is a recipe for one agent (instructions, tools, notes, fields, sample, tests); a `project` template is a whole workflow as File → Export saves it. `templateGraph` in [web/templates.js](../web/templates.js) turns either into a project and `openTemplate` opens it in a new tab. Templates people save or import go through the `/user-templates` route to [backend/templates.js](../backend/templates.js), which keeps them in the data folder's `templates` folder. [tests/templates.test.js](../tests/templates.test.js) checks every built-in template. [scripts/browser-smoke.cjs](../scripts/browser-smoke.cjs) opens every template. Run the sample and tests with a real model before adding one: small models often look fine in a quick try but invent figures, dates or policies.
+Gallery templates are JSON files in [catalog/templates](../catalog/templates); [catalog/README.md](../catalog/README.md) describes the format. Studio reads them from Studio's own catalog on GitHub (`/catalog` with `quick`, [backend/catalog.js](../backend/catalog.js)), keeps the last copy in the data folder's `catalog-cache`, and falls back to the `catalog/` folder it shipped with, so a new template needs no release. [scripts/catalog.cjs](../scripts/catalog.cjs) builds `catalog/index.json` from the files; the Catalog workflow checks pull requests with `--check` and rebuilds the index after a merge. An `agent` template is a recipe for one agent (instructions, tools, notes, fields, sample, tests); a `project` template is a whole workflow as File → Export saves it. `templateGraph` in [web/templates.js](../web/templates.js) turns either into a project and `openTemplate` opens it in a new tab. Templates people save or import go through the `/user-templates` route to [backend/templates.js](../backend/templates.js), which keeps them in the data folder's `templates` folder. [tests/templates.test.js](../tests/templates.test.js) checks every built-in template. [scripts/browser-smoke.cjs](../scripts/browser-smoke.cjs) opens every template. Run the sample and tests with a real model before adding one: small models often look fine in a quick try but invent figures, dates or policies.
 
 ## Add an interface language
 

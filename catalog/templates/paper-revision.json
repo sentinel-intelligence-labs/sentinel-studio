@@ -3,6 +3,7 @@
  "name": "Paper revision",
  "category": "Research and education",
  "icon": "SquarePen",
+ "author": "lmx329",
  "description": "Paste a section of a paper to get a review, a revised text and the points only the authors can confirm. Add a link to the journal’s guidelines to check them too.",
  "agent": {
   "hideEvidence": true,

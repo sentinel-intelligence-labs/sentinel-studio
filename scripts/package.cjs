@@ -95,7 +95,7 @@ async function nodeRuntime(target){
 }
 function walk(dir){return fs.readdirSync(path.join(root,dir),{withFileTypes:true}).flatMap(d=>d.isDirectory()?walk(dir+'/'+d.name):[dir+'/'+d.name])}
 function appFiles(team){
- const files=[...common,...fs.readdirSync(path.join(root,'backend')).filter(f=>fs.statSync(path.join(root,'backend',f)).isFile()).map(f=>'backend/'+f),...walk('web')]
+ const files=[...common,...fs.readdirSync(path.join(root,'backend')).filter(f=>fs.statSync(path.join(root,'backend',f)).isFile()).map(f=>'backend/'+f),...walk('web'),...walk('catalog')]
  if(team)files.push(...fs.readdirSync(path.join(root,'pro')).filter(f=>/\.(js|cjs|md)$/.test(f)).map(f=>'pro/'+f))
  return files
 }

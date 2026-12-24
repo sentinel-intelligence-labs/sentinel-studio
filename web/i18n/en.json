@@ -1506,7 +1506,6 @@
   "Tools: {}.": "Tools: {}.",
   "Sends results on: {}.": "Sends results on: {}.",
   "Added {} to your templates.": "Added {} to your templates.",
-  "Use Studio on your computer to browse the community catalog.": "Use Studio on your computer to browse the community catalog.",
   "This address is not a Studio catalog.": "This address is not a Studio catalog.",
   "Enter the catalog address, starting with https://.": "Enter the catalog address, starting with https://.",
   "This item is no longer in the catalog.": "This item is no longer in the catalog.",
@@ -1573,6 +1572,11 @@
   "Keep running": "Keep running",
   "Studio has stopped": "Studio has stopped",
   "Nothing runs until you start Studio again with the Start file. This page will not work until then.": "Nothing runs until you start Studio again with the Start file. This page will not work until then.",
-  "Nothing runs until you start Studio again with the Start file or sign in again. This page will not work until then.": "Nothing runs until you start Studio again with the Start file or sign in again. This page will not work until then."
+  "Nothing runs until you start Studio again with the Start file or sign in again. This page will not work until then.": "Nothing runs until you start Studio again with the Start file or sign in again. This page will not work until then.",
+  "By {}": "By {}",
+  "Use Studio on your computer to browse other catalogs.": "Use Studio on your computer to browse other catalogs.",
+  "This Studio has no copy of its catalog.": "This Studio has no copy of its catalog.",
+  "{} is not in this Studio’s copy of the catalog.": "{} is not in this Studio’s copy of the catalog.",
+  "Use Studio on your computer to browse the community catalog.": "Use Studio on your computer to browse the community catalog."
  }
 }

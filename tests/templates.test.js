@@ -1,14 +1,14 @@
-// Templates are JSON files: built-in ones in web/templates, saved and imported ones in the data folder.
+// Templates are JSON files: the gallery's in catalog/templates, saved and imported ones in the data folder.
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm')
 const {userTemplates,checkTemplate}=require('../backend/templates')
 const createWorkflow=require('../web/runtime/engine')
-const folder=path.join(__dirname,'..','web','templates')
+const folder=path.join(__dirname,'..','catalog','templates')
 
-test('every built-in template is listed in index.json, valid, and builds a working agent',()=>{
-  const index=JSON.parse(fs.readFileSync(path.join(folder,'index.json'),'utf8')).templates
-  const files=fs.readdirSync(folder).filter(f=>f.endsWith('.json')&&f!=='index.json').sort()
+test('every gallery template is listed in the catalog, valid, and builds a working agent',()=>{
+  const index=JSON.parse(fs.readFileSync(path.join(folder,'..','index.json'),'utf8')).items.filter(i=>i.kind==='template').map(i=>i.url.replace('templates/',''))
+  const files=fs.readdirSync(folder).filter(f=>f.endsWith('.json')).sort()
   assert.deepEqual([...index].sort(),files)
   const {templateGraph}=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','web','templates.js'),'utf8')+'\n;({templateGraph})',
     {provider:()=>'On device',make:(type,x,y,data)=>({id:crypto.randomUUID(),type,x,y,...data})})

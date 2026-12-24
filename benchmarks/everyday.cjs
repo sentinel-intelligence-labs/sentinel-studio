@@ -10,8 +10,8 @@ const cases=require('./everyday.json')
 const {templateGraph}=vm.runInNewContext(
  fs.readFileSync(require.resolve('../web/templates.js'),'utf8')+'\n;({templateGraph})',
  {provider:()=> 'On device',make:(type,x,y,data)=>({id:crypto.randomUUID(),type,x,y,...data})})
-const folder=require('node:path').join(__dirname,'../web/templates')
-const everydayAgents=require(folder+'/index.json').templates.map(f=>require(folder+'/'+f))
+const folder=require('node:path').join(__dirname,'../catalog/templates')
+const everydayAgents=require(folder+'/../index.json').items.filter(i=>i.kind==='template').map(i=>require(folder+'/../'+i.url))
 async function run(){
  let failed=0
  for(const [name,input] of Object.entries(cases)){

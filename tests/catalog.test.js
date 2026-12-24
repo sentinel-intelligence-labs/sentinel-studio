@@ -69,3 +69,42 @@ test('every item in Studio’s own catalog matches its hash and opens in Studio'
     if(item.kind==='skill')assert.ok(data.toString().replace(/^---[\s\S]*?---\n/,'').trim().length<=24000)
   }
 })
+
+test('the template gallery reads Studio’s own catalog live, then its last copy, then the one it shipped with',async t=>{
+  const os=require('node:os'),root=fs.mkdtempSync(path.join(os.tmpdir(),'studio-cat-')),cache=path.join(root,'cache')
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const template=v=>Buffer.from(JSON.stringify({studioTemplate:1,name:'Paper '+v,agent:{instructions:'Revise.'}}))
+  const index=(data,v)=>Buffer.from(JSON.stringify({studioCatalog:1,items:[{id:'studio.paper',kind:'template',name:'Paper '+v,url:'templates/paper.json',sha256:sha(data),category:'Research',icon:'SquarePen',
+    translations:{zh:{name:'论文 '+v,bad:'x'},'not a lang':{name:'x'}}}]}))
+  // The copy that came with this Studio.
+  fs.mkdirSync(path.join(root,'catalog','templates'),{recursive:true})
+  fs.writeFileSync(path.join(root,'catalog','templates','paper.json'),template('shipped'))
+  fs.writeFileSync(path.join(root,'catalog','index.json'),index(template('shipped'),'shipped'))
+  let online=true,reads=0,clock=0
+  const read=async url=>{reads++;if(!online)throw Error('offline');return {data:url.endsWith('index.json')?index(template('live'),'live'):template('live')}}
+  const store=catalog({read,root,cache,now:()=>clock})
+  const live=await store.list('')
+  assert.deepEqual([live.items[0].name,live.offline,live.items[0].category,live.items[0].icon],['Paper live',undefined,'Research','SquarePen'])
+  assert.deepEqual(live.items[0].translations,{zh:{name:'论文 live'}})
+  assert.equal((await store.get('','studio.paper')).content.name,'Paper live')
+  // Within 15 minutes the gallery uses the last copy without asking GitHub; a file read once is kept.
+  online=false;reads=0
+  assert.equal((await store.list('',undefined,{quick:true})).items[0].name,'Paper live')
+  assert.equal((await store.get('','studio.paper')).content.name,'Paper live')
+  assert.equal(reads,0)
+  // Offline later: the last copy, marked offline.
+  clock=60*60000
+  const later=await store.list('',undefined,{quick:true})
+  assert.deepEqual([later.items[0].name,later.offline],['Paper live',true])
+  // Never online: the shipped copy, and its file from the Studio folder.
+  const fresh=catalog({read,root,cache:path.join(root,'empty')})
+  assert.equal((await fresh.list('')).items[0].name,'Paper shipped')
+  assert.equal((await fresh.get('','studio.paper')).content.name,'Paper shipped')
+  // Another catalog has no fallback.
+  await assert.rejects(fresh.list('https://team.example/index.json'),/offline/)
+  // Local mode never asks GitHub.
+  online=true;reads=0
+  const local=catalog({read,root,cache,local:true})
+  assert.equal((await local.list('')).items[0].name,'Paper shipped')
+  assert.equal(reads,0)
+})

@@ -1,0 +1,43 @@
+name: Catalog
+# The community catalog and template gallery (catalog/). On a pull request it checks every file as Studio does:
+# valid, no keys or personal data, LF line endings. After a merge it rebuilds catalog/index.json from the files
+# and commits it, so contributors only add a file and Studio shows it without a new release.
+on:
+  pull_request:
+    paths: ['catalog/**']
+  push:
+    branches: [main]
+    paths: ['catalog/**']
+  workflow_dispatch:
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/catalog.cjs --check
+  index:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: catalog-index
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/catalog.cjs
+      - name: Commit the rebuilt index
+        run: |
+          if git diff --quiet catalog/index.json; then echo "index.json is up to date."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog/index.json
+          git commit -m "Catalog index"
+          git push

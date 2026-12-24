@@ -1,5 +1,5 @@
 // Templates people save or import: one JSON file each in the templates folder of the Studio data folder.
-// Built-in templates are in web/templates. Both use the format described in web/templates/README.md.
+// The gallery's templates are in catalog/templates. Both use the format described in catalog/README.md.
 const fs=require('node:fs'),path=require('node:path')
 
 function check(t){

@@ -18,7 +18,7 @@ const webTypes={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascr
 function webFile(root,url){
  const name=url==='/'?'index.html':url.slice(1)
  // Studio's pages and scripts, and the built-in templates.
- if(!/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:html|m?js|css)$/.test(name)&&!/^templates\/[\w-]+\.json$/.test(name))return null
+ if(!/^(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:html|m?js|css)$/.test(name))return null
  const file=path.join(root,name)
  return fs.statSync(file,{throwIfNoEntry:false})?.isFile()?[file,webTypes[path.extname(name)]]:null
 }

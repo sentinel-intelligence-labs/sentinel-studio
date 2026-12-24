@@ -9,7 +9,7 @@
 [![Node.js 24](https://img.shields.io/badge/node-24-3c873a)](https://nodejs.org)
 [![GitHub stars](https://img.shields.io/github/stars/sentinel-intelligence-labs/sentinel-studio?style=flat&color=f5b400)](https://github.com/sentinel-intelligence-labs/sentinel-studio/stargazers)
 
-[Download](#get-started) · [Guide](docs/Studio-guide.md) · [Templates](web/templates/README.md) · [Developer guide](docs/Developer-guide.md)
+[Download](#get-started) · [Guide](docs/Studio-guide.md) · [Templates](catalog/README.md) · [Developer guide](docs/Developer-guide.md)
 
 <img src="docs/images/hero.png" alt="A data analyst agent on the canvas answers a question about a sales spreadsheet with a table and a chart it made with Python" width="100%">
 
@@ -57,7 +57,7 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 
 Start from an agent that already works: **General assistant**, **Deep research**, **Wiki article**, **Data analyst**, plus everyday agents for email, meeting notes, invoices and contracts. Each of the first four is modelled on a well-known open-source project and [benchmarked against it](benchmarks/templates/README.md).
 
-Install more from the [community catalog](catalog/README.md) (**File → Community catalog…**), and share your own templates, tools and skills there. Studio shows what each item can do before it installs. You can also import from Flowise, OpenAI Agent Builder or SKILL.md files.
+Install more from the [community catalog](catalog/README.md) (**File → Community catalog…**). To share a template, tool or skill, add one file there in a pull request: once merged, it appears in every Studio without an update. Studio shows what each item can do before it installs. You can also import from Flowise, OpenAI Agent Builder or SKILL.md files.
 
 ## Contributing
 

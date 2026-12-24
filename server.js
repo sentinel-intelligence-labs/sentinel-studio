@@ -489,11 +489,14 @@ function userTemplates({json,data,action}){
  }catch(e){return json(400,{error:e.message})}
 }
 // The community catalog: lists shared templates, tool files and skills, and reads one checked against its hash.
-async function communityCatalog({json,data,action}){
- const signal=AbortSignal.timeout(30000)
+async function communityCatalog({json,data,action,teamOrigin}){
+ // The template gallery reads Studio's own catalog, quickly; browsing and other catalogs wait longer.
+ const quick=data.quick===true,signal=AbortSignal.timeout(quick?6000:30000)
+ // A team server shows the templates of Studio's own catalog; other catalogs and installing are for the desktop.
+ if((teamOrigin||hosted)&&data.source)return json(403,{error:'Use Studio on your computer to browse other catalogs.'})
  try{
-   const store=require('./backend/catalog').catalog()
-   if(action==='list')return json(200,await store.list(data.source,signal))
+   const store=require('./backend/catalog').catalog({root:__dirname,cache:require('node:path').join(dataDir,'catalog-cache'),local:process.env.STUDIO_CATALOG==='local'})
+   if(action==='list')return json(200,await store.list(data.source,signal,{quick}))
    if(action==='get')return json(200,await store.get(data.source,String(data.id||''),signal))
    return json(400,{error:'Unknown action.'})
  }catch(e){return json(400,{error:signal.aborted?'The catalog took too long to answer.':e.message})}
@@ -638,7 +641,7 @@ const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/act
 // Features that run on this computer, which the team edition refuses.
 // Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.
 const windowsOnly={'/device':'Use Studio on your computer for on-device models.','/imagegen':'Use Studio on your computer to create images locally.',
- '/user-templates':'Use Studio on your computer to save templates.','/catalog':'Use Studio on your computer to browse the community catalog.','/speech':'Use Studio on your computer for local speech to text.',
+ '/user-templates':'Use Studio on your computer to save templates.','/speech':'Use Studio on your computer for local speech to text.',
  '/search':'Use Studio on your computer to search documents by meaning.'}
 // Request size limits. Autonomous runs and audio may carry attached files, and searches a project's documents, so
 // /agent, /transcribe and /search accept more.
