@@ -92,7 +92,7 @@ jobs:
           STUDIO_TEST_POSTGRES_URL: postgres://postgres:ci-password-1@127.0.0.1:5432/postgres
           STUDIO_TEST_MYSQL_URL: mysql://root:ci-password-1@127.0.0.1:3306/studio
           STUDIO_TEST_SQLSERVER_URL: sqlserver://sa:Ci-Password-1@127.0.0.1:1433/master?trustServerCertificate=true
-      - run: node --test --test-timeout=600000 tests/documents.test.js
+      - run: node --test --test-timeout=600000 tests/office-documents.test.js
         env:
           STUDIO_TEST_OCR: '1'
           STUDIO_LOCAL_FOLDER: ${{ runner.temp }}/studio-local
