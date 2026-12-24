@@ -93,9 +93,10 @@ async function transcribeAudio(list,project,env,signal){
  }
  return heard
 }
-// Attached files such as CSV or Excel as text, for agents that don't work autonomously: text files as they are,
-// each sheet of an Excel workbook as CSV, a Word document's paragraphs. Each is cut at 60,000 characters.
-async function attachedFileText(file){
+// Attached files such as CSV or Excel as text, for agents that don't work autonomously and for knowledge: text files as
+// they are, each sheet of an Excel workbook as CSV, a Word document's paragraphs, each PowerPoint slide with its speaker
+// notes, and a web page's readable text. Each is cut at limit characters (60,000 for attachments).
+async function attachedFileText(file,{limit=60000}={}){
  const bin=typeof atob==='function'?atob(file.data):Buffer.from(file.data,'base64').toString('latin1')
  const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i)
  const utf8=b=>new TextDecoder().decode(b)
@@ -147,16 +148,54 @@ async function attachedFileText(file){
    const xml=await unzip('word/document.xml')
    if(!xml)throw Error(file.name+' is not a Word document.')
    text=[...xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].map(p=>plain(p[0].replace(/<w:tab\/>/g,'\t'))).join('\n')
+ }else if(/\.pptx$/.test(name)){
+   // Slides in the order the presentation lists them; a slide's text, then its speaker notes.
+   const target=(rels,id)=>rels.match(new RegExp('<Relationship\\b[^>]*Id="'+id+'"[^>]*>'))?.[0].match(/Target="([^"]+)"/)?.[1]
+   const rels=(await unzip('ppt/_rels/presentation.xml.rels'))||''
+   const order=[...((await unzip('ppt/presentation.xml'))||'').matchAll(/<p:sldId\b[^>]*r:id="([^"]+)"/g)].map(m=>target(rels,m[1])).filter(Boolean)
+   if(!order.length)throw Error(file.name+' is not a PowerPoint presentation.')
+   const paragraphs=xml=>[...String(xml||'').matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)].map(p=>plain(p[0].replace(/<a:br\/>/g,'\n').replace(/<\/a:t>/g,'$&'))).map(t=>t.trim()).filter(Boolean)
+   const slides=[]
+   for(const [i,t] of order.entries()){
+     const part='ppt/'+t.replace(/^\/?ppt\//,'').replace(/^\//,'')
+     const own=(await unzip(part.replace(/slides\/(slide\d+\.xml)$/,'slides/_rels/$1.rels')))||''
+     const notesFile=own.match(/Target="\.\.\/notesSlides\/(notesSlide\d+\.xml)"/)?.[1]
+     // Tables become rows with cells separated by |.
+     const tables=[],xml=String(await unzip(part)||'').replace(/<a:tbl>[\s\S]*?<\/a:tbl>/g,t=>{tables.push(...[...t.matchAll(/<a:tr\b[\s\S]*?<\/a:tr>/g)].map(r=>[...r[0].matchAll(/<a:tc\b[\s\S]*?<\/a:tc>/g)].map(c=>paragraphs(c[0]).join(' ')).join(' | ')));return ''})
+     const body=[...paragraphs(xml),...tables],notes=notesFile?paragraphs(await unzip('ppt/notesSlides/'+notesFile)).filter(t=>!/^\d+$/.test(t)):[]
+     if(body.length||notes.length)slides.push('Slide '+(i+1)+'\n'+body.join('\n')+(notes.length?'\nSpeaker notes: '+notes.join(' '):''))
+   }
+   text=slides.join('\n\n')
+ }else if(/\.html?$/.test(name)){
+   text=htmlDocumentText(utf8(bytes))
  }else{
-   if(!readableFile(file))throw Error(file.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), JSON or other text files.')
+   if(!readableFile(file))throw Error(file.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), PowerPoint (.pptx), JSON, HTML or other text files.')
    text=utf8(bytes)
  }
- return text.length>60000?text.slice(0,60000)+'\n[cut at 60,000 characters]':text
+ return text.length>limit?text.slice(0,limit)+'\n[cut at '+limit.toLocaleString('en-US')+' characters]':text
+}
+// A saved web page's readable text: the main content when it is marked, headings and blocks as paragraphs, table cells
+// separated by |, and no scripts, styles or menus.
+function htmlDocumentText(html){
+ const named={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'–',mdash:'—',hellip:'…',rsquo:'’',lsquo:'‘',rdquo:'”',ldquo:'“'}
+ const decode=s=>s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,(m,e)=>{
+   if(e[0]==='#'){const code=e[1].toLowerCase()==='x'?parseInt(e.slice(2),16):Number(e.slice(1));return code>0&&code<0x110000?String.fromCodePoint(code):m}
+   return named[e.toLowerCase()]??m
+ })
+ let s=String(html).replace(/<!--[\s\S]*?-->/g,'')
+ const title=decode((s.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'').replace(/\s+/g,' ').trim())
+ s=s.replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?<\/\1>/gi,'')
+ s=s.match(/<main\b[\s\S]*?<\/main>/i)?.[0]||s.match(/<article\b[\s\S]*?<\/article>/i)?.[0]||s
+ s=s.replace(/<(nav|footer|aside|form)\b[\s\S]*?<\/\1>/gi,'')
+ s=s.replace(/<br\s*\/?>/gi,'\n').replace(/<li\b[^>]*>/gi,'\n- ').replace(/<(h[1-6])\b[^>]*>/gi,'\n\n').replace(/<\/(p|div|section|article|h[1-6]|ul|ol|table|blockquote|pre|dl|header|main)>/gi,'\n\n').replace(/<\/tr>/gi,'\n').replace(/<\/t[dh]>/gi,' | ')
+ s=decode(s.replace(/<[^>]+>/g,''))
+ s=s.split('\n').map(l=>l.replace(/[ \t\u00a0]+/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim()
+ return title&&!s.startsWith(title)?title+'\n\n'+s:s
 }
 // Whether an attached file can be read as text: Excel and Word documents, or a file without zero bytes at its start.
 function readableFile(file){
- if(/\.(xlsx|docx)$/i.test(file.name))return true
- if(/\.(xls|doc|ppt|pptx|zip|7z|rar|exe|dll|bin)$/i.test(file.name))return false
+ if(/\.(xlsx|docx|pptx)$/i.test(file.name))return true
+ if(/\.(xls|doc|ppt|zip|7z|rar|exe|dll|bin)$/i.test(file.name))return false
  const head=String(file.data).slice(0,10668),bin=typeof atob==='function'?atob(head):Buffer.from(head,'base64').toString('latin1')
  return !bin.includes('\0')
 }
@@ -183,7 +222,7 @@ function checkAttachments(list,project){
  if(refused)throw Object.assign(Error(accepts.length?'This agent doesn\'t accept '+names[attachmentKind(refused.type)]+'. It accepts text, '+accepts.map(k=>names[k]).join(' and ')+'.':'This agent accepts text only.'),{attachments:true})
  // Agents that don't work autonomously read files as text.
  const unreadable=project&&!project.nodes?.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')&&list.find(a=>attachmentKind(a.type)==='files'&&!readableFile(a))
- if(unreadable)throw Object.assign(Error(unreadable.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), JSON or other text files.'),{attachments:true})
+ if(unreadable)throw Object.assign(Error(unreadable.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), PowerPoint (.pptx), JSON, HTML or other text files.'),{attachments:true})
  const visual=list.filter(a=>['images','pdf'].includes(attachmentKind(a.type))),size=l=>l.reduce((n,a)=>n+a.data.length,0)
  const audio=list.filter(a=>attachmentKind(a.type)==='audio')
  if(audio.length>3||size(audio)>27e6)throw Object.assign(Error('Attach up to three audio files or voice messages, 20 MB in all.'),{attachments:true})
@@ -212,4 +251,4 @@ function attachmentParts(provider,list){
    return {type:'file',file:{filename:a.name,file_data:'data:application/pdf;base64,'+a.data}}
  })
 }
-if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,readableFile,withFileText,withTranscripts,checkAttachments,attachmentParts}
+if(typeof module!=='undefined')module.exports={hasAudio,acceptedInputs,imageMaker,generateImage,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,withFileText,withTranscripts,checkAttachments,attachmentParts}

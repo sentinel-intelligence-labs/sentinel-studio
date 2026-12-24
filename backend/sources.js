@@ -1,10 +1,10 @@
 // Reads connected knowledge sources for the desktop edition: a folder on this computer (including
 // OneDrive, Google Drive or Dropbox folders synced to it) or web pages. Text files and pages come back
-// as text; PDF and Word files come back as base64 for the browser's document readers.
+// as text; PDF, Office files and images come back as base64 for the browser's document readers and OCR.
 const fs=require('node:fs'),path=require('node:path')
 
-const textTypes=new Set(['.txt','.md','.markdown','.csv'])
-const documentTypes=new Set(['.pdf','.docx'])
+const textTypes=new Set(['.txt','.md','.markdown','.csv','.tsv','.json'])
+const documentTypes=new Set(['.pdf','.docx','.xlsx','.pptx','.png','.jpg','.jpeg','.webp','.bmp','.tif','.tiff'])
 const pageTypes=new Set(['.html','.htm'])
 const skipFolders=new Set(['node_modules','$recycle.bin','system volume information','__pycache__'])
 const limits={files:300,fileBytes:10e6,totalBytes:40e6,depth:6,pageBytes:5e6,pages:25}

@@ -188,34 +188,78 @@ function openHome(){
    })
  })
 }
-async function readNotes(file){
- if(file.size>10000000)throw Error('Choose a document under 10 MB.')
+// Documents that knowledge, connected folders and design references read. Images and scanned PDF pages are read with
+// OCR on the Studio server; older binary Office formats (.doc, .xls, .ppt) must be saved in the newer format first.
+const noteTypes=['txt','md','markdown','csv','tsv','json','html','htm','pdf','docx','xlsx','pptx','png','jpg','jpeg','webp','bmp','tif','tiff']
+const noteAccept=noteTypes.map(t=>'.'+t).join(',')
+const imageTypes=['png','jpg','jpeg','webp','bmp','tif','tiff']
+const ocrLanguageNames={eng:'English',nld:'Dutch',deu:'German',fra:'French',spa:'Spanish',ita:'Italian',por:'Portuguese',pol:'Polish',tur:'Turkish',ukr:'Ukrainian',rus:'Russian',ara:'Arabic',hin:'Hindi',chi_sim:'Chinese (simplified)',chi_tra:'Chinese (traditional)',jpn:'Japanese',kor:'Korean'}
+// The languages OCR reads, chosen in a knowledge block's settings: the chosen language, and English as well.
+function ocrLanguages(){
+ const code=workspace.ocrLanguage||'eng'
+ return code==='eng'?['eng']:[code,'eng']
+}
+async function ocrImage(blob,signal){
+ if(location.protocol==='file:')throw Error('Start Studio through its launcher to read scanned pages.')
+ const bytes=new Uint8Array(await blob.arrayBuffer())
+ let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768))
+ const response=await fetch('/ocr',{method:'POST',headers:studioHeaders(),body:JSON.stringify({image:btoa(bin),languages:ocrLanguages()}),signal})
+ const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+ if(!response.ok)throw Error(data.error)
+ return data.text
+}
+// status, if given, shows progress, such as each scanned page as it is read.
+async function readNotes(file,{status}={}){
+ if(file.size>25000000)throw Error('Choose a document under 25 MB.')
  const ext=file.name.split('.').pop().toLowerCase()
  let text=''
- if(['txt','md'].includes(ext))text=await file.text()
- else if(ext==='pdf'){
+ if(['txt','md','markdown','csv','tsv','json'].includes(ext))text=await file.text()
+ else if(['html','htm','xlsx','pptx'].includes(ext)){
+   const bytes=new Uint8Array(await file.arrayBuffer())
+   let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768))
+   try{text=await attachedFileText({name:file.name,data:btoa(bin)},{limit:500001})}
+   catch{throw Error('Could not read '+file.name+'. Use an unlocked file saved by '+(ext==='xlsx'?'Excel':ext==='pptx'?'PowerPoint':'a web browser')+'.')}
+ }else if(imageTypes.includes(ext)){
+   status?.('Reading the text in '+file.name+'… The first time, Studio downloads the OCR engine (about 50 MB).')
+   text=await ocrImage(file)
+   if(text.trim())text=file.name+'\n'+text
+ }else if(ext==='pdf'){
    if(location.protocol==='file:')throw Error('Start Studio through its launcher for PDF import.')
+   let doc,task,scanned=0
    try{
      const pdf=await import('./vendor/pdf.min.mjs')
      pdf.GlobalWorkerOptions.workerSrc='./vendor/pdf.worker.min.mjs'
-     const task=pdf.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,useWasm:false})
-     try{
-       const doc=await task.promise
-       if(doc.numPages>200)throw Error()
-       for(let i=1;i<=doc.numPages;i++){
-         const page=await doc.getPage(i)
-         const paragraph=(await page.getTextContent()).items.map(v=>v.str).join(' ').trim()
-         if(paragraph)text+=file.name+' · p. '+i+'\n'+paragraph+'\n\n'
-         page.cleanup()
-         if(text.length>500000)break
+     task=pdf.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,useWasm:false})
+     doc=await task.promise
+   }catch{await task?.destroy();throw Error('Use an unlocked PDF.')}
+   try{
+     if(doc.numPages>300)throw Error('Use a PDF of up to 300 pages.')
+     for(let i=1;i<=doc.numPages;i++){
+       const page=await doc.getPage(i)
+       let paragraph=(await page.getTextContent()).items.map(v=>v.str).join(' ').trim()
+       // A page without a text layer is a scan: it is drawn at about 300 dpi and read with OCR.
+       if(paragraph.replace(/\s/g,'').length<20){
+         status?.('Reading scanned page '+i+' of '+doc.numPages+' in '+file.name+'…'+(scanned?'':' The first time, Studio downloads the OCR engine (about 50 MB).'))
+         const base=page.getViewport({scale:1}),scale=Math.min(300/72,4000/Math.max(base.width,base.height))
+         const view=page.getViewport({scale}),canvas=document.createElement('canvas')
+         canvas.width=Math.ceil(view.width);canvas.height=Math.ceil(view.height)
+         await page.render({canvasContext:canvas.getContext('2d'),viewport:view}).promise
+         const image=await new Promise(r=>canvas.toBlob(r,'image/png'))
+         canvas.width=canvas.height=0
+         const read=(await ocrImage(image)).trim()
+         if(read.replace(/\s/g,'').length>paragraph.replace(/\s/g,'').length)paragraph=read
+         scanned++
        }
-     }finally{await task.destroy()}
-   }catch{throw Error('Use an unlocked text PDF of up to 200 pages.')}
+       if(paragraph)text+=file.name+' · p. '+i+'\n'+paragraph+'\n\n'
+       page.cleanup()
+       if(text.length>500000)break
+     }
+   }finally{await task.destroy()}
  }else if(ext==='docx'){
    try{text=await wordText(await file.arrayBuffer())}
    catch{throw Error('Use an unlocked .docx file with a smaller text body.')}
- }else throw Error('Choose TXT, Markdown, PDF or DOCX.')
- if(!text.trim())throw Error('No readable text found. Scans need OCR first.')
+ }else throw Error(['doc','xls','ppt'].includes(ext)?'Save '+file.name+' as .'+ext+'x first, then add it.':'Choose a text, Markdown, CSV, JSON, HTML, PDF, Word, Excel, PowerPoint or image file.')
+ if(!text.trim())throw Error('No readable text found in '+file.name+'.')
  if(text.length>500000)throw Error('Choose up to 500,000 characters of text.')
  return text.trim()
 }
@@ -507,7 +551,7 @@ function previewBuild(d){
  dialog('Review your workflow','<div id="builder"><p class="stepLine">2 of 2 · Check the steps and try a question</p><label class="field">Project name<input id="projectTitle" maxlength="60" value="'+esc(d.name)+'"></label><p id="flowPreview"></p><div id="scopeReview" aria-live="polite"></div>'+
  (topics?'<p>'+(d.kit.custom?'Add notes for each topic to get started.':'These sample policies are fictional. Replace them before sharing.')+'</p>'+topics:'')+
  '<div id="buildSteps"></div><button id="addAction" class="outline">+ Add step</button><p id="limits"></p><button class="outline" id="addWriter">Add AI answer</button>'+
- '<div id="addNotes"><label class="field">Reference notes · optional<textarea rows="3" id="sourceNotes" placeholder="Paste facts your agent should use.">'+esc(d.notes||'')+'</textarea></label><label class="field">Or import a document<input type="file" id="sourceFile" accept=".pdf,.docx,.txt,.md"></label><p class="hint">You can also add documents, folders or web pages after creating the agent.</p></div>'+
+ '<div id="addNotes"><label class="field">Reference notes · optional<textarea rows="3" id="sourceNotes" placeholder="Paste facts your agent should use.">'+esc(d.notes||'')+'</textarea></label><label class="field">Or import a document<input type="file" id="sourceFile" accept="'+noteAccept+'"></label><p class="hint">You can also add documents, folders or web pages after creating the agent.</p></div>'+
  '<div id="addModel"><label class="field">Writing model<select id="writerModel">'+possible.map((v,i)=>'<option value="'+i+'">'+esc(modelLabel(v))+'</option>').join('')+'</select></label><p class="hint" id="writerNote"></p><label class="field">Shared writing instructions<textarea rows="2" id="writerGoal">'+esc(writerInstructions)+'</textarea></label></div>'+
  '<label class="check"><input type="checkbox" id="needsReview" '+(d.review?'checked':'')+'>Review before showing the final answer</label><label class="field">Test message<input id="firstTest" maxlength="400" value="'+esc(d.sample)+'"></label><p class="danger" id="buildError" role="alert"></p></div>','Create and try',()=>{
    const error=$('buildError')
@@ -643,7 +687,7 @@ function planningControls(source=null){
    root.querySelector('option').remove()
    root.insertAdjacentHTML('beforeend','<label class="check"><input type="checkbox" id="allowResources">Suggest additional tools and saved blocks</label>')
  }
- else root.insertAdjacentHTML('beforeend','<label class="field" id="modeLabel">How should the agents work?<select id="designMode"><option value="">Automatic</option>'+Object.entries(designModes).map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label><label id="designFileLabel" class="field">Reference document (optional)<input type="file" id="designFile" accept=".txt,.md,.docx,.pdf"><small>Only the filename goes to the designer. The agent can use the document during runs.</small></label>')
+ else root.insertAdjacentHTML('beforeend','<label class="field" id="modeLabel">How should the agents work?<select id="designMode"><option value="">Automatic</option>'+Object.entries(designModes).map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label><label id="designFileLabel" class="field">Reference document (optional)<input type="file" id="designFile" accept="'+noteAccept+'"><small>Only the filename goes to the designer. The agent can use the document during runs.</small></label>')
  $('buildError').before(root)
  const choice=$('planWith'),hint=$('planHint'),goal=$('goal'),submit=$('confirm')
  // With a cloud key ready, the model-based builder is the default. Instant plan stays one click away.

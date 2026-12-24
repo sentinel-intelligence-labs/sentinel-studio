@@ -41,6 +41,8 @@ backend/                  Node only
   storage.js, keys.js     Projects file and encrypted key store (desktop)
   connections.js          Approved API hosts, headers, MCP servers, model endpoints and databases (desktop)
   drivers.js              Database drivers for SQL tools, installed with npm on first use
+  ocr.js                  Text in images and scanned pages with Tesseract, installed with npm on first use
+  packages.js             Installs pinned npm packages into the local folder (drivers, OCR)
   releases.js             Local deployments under /apps and network sharing (desktop)
   sources.js              Connected folders and web pages (desktop)
   functions.cjs           Optional Python and JavaScript steps

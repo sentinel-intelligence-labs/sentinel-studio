@@ -360,6 +360,14 @@ async function callMcp({res,json,data,input,teamOrigin}){
  try{return json(200,await remote.mcpRequest(env,data.name,input,signal))}
  catch(e){return json(502,{error:/^(MCP |Use HTTPS|Set STUDIO_|Select an approved|Choose an MCP|Provide the inputs|The MCP server program|Close the quote|Enter the program|Write the MCP server|An MCP server can)|reported an error: |is set by Studio for MCP/.test(e.message)?e.message:'Could not connect to the configured MCP service.'})}
 }
+// Text from an image or a scanned page, read on this computer. The page sends one image at a time.
+async function readText({res,json,data}){
+ const ocr=require('./backend/ocr')
+ if(data?.languages===true)return json(200,{languages:ocr.ocrLanguages})
+ if(typeof data?.image!=='string'||data.image.length>27e6||!/^[A-Za-z0-9+/=]+$/.test(data.image))return json(400,{error:'Send one image under 20 MB.'})
+ try{return json(200,await ocr.readImage(Buffer.from(data.image,'base64'),data.languages,stopOnClose(res)))}
+ catch(e){return json(/Choose up to|Send /.test(e.message)?400:502,{error:e.message})}
+}
 // SQL tools: the server holds the connection string, so a page only names the database.
 async function callDatabase({res,json,data,input,teamOrigin}){
  const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
@@ -494,7 +502,7 @@ async function generate(c){
 
 // The settings routes carry no model output settings, so they skip that check.
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels}
-const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,
+const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/ocr':readText,
  '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
 // Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.
@@ -503,7 +511,7 @@ const windowsOnly={'/device':'Use Studio on your computer for on-device models.'
  '/search':'Use Studio on your computer to search documents by meaning.'}
 // Request size limits. Autonomous runs and audio may carry attached files, and searches a project's documents, so
 // /agent, /transcribe and /search accept more.
-const bodyLimits={'/agent':40e6,'/transcribe':40e6,'/search':40e6,'/generate':15e6,'/user-templates':2.5e6}
+const bodyLimits={'/agent':40e6,'/ocr':28e6,'/transcribe':40e6,'/search':40e6,'/generate':15e6,'/user-templates':2.5e6}
 
 async function handle(req,res,teamOrigin){
  const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}

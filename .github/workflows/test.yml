@@ -55,8 +55,9 @@ jobs:
           STUDIO_NO_OPEN=1 PORT=4190 STUDIO_DATA=$RUNNER_TEMP/data ./start-sentinel-studio.sh &
           for i in $(seq 1 30); do curl -s http://127.0.0.1:4190/studio-status | grep -q pilot-1 && exit 0; sleep 1; done
           exit 1
-  # SQL tools against real PostgreSQL, MySQL and SQL Server, with the driver versions Studio pins.
-  databases:
+  # SQL tools against real PostgreSQL, MySQL and SQL Server with the driver versions Studio pins, and OCR with the
+  # pinned Tesseract engine, installed the way Studio installs it on first use.
+  integrations:
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -91,3 +92,7 @@ jobs:
           STUDIO_TEST_POSTGRES_URL: postgres://postgres:ci-password-1@127.0.0.1:5432/postgres
           STUDIO_TEST_MYSQL_URL: mysql://root:ci-password-1@127.0.0.1:3306/studio
           STUDIO_TEST_SQLSERVER_URL: sqlserver://sa:Ci-Password-1@127.0.0.1:1433/master?trustServerCertificate=true
+      - run: node --test --test-timeout=600000 tests/documents.test.js
+        env:
+          STUDIO_TEST_OCR: '1'
+          STUDIO_LOCAL_FOLDER: ${{ runner.temp }}/studio-local

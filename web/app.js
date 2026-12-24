@@ -604,7 +604,8 @@ function show(id,details=true){
  }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p>'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="primary full">Edit and test steps</button>'
  else if(k==='decision'||k==='tool'||k==='skill'||k==='approval')html+=workflowFields(n)
  else if(k==='action')html+=actionFields(n)
- else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents<input id="upload" type="file" multiple accept=".txt,.md,.pdf,.docx"></label><div id="sourceBox"></div><label class="field">Search<select id="searchMode"><option value="keywords">By keywords</option><option value="meaning"'+(n.search==='meaning'?' selected':'')+'>By meaning</option></select></label><div id="searchStatus"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
+ else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents · text, PDF, Word, Excel, PowerPoint, HTML, CSV or images<input id="upload" type="file" multiple accept="'+noteAccept+'"></label><p id="uploadStatus" class="hint" role="status"></p>'+
+   '<label class="field">Text in scans and images<select id="ocrLanguage">'+Object.entries(ocrLanguageNames).map(([code,name])=>'<option value="'+code+'"'+((workspace.ocrLanguage||'eng')===code?' selected':'')+'>'+name+(code==='eng'?'':' and English')+'</option>').join('')+'</select></label><div id="sourceBox"></div><label class="field">Search<select id="searchMode"><option value="keywords">By keywords</option><option value="meaning"'+(n.search==='meaning'?' selected':'')+'>By meaning</option></select></label><div id="searchStatus"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
  else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><label class="check"><input type="checkbox" data-block="facts" '+(n.facts?'checked':'')+'><span>Remember facts the person shares, across chats<small class="hint"> · Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.</small></span></label><div id="memorySettings"></div>'
  else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
@@ -719,18 +720,23 @@ function show(id,details=true){
      if(node(id)!==n||busy)return;checkpoint();n.table=text;if(selected===id)show(id);else save()
    }catch(err){toast(err.message)}
  }
+ if($('ocrLanguage'))$('ocrLanguage').onchange=e=>{workspace.ocrLanguage=e.target.value;persistProjects()}
  if($('upload'))$('upload').onchange=async e=>{
- const files=Array.from(e.target.files)
+ const files=Array.from(e.target.files),status=t=>{if($('uploadStatus'))$('uploadStatus').textContent=t}
  if(!files.length)return
+ e.target.disabled=true
  try{
    const parts=[]
    for(const f of files){
-     const text=await readNotes(f)
+     status('Reading '+f.name+'…')
+     const text=await readNotes(f,{status})
      parts.push(text.split(/\n\s*\n/).map(part=>'['+f.name+'] '+part).join('\n\n'))
    }
+   status('')
    const content=parts.join('\n\n')
    if(content.length+n.value.length>500000)throw Error('Use up to 500,000 characters per knowledge base.')
-   if(node(id)!==n||busy)return;checkpoint();n.value+=(n.value?'\n\n':'')+content;if(selected===id)show(id);else save()}catch(err){toast(err.message)}
+   if(node(id)!==n||busy)return;checkpoint();n.value+=(n.value?'\n\n':'')+content;if(selected===id)show(id);else save()}catch(err){status('');toast(err.message)}
+ finally{if($('upload')){$('upload').disabled=false;$('upload').value=''}}
  }
 }
 function dialog(title,content,ok,fn){

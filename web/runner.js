@@ -417,7 +417,7 @@ function dataAttachments(project){
      if(files.length>=10){toast('Attach up to ten files.');break}
      if(files.reduce((n,f)=>n+f.size,0)+file.size>25e6){toast(file.name+' is too large: attached files are limited to 25 MB in all.');continue}
      const data=await new Promise((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=fail;r.readAsDataURL(file)})
-     if(kind==='files'&&!project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')&&!readableFile({name:file.name,data})){toast(file.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), JSON or other text files.');continue}
+     if(kind==='files'&&!project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')&&!readableFile({name:file.name,data})){toast(file.name+' can\'t be read as text. Attach CSV, Excel (.xlsx), Word (.docx), PowerPoint (.pptx), JSON, HTML or other text files.');continue}
      const at=files.findIndex(f=>f.name===file.name)
      at<0?files.push({name:file.name,size:file.size,type:file.type,data}):files.splice(at,1,{name:file.name,size:file.size,type:file.type,data})
    }
