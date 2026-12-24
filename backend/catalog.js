@@ -4,10 +4,25 @@
 //   {"studioCatalog":1,"items":[{"id":"acme.order-lookup","kind":"tool","name":"…","description":"…",
 //     "author":"…","url":"tools/order-lookup.json","sha256":"…","reviewed":true}]}
 // A relative url is read next to the index. Files are read over https from public addresses only.
-const crypto=require('node:crypto')
+// Studio's own catalog is also the template gallery, so new templates need no new Studio. It is read live; the last
+// good copy is kept in the data folder, and the copy in the Studio download (catalog/) is used when neither is there.
+const crypto=require('node:crypto'),path=require('node:path')
 const defaultSource='https://raw.githubusercontent.com/sentinel-intelligence-labs/sentinel-studio/main/catalog/index.json'
 const kinds=['template','tool','skill']
 const text=(v,most)=>typeof v==='string'?v.trim().slice(0,most):''
+const repoBase=defaultSource.replace(/catalog\/index\.json$/,'')
+// A template's name, description and category in other languages: {"zh":{"name":"…","description":"…"}}.
+function translations(v){
+ if(!v||typeof v!=='object'||Array.isArray(v))return undefined
+ const out={}
+ for(const [lang,t] of Object.entries(v).slice(0,40)){
+   if(!/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(lang)||!t||typeof t!=='object')continue
+   const one={name:text(t.name,80),description:text(t.description,300),category:text(t.category,40)}
+   for(const k of Object.keys(one))if(!one[k])delete one[k]
+   if(Object.keys(one).length)out[lang]=one
+ }
+ return Object.keys(out).length?out:undefined
+}
 
 function checkSource(source){
  const value=String(source||'').trim()||defaultSource
@@ -28,29 +43,76 @@ function checkIndex(data,source){
    try{url=new URL(String(i.url||''),source)}catch{return []}
    if(url.protocol!=='https:'||url.username||url.password)return []
    seen.add(id)
-   return [{id,kind:i.kind,name,description:text(i.description,300),author:text(i.author,80),url:url.href,sha256:i.sha256.toLowerCase(),reviewed:official&&i.reviewed===true}]
+   const more={}
+   if(i.kind==='template'){
+     if(text(i.category,40))more.category=text(i.category,40)
+     if(/^[A-Za-z0-9]{1,40}$/.test(String(i.icon||'')))more.icon=i.icon
+     const tr=translations(i.translations)
+     if(tr)more.translations=tr
+   }
+   return [{id,kind:i.kind,name,description:text(i.description,300),author:text(i.author,80),url:url.href,sha256:i.sha256.toLowerCase(),reviewed:official&&i.reviewed===true,...more}]
  })
 }
-function catalog({read=(url,limit,signal)=>require('../web/runtime/web-tools').readWebPage(url,signal,'',{limit})}={}){
+// root: the Studio folder, whose catalog/ is the copy that came with this version. cache: a folder in the data folder.
+// local: use only that copy for Studio's own catalog (STUDIO_CATALOG=local), as tests and offline sites do.
+function catalog({read=(url,limit,signal)=>require('../web/runtime/web-tools').readWebPage(url,signal,'',{limit}),root,cache,local=false,fs=require('node:fs'),now=Date.now}={}){
  async function fetchFile(url,limit,signal,what){
    const r=await read(url,limit,signal)
    if(r.truncated)throw Error(what+' is larger than '+(limit/1e6)+' MB.')
    return r.data
  }
- async function list(source,signal){
-   const address=checkSource(source)
-   const data=await fetchFile(address,2e6,signal,'The catalog')
+ const cached=name=>{try{return cache&&fs.readFileSync(path.join(cache,name))}catch{return null}}
+ const keep=(name,data)=>{try{if(cache){fs.mkdirSync(path.join(cache,'files'),{recursive:true});fs.writeFileSync(path.join(cache,name),data)}}catch{}}
+ // The file in this Studio's own folder for an address in Studio's repository, if there is one.
+ const shipped=url=>{
+   if(!root||!url.startsWith(repoBase))return null
+   const file=path.resolve(root,decodeURIComponent(url.slice(repoBase.length)))
+   if(!file.startsWith(path.resolve(root)+path.sep))return null
+   try{return fs.readFileSync(file)}catch{return null}
+ }
+ const parse=(data,address)=>{
    let index
    try{index=JSON.parse(data.toString('utf8'))}catch{throw Error('This address is not a Studio catalog.')}
-   return {source:address,official:address===defaultSource,items:checkIndex(index,address)}
+   return checkIndex(index,address)
+ }
+ // quick: the gallery asks often, so a copy read in the last 15 minutes is used without asking GitHub again.
+ async function list(source,signal,{quick=false}={}){
+   const address=checkSource(source),official=address===defaultSource
+   if(official&&local){
+     const copy=shipped(address)
+     if(!copy)throw Error('This Studio has no copy of its catalog.')
+     return {source:address,official,offline:true,items:parse(copy,address)}
+   }
+   if(official&&quick){
+     try{const age=now()-Number(cached('index.time'));if(age>=0&&age<15*60000)return {source:address,official,items:parse(cached('index.json'),address)}}catch{}
+   }
+   try{
+     const data=await fetchFile(address,2e6,signal,'The catalog')
+     const items=parse(data,address)
+     if(official){keep('index.json',data);keep('index.time',String(now()))}
+     return {source:address,official,items}
+   }catch(e){
+     // Offline, or GitHub did not answer: the last copy read, else the one that came with this Studio.
+     const copy=official&&(cached('index.json')||shipped(address))
+     if(!copy)throw e
+     return {source:address,official,offline:true,items:parse(copy,address)}
+   }
  }
  // One item's file, checked against the hash in the index read now, never one the browser sends.
  async function get(source,id,signal){
-   const {items}=await list(source,signal)
+   const {items,official}=await list(source,signal,{quick:true})
    const item=items.find(i=>i.id===id)
    if(!item)throw Error('This item is no longer in the catalog.')
-   const data=await fetchFile(item.url,1e6,signal,item.name)
-   if(crypto.createHash('sha256').update(data).digest('hex')!==item.sha256)throw Error(item.name+' changed after it was listed in the catalog, so Studio did not install it.')
+   const named='files/'+item.sha256,matches=d=>d&&crypto.createHash('sha256').update(d).digest('hex')===item.sha256
+   let data=cached(named)
+   if(!matches(data)){
+     const copy=official?shipped(item.url):null
+     if(matches(copy))data=copy
+     else if(official&&local)throw Error(item.name+' is not in this Studio’s copy of the catalog.')
+     else data=await fetchFile(item.url,1e6,signal,item.name)
+   }
+   if(!matches(data))throw Error(item.name+' changed after it was listed in the catalog, so Studio did not install it.')
+   keep(named,data)
    const body=data.toString('utf8')
    if(item.kind==='skill')return {item,content:body.replace(/^\uFEFF/,'')}
    try{return {item,content:JSON.parse(body)}}catch{throw Error(item.name+' is not a valid '+item.kind+' file.')}

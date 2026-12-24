@@ -8,6 +8,8 @@
    "description": "Paste your notes from the week and get a short status report: done, next, risks and help needed.",
    "author": "Sentinel Studio",
    "url": "templates/weekly-status-report.json",
+   "category": "Everyone",
+   "icon": "StickyNote",
    "sha256": "945d338e5bacd91528b3911e4e10a9506002482a5882ed9cf555efd01050cf24",
    "reviewed": true
   },
@@ -18,7 +20,7 @@
    "description": "Two keyless tools: a country's public holidays in a year, and the summary of a Wikipedia article.",
    "author": "Sentinel Studio",
    "url": "tools/public-data.json",
-   "sha256": "35b5fce33ff346965fef743e355e968b1ff0af4aebb5f8a9aefa221ee24b257d",
+   "sha256": "165b072a5b419597e9315b6371c7e3bd2753af5164034e1d64130df3c7befd76",
    "reviewed": true
   },
   {
@@ -28,7 +30,7 @@
    "description": "Two code tools that run in Studio’s sandbox: words and reading time of a text, and calendar and working days between two dates.",
    "author": "Sentinel Studio",
    "url": "tools/text-and-dates.json",
-   "sha256": "a5204f43be7051a657a51f6afba15fa8f6320972341b8cffeee8a5ff2942553c",
+   "sha256": "17a112a9852dcf511401c36a9b074d8926a8af4ca46d50a925dc462a0dc53d05",
    "reviewed": true
   },
   {
@@ -45,10 +47,130 @@
    "id": "studio.plain-language",
    "kind": "skill",
    "name": "Plain language",
-   "description": "Rewrite or write text so anyone can read it quickly: main point first, short sentences, common words.",
+   "description": "Rewrite or write text so anyone can read it quickly. Use it when the user asks for something clearer, simpler or shorter.",
    "author": "Sentinel Studio",
    "url": "skills/plain-language.md",
    "sha256": "55e57d373936aa64a29d4b95acb5da9fdb935a69de1d4ee83352facb758e1d15",
+   "reviewed": true
+  },
+  {
+   "id": "studio.business-trip-and-expense-helper",
+   "kind": "template",
+   "name": "Business trip and expense helper",
+   "description": "Plan a trip and handle expenses: weather, local time, currency conversion, per diems and VAT.",
+   "author": "Sentinel Studio",
+   "url": "templates/business-trip-and-expense-helper.json",
+   "category": "Travel and expenses",
+   "icon": "Send",
+   "sha256": "ebafd0e48f1f154c7cc7c616de391c1b8e7d16d54a89310da4a81953f5ffd01c",
+   "reviewed": true
+  },
+  {
+   "id": "studio.contract-key-terms",
+   "kind": "template",
+   "name": "Contract key terms",
+   "description": "Paste a contract or clause and get its key terms, deadlines and points to check.",
+   "author": "Sentinel Studio",
+   "url": "templates/contract-key-terms.json",
+   "category": "Legal and procurement",
+   "icon": "FileText",
+   "sha256": "ad904117303e320db3d513b116cf3decb8043ee1b69fadca90ba36bbec37388a",
+   "reviewed": true
+  },
+  {
+   "id": "studio.customer-email-reply",
+   "kind": "template",
+   "name": "Customer email reply",
+   "description": "Paste a customer’s email and get a ready-to-send reply that follows your policies.",
+   "author": "Sentinel Studio",
+   "url": "templates/customer-email-reply.json",
+   "category": "Customer service",
+   "icon": "MessageSquareReply",
+   "sha256": "bf9b0dd3b6aa8d28e8f8ea2df21093ff7792622047c00e3786a6c04cab5832fa",
+   "reviewed": true
+  },
+  {
+   "id": "studio.invoice-and-receipt-extractor",
+   "kind": "template",
+   "name": "Invoice and receipt extractor",
+   "description": "Paste the text of an invoice or receipt and get its fields as structured data for your accounts.",
+   "author": "Sentinel Studio",
+   "url": "templates/invoice-and-receipt-extractor.json",
+   "category": "Finance and administration",
+   "icon": "Files",
+   "sha256": "46a679d1932cc9c5325e9d986f0840bc28a57456837a37c4817b44863dda1cb6",
+   "reviewed": true
+  },
+  {
+   "id": "studio.market-and-competitor-brief",
+   "kind": "template",
+   "name": "Market and competitor brief",
+   "description": "Name a company, product or market and get a short, sourced brief of recent news and background.",
+   "author": "Sentinel Studio",
+   "url": "templates/market-and-competitor-brief.json",
+   "category": "Sales and marketing",
+   "icon": "Search",
+   "sha256": "7756cb355df7e7b3e6a813437dd70cd50e8ec3c1b2c986913d38597e76bca724",
+   "reviewed": true
+  },
+  {
+   "id": "studio.meeting-notes-to-actions",
+   "kind": "template",
+   "name": "Meeting notes to actions",
+   "description": "Turn rough meeting notes or a transcript into a summary, decisions and an action list with dates.",
+   "author": "Sentinel Studio",
+   "url": "templates/meeting-notes-to-actions.json",
+   "category": "Everyone",
+   "icon": "StickyNote",
+   "sha256": "5c56fe01547f4c1ba804ef69b38b98f78dfa69e1112650da6096bfb1939c2918",
+   "reviewed": true
+  },
+  {
+   "id": "studio.paper-revision",
+   "kind": "template",
+   "name": "Paper revision",
+   "description": "Paste a section of a paper to get a review, a revised text and the points only the authors can confirm. Add a link to the journal’s guidelines to check them too.",
+   "author": "lmx329",
+   "url": "templates/paper-revision.json",
+   "category": "Research and education",
+   "icon": "SquarePen",
+   "sha256": "88c7eac6274bd91ab8a31d45384b25aff080b2d0cb960c123104d7f4f1f2f6e8",
+   "reviewed": true
+  },
+  {
+   "id": "studio.policy-and-handbook-q-a",
+   "kind": "template",
+   "name": "Policy and handbook Q&A",
+   "description": "Answer staff questions from your handbook and policies, with the passage each answer comes from.",
+   "author": "Sentinel Studio",
+   "url": "templates/policy-and-handbook-q-a.json",
+   "category": "HR and operations",
+   "icon": "BookOpenText",
+   "sha256": "3bf502a2253d7e4a1570f028d40100eb1e2166330bb157d4e9953518a40ab9b8",
+   "reviewed": true
+  },
+  {
+   "id": "studio.rewrite-and-translate",
+   "kind": "template",
+   "name": "Rewrite and translate",
+   "description": "Rewrite a message in a clearer, friendlier or more formal tone, shorten it, or translate it.",
+   "author": "Sentinel Studio",
+   "url": "templates/rewrite-and-translate.json",
+   "category": "Everyone",
+   "icon": "SquarePen",
+   "sha256": "33f9c8b58c8592bec3aaf6c111c817c02b89564e802e72ab25bd3893129f70cb",
+   "reviewed": true
+  },
+  {
+   "id": "studio.spreadsheet-analyst",
+   "kind": "template",
+   "name": "Spreadsheet analyst",
+   "description": "Paste a table or CSV and ask for totals, averages, rankings and percentages, computed exactly.",
+   "author": "Sentinel Studio",
+   "url": "templates/spreadsheet-analyst.json",
+   "category": "Finance and sales operations",
+   "icon": "Database",
+   "sha256": "6fe12e38b9961fa6c75ff1a25e9a26280792a5d497b3f100c7f4915376536dbe",
    "reviewed": true
   }
  ]

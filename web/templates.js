@@ -1,23 +1,29 @@
-// Templates. Built-in ones are JSON files in web/templates (listed in its index.json); ones people save or
-// import are JSON files in the templates folder of the Studio data folder. See web/templates/README.md.
+// Templates. The gallery's are the templates of Studio's own catalog (catalog/templates, see catalog/README.md),
+// read live from GitHub so new ones need no new Studio; the server falls back to its cached or shipped copy.
+// Ones people save or import are JSON files in the templates folder of the Studio data folder.
 // A template holds either an agent recipe ("agent") or a whole project exported from Studio ("project").
 //   agent.tools      built-in tool names, connected to the agent; the model chooses when to use them
 //   agent.notes      a knowledge block with sample content the user replaces with their own
 //   agent.fields     structured output, one "name (text|list|number|yes/no): description" per line
 //   agent.hideEvidence  leave tool results out of the answer, for drafts people send on
 //   agent.tests      test cases for Test → Run tests; match is Contains, Excludes, Equals, In order or Valid JSON
-let builtinTemplates
 const userTemplatesHere=()=>!teamSession&&location.protocol==='http:'
+// The catalog's templates as gallery cards. Each is read, checked against its hash, when it is opened.
 async function templateCatalog(){
- if(!builtinTemplates){
-   try{
-     const index=await (await fetch('templates/index.json')).json()
-     builtinTemplates=(await Promise.all(index.templates.map(f=>fetch('templates/'+f).then(r=>r.json()).then(t=>({...t,file:f}),()=>null)))).filter(Boolean)
-   }catch{builtinTemplates=[]}
- }
+ let builtin=[]
+ if(location.protocol!=='file:')try{
+   const r=await fetch('/catalog',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'list',source:'',quick:true})})
+   if(r.ok){
+     const lang=(document.documentElement.lang||'en').toLowerCase()
+     builtin=(await r.json()).items.filter(i=>i.kind==='template').map(i=>{
+       const own=i.translations?.[lang]||i.translations?.[lang.split('-')[0]]
+       return {catalogId:i.id,name:i.name,description:i.description,category:i.category,icon:i.icon,author:i.author,own}
+     })
+   }
+ }catch{}
  let mine=[]
  if(userTemplatesHere())try{mine=(await userTemplates('list')).templates||[]}catch{}
- return {builtin:builtinTemplates,mine}
+ return {builtin,mine}
 }
 async function userTemplates(action,extra={}){
  const response=await fetch('/user-templates',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,...extra})})
@@ -70,6 +76,9 @@ function templateGraph(template,model){
    testCases:(t.tests||[]).map(c=>({...c}))}
 }
 async function openTemplate(t){
+ if(t.catalogId){
+   try{t=(await requestCatalog('get',{id:t.catalogId,source:''})).content;checkTemplate(t)}catch(e){return toast(e.message)}
+ }
  const previous=graph,model=t.agent?await everydayModel():null
  if(busy||graph!==previous)return
  let g
@@ -100,7 +109,7 @@ async function importTemplate(file){
 }
 function templateCards(list,kind){
  const known=k=>typeof icons!=='undefined'&&Object.hasOwn(icons,k)?k:'LayoutTemplate'
- return '<div class="enterpriseGrid">'+list.map((t,i)=>'<div class="templateCard"><button class="enterpriseCard" data-template="'+kind+':'+i+'"><span>'+icon(known(t.icon),17)+esc(t.category||'Template')+'</span><strong>'+esc(t.name)+'</strong><small>'+esc(t.description||'')+'</small><b>'+esc(t.agent?(t.agent.tools||[]).concat(t.agent.notes?[t.agent.notes.name]:[]).join(' · ')||(t.agent.fields?'Structured fields':'Writing'):(t.project.nodes.filter(n=>n.type==='agent').length+' agent'+(t.project.nodes.filter(n=>n.type==='agent').length===1?'':'s')))+'</b></button>'+
+ return '<div class="enterpriseGrid">'+list.map((t,i)=>'<div class="templateCard"><button class="enterpriseCard" data-template="'+kind+':'+i+'"><span'+(t.own?.category?' translate="no"':'')+'>'+icon(known(t.icon),17)+esc(t.own?.category||t.category||'Template')+'</span><strong'+(t.own?.name?' translate="no"':'')+'>'+esc(t.own?.name||t.name)+'</strong><small'+(t.own?.description?' translate="no"':'')+'>'+esc(t.own?.description||t.description||'')+'</small><b>'+esc(t.catalogId?(t.author&&t.author!=='Sentinel Studio'?'By '+t.author:''):t.agent?(t.agent.tools||[]).concat(t.agent.notes?[t.agent.notes.name]:[]).join(' · ')||(t.agent.fields?'Structured fields':'Writing'):(t.project.nodes.filter(n=>n.type==='agent').length+' agent'+(t.project.nodes.filter(n=>n.type==='agent').length===1?'':'s')))+'</b></button>'+
    (kind==='mine'?'<button class="templateDelete iconOnly" data-delete-template="'+esc(t.file)+'" title="Delete '+esc(t.name)+'" aria-label="Delete '+esc(t.name)+'">'+icon('Trash2',14)+'</button>':'')+'</div>').join('')+'</div>'
 }
 // The community catalog: templates, tool files and skills people share, listed in a JSON index (see catalog/README.md).

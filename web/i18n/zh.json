@@ -1506,7 +1506,6 @@
   "Tools: {}.": "工具：{}。",
   "Sends results on: {}.": "将结果发送到：{}。",
   "Added {} to your templates.": "已将 {} 添加到你的模板。",
-  "Use Studio on your computer to browse the community catalog.": "请在你的电脑上使用 Studio 浏览社区目录。",
   "This address is not a Studio catalog.": "此地址不是 Studio 目录。",
   "Enter the catalog address, starting with https://.": "请输入以 https:// 开头的目录地址。",
   "This item is no longer in the catalog.": "此内容已不在目录中。",
@@ -1573,6 +1572,11 @@
   "Keep running": "继续运行",
   "Studio has stopped": "Studio 已停止",
   "Nothing runs until you start Studio again with the Start file. This page will not work until then.": "在你用启动文件重新启动 Studio 之前，什么都不会运行，此页面也无法使用。",
-  "Nothing runs until you start Studio again with the Start file or sign in again. This page will not work until then.": "在你用启动文件重新启动 Studio 或重新登录电脑之前，什么都不会运行，此页面也无法使用。"
+  "Nothing runs until you start Studio again with the Start file or sign in again. This page will not work until then.": "在你用启动文件重新启动 Studio 或重新登录电脑之前，什么都不会运行，此页面也无法使用。",
+  "By {}": "作者：{}",
+  "Use Studio on your computer to browse other catalogs.": "请在你电脑上的 Studio 中浏览其他目录。",
+  "This Studio has no copy of its catalog.": "此 Studio 没有自带目录副本。",
+  "{} is not in this Studio’s copy of the catalog.": "{} 不在此 Studio 自带的目录副本中。",
+  "Use Studio on your computer to browse the community catalog.": "请在你电脑上的 Studio 中浏览社区目录。"
  }
 }
