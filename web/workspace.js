@@ -853,14 +853,41 @@ function deviceMemory(project,history,write=false){
  }
  return next
 }
+// Facts the agents remember about the person testing (Memory block → Remember facts). Like the chat page, Studio keeps
+// them in this browser, outside the project, exports and deployments. Team workspaces keep them until the page closes.
+const factsKept=new Map()
+function savedFacts(project){
+ if(factsKept.has(project.id)||teamSession)return factsKept.get(project.id)||[]
+ try{
+   const list=JSON.parse(localStorage.getItem('studio-facts:'+project.id)||'[]')
+   return Array.isArray(list)?list.filter(f=>typeof f==='string').slice(-30):[]
+ }catch{return []}
+}
+function saveFacts(project,list){
+ list=list.map(f=>String(f).trim().slice(0,200)).filter(Boolean).slice(-30)
+ factsKept.set(project.id,list)
+ if(!teamSession)try{list.length?localStorage.setItem('studio-facts:'+project.id,JSON.stringify(list)):localStorage.removeItem('studio-facts:'+project.id)}catch{toast('Could not save what the agent remembers in this browser.')}
+}
+function showFacts(m){
+ const box=$('factsList')
+ if(!box)return
+ const facts=savedFacts(graph)
+ box.innerHTML='<h3>What the agent remembers</h3>'+(facts.length?facts.map((f,i)=>'<div class="sourceRow factRow"><input data-fact="'+i+'" value="'+esc(f)+'" maxlength="200" aria-label="Remembered fact"><button class="outline" data-forget="'+i+'" title="Forget this" aria-label="Forget this fact">'+icon('Trash2',15)+'</button></div>').join('')+'<button class="outline full" id="forgetFacts">Forget everything</button>':'<p class="hint">Nothing yet. Tell the agent about yourself in a test chat, for example your name or how you like answers.</p>')
+ const change=list=>{saveFacts(graph,list);showFacts(m)}
+ box.querySelectorAll('[data-fact]').forEach(input=>input.onchange=()=>{const next=[...facts];next[+input.dataset.fact]=input.value;change(next)})
+ box.querySelectorAll('[data-forget]').forEach(b=>b.onclick=()=>change(facts.filter((_,i)=>i!==+b.dataset.forget)))
+ if($('forgetFacts'))$('forgetFacts').onclick=()=>change([])
+}
 function memorySettings(m){
- if(teamSession)return
- const key='studio-memory:'+m.id
  const box=$('memorySettings')
  if(!box)return
+ box.innerHTML=(m.facts?'<div id="factsList"></div>':'')+'<div id="deviceTurns"></div>'
+ showFacts(m)
+ if(teamSession)return
+ const key='studio-memory:'+m.id,turns=$('deviceTurns')
  try{
    const enabled=localStorage.getItem(key)!==null
-   box.innerHTML='<p>Keeps chats in this browser across restarts. Not included in exports.</p><button class="outline full" id="keepTurns">'+(enabled?'Forget saved turns and disable':'Remember on this device')+'</button>'
+   turns.innerHTML='<p>Keeps chats in this browser across restarts. Not included in exports.</p><button class="outline full" id="keepTurns">'+(enabled?'Forget saved turns and disable':'Remember on this device')+'</button>'
    $('keepTurns').onclick=()=>{
      try{
        if(enabled){
@@ -870,7 +897,7 @@ function memorySettings(m){
        memorySettings(m)
      }catch{toast('Browser storage is unavailable.')}
    }
- }catch{box.textContent='Browser storage is unavailable.'}
+ }catch{turns.textContent='Browser storage is unavailable.'}
 }
 async function readSkillText(file){
  if(!file||file.size>96000)throw Error('Choose a skill file up to 24,000 characters.')
@@ -1177,7 +1204,7 @@ async function openHarness(fromDeploy=false){
            try{
              const iterator=flow.execute(c.input,new Map(),{
                autonomous:testAutonomous(signal,result,meter),
-               signal,script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,
+               signal,script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,searchDocuments,
                generate:r=>{result.models++;return generateAnswer(r,null,signal,false,meter)},
                lookupStarted:()=>result.tools++,
                finish:(n,state)=>result.steps.push(n.name+' · '+state)
@@ -1301,7 +1328,7 @@ function quickTest(box){
        const start=performance.now()
        let output='',label
        try{
-         const it=workflow.execute(c.input,new Map(),{signal,autonomous:testAutonomous(signal,undefined,undefined,(n,text)=>{if(!signal.aborted)status.textContent=n.name+' - '+text}),script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,
+         const it=workflow.execute(c.input,new Map(),{signal,autonomous:testAutonomous(signal,undefined,undefined,(n,text)=>{if(!signal.aborted)status.textContent=n.name+' - '+text}),script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,searchDocuments,
            generate:r=>generateAnswer(r,null,signal),activity:(n,text)=>{if(!signal.aborted)status.textContent=n.name+' · '+text}})
          const reply=await it.next()
          if(!reply.done){result.drafts++;await it.return()}

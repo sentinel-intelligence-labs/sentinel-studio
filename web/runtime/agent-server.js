@@ -6,6 +6,9 @@ if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generate
 if(typeof providerKey!=='function')var {providerKey,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
+if(typeof knowledgeSearch!=='function')var {knowledgeSearch,meaningModels,searchesByMeaning,knowledgePassages}=require('./search')
+// Settings for servers on the agent's own host. Desktop Studio runs these itself for deployments on this computer.
+const localServices=['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL']
 // This file is also bundled into the standalone Node server. Only accept runtime fields.
 function deploymentSpec(source,depth=0){
  if(source.offline)throw Error('Local-only mode is enabled. Review Security before deploying this project.')
@@ -34,6 +37,8 @@ function deploymentSpec(source,depth=0){
        item.rules=(n.rules||[]).filter(r=>edges.some(([a,b])=>a===n.id&&b===r.target)).map(r=>({target:r.target,topic:String(r.topic||'')}))
      }
    }else item.value=String(n.value||'')
+   if(n.type==='knowledge'&&n.search==='meaning')item.search='meaning'
+   if(n.type==='memory'&&n.facts)item.facts=true
    if(n.type==='tool'&&['Custom tool','HTTP API'].includes(n.value))item.description=String(n.description||'')
    if(n.type==='tool'&&n.value==='HTTP API')for(const key of ['method','url','body','field','credential','params'])item[key]=String(n[key]||'')
    if(n.type==='tool'&&n.value==='Workflow'){item.flow=String(n.flow||'');item.description=String(n.description||'')}
@@ -63,7 +68,7 @@ function deploymentSpec(source,depth=0){
      for(const flag of ['noCloud','noOnline','noMemory','think','requireEvidence','expandEvidence','repairCitations','hideEvidence','allowDirect','allFirst','teamMemory'])if(n[flag])item[flag]=true
      for(const param of ['temperature','limit'])if(n[param]!=null&&n[param]!=='')item[param]=String(n[param])
      if(n.code===false)item.code=false
-     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,sources:n.extensions.sources,github:n.extensions.github===true,...(n.extensions.web===false?{web:false}:{}),...(n.extensions.shell===true?{shell:true}:{})}
+     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,sources:n.extensions.sources,github:n.extensions.github===true,...(n.extensions.web===false?{web:false}:{}),...(n.extensions.shell===true?{shell:true}:{}),...(n.extensions.browser===true?{browser:true}:{})}
    }
    nodes.push(item)
  }
@@ -119,6 +124,8 @@ function deploymentSpec(source,depth=0){
  // Images the agents create: OpenAI, Gemini, or a stable-diffusion.cpp server the package is pointed at.
  const draw=imageMaker(project)
  if(draw)requirements.add({OpenAI:'OPENAI_API_KEY',Gemini:'GEMINI_API_KEY'}[draw.engine]||'LOCAL_IMAGE_URL')
+ // Knowledge searched by meaning: the embedding and reranking servers the package is pointed at.
+ if(searchesByMeaning(nodes)){requirements.add('LOCAL_EMBED_URL');requirements.add('LOCAL_RERANK_URL')}
  if(JSON.stringify(project).length>4000000)throw Error('Workflow too large. Reduce the connected notes to under 4 MB.')
  // Autonomous agents need a workspace, and a code sandbox unless code is turned off for every one of them.
  const autonomous=[...nodes,...Object.values(project.library||{}).flatMap(p=>p.nodes)].filter(n=>n.type==='agent'&&n.toolMode==='Autonomous')
@@ -167,7 +174,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
      // spending caps, fallbacks and usage apply to every step; progress lines name each step.
      // run is the engine's budgeted hooks: its generate counts each step against the workflow's model call limit.
      const autonomous=(n,job,event,run=state.hooks)=>{
-       const names={spawn_agent:'Delegating',find_skills:'Finding skills',fetch_skill:'Fetching skill',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',run_python:'Running code',read_pdf:'Reading a PDF',view_image:'Looking at an image',read_file:'Reading',write_file:'Writing',list_files:'Checking files',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using a tool',load_skill:'Reading a skill',propose_skill:'Noting a skill'}
+       const names={spawn_agent:'Delegating',find_skills:'Finding skills',fetch_skill:'Fetching skill',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',browser_open:'Opening in the browser',browser_view:'Reading the page',browser_click:'Clicking',browser_type:'Typing',browser_back:'Going back',browser_screenshot:'Looking at the page',run_python:'Running code',read_pdf:'Reading a PDF',view_image:'Looking at an image',read_file:'Reading',write_file:'Writing',list_files:'Checking files',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using a tool',load_skill:'Reading a skill',propose_skill:'Noting a skill'}
        // Each step becomes a progress line, and a step line for clients that show the full list.
        const emit=e=>{
          // The chat page shows the model's output as it streams, and Python code with what it printed.
@@ -178,7 +185,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
            if(e.type==='tool')state.hooks.code(n,e.name==='run_shell'?{lang:e.input?.shell==='bash'?'Bash':'PowerShell',text:String(e.input?.command||'')}:{lang:'Python',text:String(e.input?.code||'')||'Run '+String(e.input?.path||'')})
            if(e.type==='result')return state.hooks.code(n,{out:String(e.text||'').replace(/^(Finished|Failed) in [\d.]+ s \(exit code -?\d+\)\.\s*(Output:\s*)?/,''),error:!!e.error})
          }
-         const i=e.input||{},where=e.branch?e.branch+' / ':'',detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')
+         const i=e.input||{},where=e.branch?e.branch+' / ':'',detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||(e.name==='browser_type'?i.text:'')||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')
          const text=e.type==='tool'?where+(names[e.name]||e.name)+(detail?' · '+String(detail).slice(0,80):''):
            e.type==='specialist'?e.name+' '+String(e.status).toLowerCase()+(e.detail?' · '+String(e.detail).slice(0,100):''):
            e.type==='result'&&e.error?where+'Problem · '+(String(e.text||'').split('\n').find(l=>l.trim())||'').replace(/^Error:\s*/,'').slice(0,120):
@@ -193,12 +200,17 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
          vision:job.provider==='On device'?(typeof env.localVision==='function'?env.localVision:env.LOCAL_MODEL_VISION==='1'):undefined,
          workspaces:spec.workspaces,beforeTool:run.lookupStarted,tavily:env.TAVILY_API_KEY,github:env.GITHUB_TOKEN,hooks:state.hooks,signal:state.hooks.signal,fileUrl:spec.fileUrl,generateImage:(request,how,signal)=>generateImage(request,how,env,signal),emit,limits:spec.autonomyLimits,
          // Whoever is chatting allows or denies each command; a run with nobody to ask (schedule, webhook, app) is refused.
-         shell:({cwd,emit,signal})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:request=>state.live?.approve?state.live.approve(n,request):'unattended'})})
+         shell:({cwd,emit,signal})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:request=>state.live?.approve?state.live.approve(n,request):'unattended'}),
+         // The browser on this server: the step that waits for Allow shows in the chat like a command.
+         browser:spec.browserProfile?({signal})=>(typeof createBrowser==='function'?createBrowser:require('./browser').createBrowser)({profile:spec.browserProfile,signal,
+           note:text=>state.hooks.code?.(n,{lang:'Browser',text}),approve:request=>state.live?.approve?state.live.approve(n,request):'unattended'}):undefined})
      }
      // The engine copies its hooks when a run starts, so the per-request ones (this request's stream) are looked up live:
      // a run resumed after a review reports to the new request.
      const live=name=>(...args)=>state.live[name]?.(...args)
-     const hooks={autonomous,script,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides,activity:live('activity'),step:live('step'),begin:live('begin'),finish:live('finish'),thinking:live('thinking'),code:live('code')}
+     // Search by meaning: Studio's own models for a deployment on this computer, otherwise the servers in the settings.
+     const searchDocuments=typeof env.searchDocuments==='function'?env.searchDocuments:(passages,query,signal)=>knowledgeSearch(passages,query,spec.meaning??=meaningModels(env),{signal})
+     const hooks={autonomous,script,searchDocuments,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides,activity:live('activity'),step:live('step'),begin:live('begin'),finish:live('finish'),thinking:live('thinking'),code:live('code')}
      // Images and PDF files go to the models; other files go to autonomous agents' workspaces, or as text to other agents.
      const attached=checkAttachments(data.attachments,spec.project)
      const images=attached?.filter(a=>['images','pdf'].includes(attachmentKind(a.type))),files=attached?.filter(a=>attachmentKind(a.type)==='files')
@@ -221,6 +233,8 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
        for(const f of files)read.push({name:f.name,text:await attachedFileText(f).catch(e=>{throw Object.assign(e,{attachments:true})})})
        message=withFileText(message,read)
      }
+     // Facts the person shared in earlier chats, which their chat page keeps and sends with each message.
+     if(Array.isArray(data.memory))hooks.facts=data.memory
      state={hooks,session:previous?data.session:crypto.randomUUID(),iterator:workflow.execute(message,history,hooks)}
    }
    state.hooks.generate=r=>generate(r,signal)
@@ -235,7 +249,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
      pending.set(review,state)
      return {review,draft:value.draft,prompt:value.prompt,name:value.name}
    }
-   const reply={answer:value.answer,...(heard?{heard}:{})}
+   const reply={answer:value.answer,...(heard?{heard}:{}),...(value.facts?{memory:value.facts}:{})}
    if(value.memory.size){
      reply.session=state.session
      if(threads.size>=100)threads.delete(threads.keys().next().value)
@@ -252,6 +266,8 @@ function agentRunSpace(spec,env,folder,fileUrl,sandboxDir){
  if(spec.autonomous.code&&!runtime.ready())throw Error('An autonomous agent in this workflow runs code. Install the code sandbox with node sandbox-install.cjs, or set SANDBOX_DIR to its folder.')
  spec.workspaces=space.agentWorkspaces(folder,runtime)
  spec.fileUrl=fileUrl
+ // The agents' web browser keeps its own profile (cookies and sign-ins) in the data folder.
+ spec.browserProfile=require('node:path').join(folder,'browser')
  return spec
 }
 
@@ -271,7 +287,8 @@ function createAgent(project,env=process.env){
  const generate=(r,signal)=>generateForServer(env,r,signal)
  const quiet={action:async n=>({answer:'Test run · '+n.value+' not sent.'})}
  const open=()=>new AbortController().signal
- const chat=(message,{session,signal=open()}={})=>runConversation(spec,{message:String(message),session},signal,generate,env)
+ // memory is what an agent remembers about this person from earlier chats; a reply carries the new list when it changes.
+ const chat=(message,{session,memory,signal=open()}={})=>runConversation(spec,{message:String(message),session,...(memory?{memory}:{})},signal,generate,env)
  const review=(id,approved,text,{signal=open()}={})=>runConversation(spec,{review:id,approved:approved===true,text},signal,generate,env)
  // A model reference such as claude:claude-sonnet-5-5, gemini:gemini-3-pro or hf:org/model, as Studio writes them.
  const model=ref=>{
@@ -566,6 +583,8 @@ function createAgentServer(env,folder){
  const page=fs.readFileSync(path.join(folder,'..','chat.html'),'utf8')
  const log=conversationLog(folder,env.TRANSCRIPT_DAYS)
  log.prune()
+ // Passage vectors for search by meaning, kept across workflow versions so unchanged documents are not read again.
+ const vectors=new Map()
  function compile(input){
    const spec=deploymentSpec(input)
    const missing=spec.requirements.filter(k=>!env[k])
@@ -583,6 +602,12 @@ function createAgentServer(env,folder){
    if(origins.size&&spec.autonomous)throw Error('Public chat cannot include autonomous agents. Remove PUBLIC_ORIGINS or choose Automatic tools for the agent.')
    agentRunSpace(spec,env,path.join(folder,'runs'),(id,name)=>'/files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),path.join(folder,'..','sandbox'))
    if(spec.autonomous)spec.autonomyLimits={seconds:Math.max(30,Math.min(900,chatTimeout(spec)/1000-60))}
+   // Documents searched by meaning are read now, so the first chat does not wait for them.
+   if(spec.requirements.includes('LOCAL_EMBED_URL')){
+     spec.meaning=meaningModels(env,vectors)
+     spec.meaning.embed(knowledgePassages([...spec.project.nodes,...Object.values(spec.project.library||{}).flatMap(p=>p.nodes)]).map(p=>p.text))
+       .catch(e=>console.error('Could not read the documents for search by meaning: '+e.message))
+   }
    spec.version=digest(JSON.stringify(spec.project)).toString('hex')
    spec.threads=log.loadThreads(spec.version)
    spec.pending=new Map()
@@ -637,6 +662,7 @@ function createAgentServer(env,folder){
      if(typeof data.approved!=='boolean'||(data.text!==undefined&&(typeof data.text!=='string'||data.text.length>250000)))return [400,{error:'Choose a review action.'}]
    }else if(typeof data?.message!=='string'||!data.message.trim()&&!hasAudio(data)||data.message.length>20000)return [400,{error:'Enter a message.'}]
    try{checkAttachments(data.attachments,active.project)}catch(e){return [400,{error:e.message}]}
+   if(data.memory!==undefined&&!(Array.isArray(data.memory)&&data.memory.length<=30&&data.memory.every(f=>typeof f==='string'&&f.length<=300)))return [400,{error:'Check the remembered facts.'}]
    if(closing)return [503,{error:'Server restarting. Try again shortly.'}]
    if(inFlight>=capacity)return [429,{error:'Server busy. Try again shortly.'}]
    {
@@ -793,7 +819,7 @@ function createAgentServer(env,folder){
  // The deployment as Studio's Deploy panel shows it.
  const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:7,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
-   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].filter(k=>!!env[k])})
+   configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL'].filter(k=>!!env[k])})
  function transcripts({req,res,json}){
    if(req.method!=='GET')return json(405,{error:'Use GET.'})
    res.writeHead(200,{'Content-Type':'application/x-ndjson','Content-Disposition':'attachment; filename="transcripts.jsonl"'})
@@ -1066,4 +1092,4 @@ $('form').onsubmit=async e=>{
  return code.replaceAll('#3267ef;color:#fff',color+';color:'+ink).replace("script.dataset.title||'Chat with us'",()=>'script.dataset.title||'+JSON.stringify(title))
 }
 
-if(typeof module!=='undefined')module.exports={deploymentSpec,chatStream,runConversation,agentRunSpace,createAgent,pageDesign,generateForServer,conversationLog,webhookMessage,mcpTool,mcpAnswer,serverSettings,spendingLedger,readBody,createAgentServer,singleSignOn,traceExporter,chatWidget}
+if(typeof module!=='undefined')module.exports={localServices,deploymentSpec,chatStream,runConversation,agentRunSpace,createAgent,pageDesign,generateForServer,conversationLog,webhookMessage,mcpTool,mcpAnswer,serverSettings,spendingLedger,readBody,createAgentServer,singleSignOn,traceExporter,chatWidget}

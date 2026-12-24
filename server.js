@@ -232,19 +232,28 @@ function agentProblem({data:{task,skills=[],blocks=[],documents=[],files,turns,t
  if(turns!==undefined&&!(Number.isInteger(turns)&&turns>=1&&turns<=60))return 'Allow 1 to 60 steps.'
  if(typeof instructions!=='string'&&instructions!==undefined)return 'Check the instructions.'
 }
-// Shell commands that wait for the person's Allow or Deny, by request id.
+// Shell commands and browser steps that wait for the person's Allow or Deny, by request id.
 const approvals=new Map()
-// PowerShell and Bash on this computer, in desktop Studio only. Each command is shown in the chat and waits for
-// Allow or Deny; an unanswered request is denied after 10 minutes, and when the chat stops.
+// Each request is shown in the chat and waits for Allow or Deny; an unanswered request is denied after 10 minutes,
+// and when the chat stops.
+function askPerson(signal,line){
+ return request=>new Promise(resolve=>{
+   const id=crypto.randomBytes(16).toString('hex')
+   const done=allow=>{clearTimeout(timer);approvals.delete(id);signal.removeEventListener('abort',deny);line({event:{type:'approval',id,status:allow?'allowed':'denied'}});resolve(allow)}
+   const deny=()=>done(false),timer=setTimeout(deny,600000)
+   approvals.set(id,done);signal.addEventListener('abort',deny,{once:true})
+   line({event:{type:'approval',id,status:'waiting',...request}})
+ })
+}
+// PowerShell and Bash on this computer, in desktop Studio only.
 function approvedShell(signal,line){
- return ({cwd,emit,signal:taskSignal})=>require('./web/runtime/shell').createShell({cwd,emit,signal:taskSignal,
-   approve:request=>new Promise(resolve=>{
-     const id=crypto.randomBytes(16).toString('hex')
-     const done=allow=>{clearTimeout(timer);approvals.delete(id);signal.removeEventListener('abort',deny);line({event:{type:'approval',id,status:allow?'allowed':'denied'}});resolve(allow)}
-     const deny=()=>done(false),timer=setTimeout(deny,600000)
-     approvals.set(id,done);signal.addEventListener('abort',deny,{once:true})
-     line({event:{type:'approval',id,status:'waiting',...request}})
-   })})
+ const approve=askPerson(signal,line)
+ return ({cwd,emit,signal:taskSignal})=>require('./web/runtime/shell').createShell({cwd,emit,signal:taskSignal,approve})
+}
+// A web browser on this computer, in desktop Studio only, with its own profile in the Studio data folder.
+function approvedBrowser(signal,line){
+ const approve=askPerson(signal,line)
+ return ({signal:taskSignal})=>require('./web/runtime/browser').createBrowser({profile:require('node:path').join(dataDir,'browser'),signal:taskSignal,approve})
 }
 async function runAgent(c){
  const {res,json,data:b,action,teamOrigin,provider,model,key,instructions,history,limit,temperature,saved,secret}=c
@@ -291,12 +300,13 @@ async function runAgent(c){
  res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
  const line=obj=>{if(!res.writableEnded)res.write(JSON.stringify(obj)+'\n')}
  const shell=supported&&b.extensions?.shell===true?approvedShell(signal,line):undefined
+ const browser=supported&&b.extensions?.browser===true?approvedBrowser(signal,line):undefined
  try{
    const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model},
      {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,
      // Images the agent creates, with the engine the project's Chat output names: the keys in Studio, or Z-Image here.
      generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
-     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
+     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
    const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
    line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
  }catch(e){
@@ -374,6 +384,16 @@ async function transcribe({res,json,data,key,saved,teamOrigin}){
    return json(200,{heard:await remote.transcribeAudio(list,project,env,signal)})
  }catch(e){return json(400,{error:e.message})}
 }
+// Search by meaning on this computer: install and status from a knowledge block, and the best passages for a question.
+async function searchDocuments({res,json,data,action}){
+ const search=require('./backend/search-models')
+ try{
+   if(action)return json(200,await search.command(action))
+   const {passages,query}=data
+   if(!(Array.isArray(passages)&&passages.length<=50000&&passages.every(p=>typeof p?.text==='string'&&p.text.length<=4000&&typeof p.source==='string'&&p.source.length<=400))||typeof query!=='string'||query.length>20000)return json(400,{error:'Check the passages and the question.'})
+   return json(200,{matches:await search.searchPassages(passages,query,stopOnClose(res))})
+ }catch(e){return json(422,{error:e.message})}
+}
 // On-device models: install, download and status.
 async function deviceCommand({json,data,action,model,setup,source}){
  await local.readyGPU
@@ -435,12 +455,14 @@ async function generate(c){
 // The settings routes carry no model output settings, so they skip that check.
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels}
 const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,
- '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/generate':generate}
+ '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
 const windowsOnly={'/device':'Use the Windows edition for on-device models.','/imagegen':'Use the Windows edition to create images on this computer.',
- '/user-templates':'Use the Windows edition to save templates.','/speech':'Use the Windows edition for speech to text on this computer.'}
-// Request size limits. Autonomous runs and audio may carry attached files, so /agent and /transcribe accept more.
-const bodyLimits={'/agent':40e6,'/transcribe':40e6,'/generate':15e6,'/user-templates':2.5e6}
+ '/user-templates':'Use the Windows edition to save templates.','/speech':'Use the Windows edition for speech to text on this computer.',
+ '/search':'Use the Windows edition to search documents by meaning.'}
+// Request size limits. Autonomous runs and audio may carry attached files, and searches a project's documents, so
+// /agent, /transcribe and /search accept more.
+const bodyLimits={'/agent':40e6,'/transcribe':40e6,'/search':40e6,'/generate':15e6,'/user-templates':2.5e6}
 
 async function handle(req,res,teamOrigin){
  const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}

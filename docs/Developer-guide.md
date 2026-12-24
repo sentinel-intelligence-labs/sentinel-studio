@@ -33,7 +33,10 @@ backend/                  Node only
   config.js               Settings (above)
   security.js             The server's guards: local access, same-origin requests, served files (below)
   local.js                On-device models: download, setups, llama.cpp process, generation
-  local-models.json       Built-in on-device models and the pinned llama.cpp runtime (data)
+  local-models.json       Built-in on-device models, the pinned llama.cpp runtime, and the helper models (data)
+  helpers.js              Shared by the on-device helpers: pinned downloads, runtime unpacking, background installs, servers that start on use
+  speech.js, imagegen.js  Whisper speech to text and Z-Image Turbo images on this computer
+  search-models.js        Search by meaning on this computer: embedding and reranking servers, passage vectors kept in the data folder
   gguf.js                 Reads GGUF model metadata for memory estimates
   storage.js, keys.js     Projects file and encrypted key store (desktop)
   connections.js          Approved API hosts, headers and MCP servers (desktop)
@@ -53,9 +56,11 @@ web/                      Browser editor, plain scripts that share one global sc
   navigation.js, sources.js, enterprise.js, runner.js (test runs and traces), deploy.js (packages)
   runtime/                Runs in the browser, on the Studio server and inside deployed agents
     security.js           Security rules shared by all three runtimes (below)
+    search.js             Document search: passages, keyword ranking (BM25), and search by meaning (embeddings, fusion, reranking)
     engine.js             createWorkflow(graph): checks a project, plans and runs it
     autonomy.js           runAutonomous (the autonomous agent loop and its tools) and agentTask (one task in a workspace)
     workspace.js          Task workspaces and the Python sandbox (wasmtime + WASI CPython), with pinned downloads per platform
+    browser.js            The agents' web browser: installed Chrome or Edge over its DevTools pipe, one tab per task, approvals
     providers.js          Model calls: chatCompletion (workflow agents), agentTurn (autonomous agents), streaming, usage, prices
     attachments.js        Accepted inputs, file text, audio transcripts, image parts for providers, images agents create
     web-tools.js          MCP, HTTP tools, news, papers, web search and page reading, and the Slack/Teams/email/webhook actions

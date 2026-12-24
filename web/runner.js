@@ -52,8 +52,8 @@ function codeBlock(t,k){
  const lines=(text,most)=>{const all=String(text).replace(/\s+$/,'').split('\n');return esc(all.slice(0,most).join('\n'))+(all.length>most?'\n'+esc('… '+(all.length-most)+' more lines'):'')}
  const out=t.result!=null?String(t.result).replace(/^(Finished|Failed) in [\d.]+ s \(exit code -?\d+\)\.\s*(Output:\s*)?/,'').replace(/^Started in the background as job \d+\..*$/s,''):''
  return '<div class="actRow actCode '+state+'" data-k="'+k+'"><div class="codeHead">'+icon(state==='running'||state==='background'?'LoaderCircle':state==='failed'||state==='denied'?'CircleX':state==='waiting'?'CircleDot':'CircleCheck',13)+'<b>'+esc(t.code.lang)+'</b>'+(t.branch?'<small>'+esc(t.branch)+'</small>':'')+'<small>'+esc(label)+'</small></div>'+
-   '<div class="codeIO"><span>IN</span><pre>'+lines(t.code.text,8)+'</pre></div>'+
-   (state==='waiting'?'<div class="codeAsk"><span>Run this on your computer?</span><button class="primary" data-approve="'+esc(a.id)+'" data-allow="1">Allow</button><button class="outline" data-approve="'+esc(a.id)+'">Deny</button></div>':'')+
+   '<div class="codeIO"><span>IN</span><pre>'+lines(t.code.text,t.code.lang==='Browser'?24:8)+'</pre></div>'+
+   (state==='waiting'?'<div class="codeAsk"><span>'+(t.code.lang==='Browser'?'Allow this in the agent\'s browser?':'Run this on your computer?')+'</span><button class="primary" data-approve="'+esc(a.id)+'" data-allow="1">Allow</button><button class="outline" data-approve="'+esc(a.id)+'">Deny</button></div>':'')+
    (out.trim()||t.backgroundOutput?'<div class="codeIO"><span>OUT</span><pre>'+lines(out.trim()?out:t.backgroundOutput,14)+'</pre></div>':'')+
    (t.background==='done'?'<p class="codeNote">Background job finished'+(t.exit!=null?' with exit code '+t.exit:'')+'.</p>':'')+'</div>'
 }
@@ -272,7 +272,7 @@ function run(target){
  const catalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
  const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&t.plugin?.runs?.kind==='steps'))
  const names=cloud.map(n=>n.name+' → '+providerName(provider(modelFor(n)))+' / '+modelId(modelFor(n)))
- for(const n of agents.filter(a=>a.toolMode==='Autonomous'))names.push(n.name+' works autonomously · searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files, and runs code in a sandbox without internet access')
+ for(const n of agents.filter(a=>a.toolMode==='Autonomous'))names.push(n.name+' works autonomously · '+[n.extensions?.web===false?'':'searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files',n.extensions?.browser===true?'uses a web browser on this computer to open pages, click and fill in forms (you allow each step that submits or buys something)':'',n.code===false?'':'runs code in a sandbox without internet access'].filter(Boolean).reduce((text,part,i,all)=>text+(i===0?'':i===all.length-1?'; and ':'; ')+part,''))
  const papersOnly=online.length&&online.every(t=>t.value==='Paper search')&&!cloud.length
  if(online.length)names.push(...new Set(online.map(t=>t.value==='Web research'?(t.searchProvider==='Tavily'||t.searchProvider!=='Public sources'&&hasKey('Tavily')?'Web research · Tavily':'Web research · DuckDuckGo and the pages it finds') :t.value==='Plugin'?t.name+' · '+pluginLabel(t)+' receives the tool inputs':t.value==='MCP tool'?'MCP · '+t.mcpName+' receives the input or generated query':t.value==='HTTP API'?t.name+' · '+(t.method==='POST'?'POST':'GET')+' '+((t.url||'').match(/^https?:\/\/([^/?#]+)/)?.[1]||'API')+' receives the input':t.value+' · online tool')))
   const localAuto=agents.length===1&&agents[0].allowDirect&&agents[0].toolMode==='Automatic'&&provider(modelFor(agents[0]))==='On device'&&online.length&&
@@ -471,11 +471,11 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  }
  const say=text=>activity(n,text)
  if(!testing)startActivity(n)
- const names={spawn_agent:'Delegating',install_package:'Installing package',find_skills:'Finding skills',fetch_skill:'Fetching skill',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',run_python:'Running code',run_shell:'Running a command',shell_output:'Checking a command',shell_stop:'Stopping a command',read_pdf:'Reading a PDF',view_image:'Looking at an image',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
+ const names={spawn_agent:'Delegating',install_package:'Installing package',find_skills:'Finding skills',fetch_skill:'Fetching skill',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',browser_open:'Opening in the browser',browser_view:'Reading the page',browser_click:'Clicking',browser_type:'Typing',browser_back:'Going back',browser_screenshot:'Looking at the page',run_python:'Running code',run_shell:'Running a command',shell_output:'Checking a command',shell_stop:'Stopping a command',read_pdf:'Reading a PDF',view_image:'Looking at an image',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
  let buffer='',final
  const calls=new Map(),jobs=new Map()
- let shell=null
+ let shell=null,browserAsk=null
  for(;;){
    const {done,value}=await reader.read()
    if(done)break
@@ -489,6 +489,12 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      if(e.type==='thinking'){thinking(e.tokens);continue}
      if(['tool','result','note','plan','file','specialist'].includes(e.type))thinking(null)
      if(e.type==='approval'){
+       // A browser step that commits to something: shown as its own block with Allow and Deny.
+       if(e.shell==='browser'&&e.status==='waiting'){
+         browserAsk={name:'Browser',detail:'',status:'running',code:{lang:'Browser',text:String(e.command||'')},approval:{id:e.id,status:'waiting'}}
+         toolCall?.(browserAsk);continue
+       }
+       if(browserAsk?.approval.id===e.id){browserAsk.approval.status=e.status;browserAsk.status=e.status==='allowed'?'done':'failed';browserAsk=null;toolCall?.(null);continue}
        if(shell&&e.status==='waiting')shell.approval={id:e.id,status:'waiting'}
        else if(shell?.approval?.id===e.id)shell.approval.status=e.status
        toolCall(null);continue
@@ -505,7 +511,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      else if(e.type==='usage'){spend.add(request,{input:Number(e.usage.input_tokens??e.usage.prompt_tokens??0),output:Number(e.usage.output_tokens??e.usage.completion_tokens??0)});updateCounts()}
      else if(e.type==='tool'){
        run.lookupStarted()
-       const i=e.input||{},detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||i.name||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')||''
+       const i=e.input||{},detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||(e.name==='browser_type'?i.text:'')||i.name||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')||''
        if(toolCall){
          // The agent's name only helps when the workflow has several agents.
          const item={name:(graph.nodes.filter(x=>x.type==='agent').length>1?n.name+' · ':'')+(names[e.name]||e.name),detail,input:e.input,branch:e.branch||'',status:'running',
@@ -537,7 +543,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
 // can look back, and clear when the next run starts.
 let liveRun=null
 const activityKinds={
- web_search:['search','Web search','Search'],fetch_url:['pages','Web pages','ArrowUpRight'],run_python:['code','Python code','SquareTerminal'],run_shell:['shell','Commands','SquareTerminal'],
+ web_search:['search','Web search','Search'],fetch_url:['pages','Web pages','ArrowUpRight'],run_python:['code','Python code','SquareTerminal'],run_shell:['shell','Commands','SquareTerminal'],browser_open:['browser','Browser','MousePointer2'],browser_view:['browser','Browser','MousePointer2'],browser_click:['browser','Browser','MousePointer2'],browser_type:['browser','Browser','MousePointer2'],browser_back:['browser','Browser','MousePointer2'],browser_screenshot:['browser','Browser','MousePointer2'],
  install_package:['packages','Python packages','Layers'],find_skills:['skills','Skills','BookOpen'],fetch_skill:['skills','Skills','BookOpen'],load_skill:['skills','Skills','BookOpen'],
  spawn_agent:['specialists','Specialists','UserRound'],generate_image:['images','Images','Image'],list_files:['files','Files','Files'],read_file:['files','Files','Files'],write_file:['files','Files','Files'],share_file:['files','Files','Files'],
  edit_file:['files','Files','Files'],search_files:['files','Files','Files'],shell_output:['shell','Commands','SquareTerminal'],shell_stop:['shell','Commands','SquareTerminal'],read_pdf:['files','Files','Files'],view_image:['files','Files','Files']
@@ -549,6 +555,7 @@ function capabilityCards(n){
    ...(ext.web===false?[]:[card('search','Web search','Search'),card('pages','Web pages','ArrowUpRight')]),
    ...(n.code===false?[]:[card('code','Python code','SquareTerminal')]),
    ...(ext.shell===true?[card('shell','Commands','SquareTerminal')]:[]),
+   ...(ext.browser===true?[card('browser','Browser','MousePointer2')]:[]),
    ...(ext.packages&&n.code!==false?[card('packages','Python packages','Layers')]:[]),
    ...(ext.sources||ext.github?[card('skills','Skills','BookOpen')]:[]),
    ...(+ext.specialists?[card('specialists','Specialists','UserRound')]:[]),
@@ -719,6 +726,13 @@ async function requestBuiltin(name,input,tool,signal){
  if(!response.ok)throw Error(data.error)
  return data
 }
+// Searches knowledge by meaning on the Studio server, which runs the embedding and reranking models.
+async function searchDocuments(passages,query,signal){
+ const response=await fetch('/search',{method:'POST',headers:studioHeaders(),body:JSON.stringify({passages,query}),signal})
+ const data=await response.json()
+ if(!response.ok)throw Error(data.error)
+ return data.matches
+}
 // Runs an action through the Studio server, which holds the connection secret. Tests use noAction instead.
 async function requestAction(n,text,signal){
  const {name,value,credential,to,subject}=n
@@ -887,7 +901,8 @@ async function execute(levels,q,project,log,memory,cache,permission){
      }
    },
    originalQuestion:q,reusePapers:reuse,planSearches:!reuse&&!!$('planSearches')?.checked,
-   signal,gate,activity,script:runScript,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:requestAction,record:!!trace,
+   signal,gate,activity,script:runScript,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:requestAction,searchDocuments,record:!!trace,
+   facts:savedFacts(project),
    cachePapers:(focus,result)=>collected.set(focus,result),
    async search(input,signal,focus,options){
      if(reuse){
@@ -986,6 +1001,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      $('reuseLabel').hidden=false
    }
    if(project===graph){historyTurns=result.value.memory;deviceMemory(project,historyTurns,true)}
+   if(result.value.facts){saveFacts(project,result.value.facts);const m=graph.nodes.find(n=>n.type==='memory'&&n.facts);if(project===graph&&m&&$('factsList'))showFacts(m)}
    for(const [key,pairs] of result.value.memory)memory.set(key,pairs)
  }catch(e){if(declined||!signal.aborted){$('query').value=q;$('query').dispatchEvent(new Event('input'))}log.push(['msg',declined?'Online tools declined. Your message is ready to edit.':signal.aborted?'Stopped.':e.message])}
  finally{

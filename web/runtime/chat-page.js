@@ -43,6 +43,10 @@ body.sideClosed #side{display:none}
 .sideFoot p{margin:0 0 6px}
 .sideFoot label{display:flex;gap:6px;align-items:flex-start;color:var(--soft);margin-bottom:6px}
 .sideFoot a{color:var(--accent)}
+#memoryBox{margin:0 0 8px;color:var(--soft)}#memoryBox summary{cursor:pointer;font-weight:600;padding:2px 0}
+#facts{list-style:none;margin:6px 0;padding:0;display:grid;gap:4px}#facts li{display:flex;gap:4px;align-items:center}
+#facts input{flex:1;min-width:0;font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+#facts button,#forgetAll{font:inherit;color:var(--soft);background:none;border:0;cursor:pointer;padding:2px 4px;border-radius:6px}#facts button:hover,#forgetAll:hover{background:var(--hover);color:var(--ink)}
 #shade{display:none}
 /* Main column */
 #main{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -147,7 +151,7 @@ body.sideClosed #topName{display:block}
 #access input{width:100%;margin-top:6px;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 11px}
 #access a{color:var(--accent)}
 #status{font-size:14px;color:var(--danger);margin:0 4px 8px}
-#status:empty{display:none}
+#status:empty{display:none}#status.note{color:var(--soft)}
 #composer{border:1px solid var(--line);border-radius:28px;padding:8px;box-shadow:var(--shadow);background:var(--field)}
 #composer:focus-within{border-color:var(--faint)}
 .row{display:flex;align-items:flex-end;gap:4px}
@@ -188,7 +192,7 @@ body.sideClosed #topName{display:block}
  <button id="collapse" class="icon" title="Close sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
  <button id="reset" class="nav"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>New chat</button>
  <div id="recentsBox"><h2>Recents</h2><ul id="recents"></ul><p id="noChats">No chats yet</p></div>
- <div class="sideFoot"><label id="teamOption" hidden><input type="checkbox" id="remember"> Remember team findings on this computer</label><p id="account" hidden></p><p>Chats are saved in this browser only.</p></div>
+ <div class="sideFoot"><details id="memoryBox" hidden><summary>What the agent remembers</summary><ul id="facts"></ul><button id="forgetAll" type="button">Forget everything</button></details><label id="teamOption" hidden><input type="checkbox" id="remember"> Remember team findings on this computer</label><p id="account" hidden></p><p>Chats are saved in this browser only.</p></div>
 </aside>
 <div id="shade"></div>
 <div id="main" class="fresh">
@@ -391,13 +395,13 @@ function botTurn(){
    var items=step.li.querySelectorAll('li.code'),li=items[items.length-1];if(!li)return
    var box=document.createElement('div');box.className='ask';box.dataset.ask=e.ask
    box.innerHTML='<span></span><button class="allow">Allow</button><button>Deny</button>'
-   box.firstChild.textContent=e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
+   box.firstChild.textContent=e.shell==='browser'?'Allow this in the agent\'s browser?':e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
    box.querySelectorAll('button').forEach(function(b,i){b.onclick=function(){
      box.querySelectorAll('button').forEach(function(x){x.disabled=true})
      fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:i===0})}).catch(function(){})
    }})
    if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
-   li.append(box);label('Waiting for you to allow a command','');follow()
+   li.append(box);label(e.shell==='browser'?'Waiting for you to allow a step':'Waiting for you to allow a command','');follow()
   },
   asked:function(e){
    var box=document.querySelector('.ask[data-ask="'+String(e.ask).replace(/[^a-f0-9]/g,'')+'"]');if(!box)return
@@ -672,18 +676,39 @@ async function run(body,turn){
  return data
 }
 var storageKey='team:'+location.pathname,heardNow=function(){}
+// What the agent remembers about this person: kept in this browser and sent with each message. A reply carries the new
+// list when the agent learns or drops a fact, and the person can correct or remove each one in the sidebar.
+var memoryKey='memory:'+location.pathname,facts=[]
+try{facts=JSON.parse(localStorage.getItem(memoryKey)||'[]').filter(function(f){return typeof f==='string'}).slice(-30)}catch(e){}
+function saveFacts(list){
+ facts=list.map(function(f){return String(f).trim().slice(0,200)}).filter(Boolean).slice(-30)
+ try{localStorage.setItem(memoryKey,JSON.stringify(facts))}catch(e){}
+ showFacts()
+}
+function showFacts(){
+ var list=by('facts');by('memoryBox').hidden=!facts.length;list.replaceChildren()
+ facts.forEach(function(f,i){
+  var li=document.createElement('li'),input=document.createElement('input'),x=document.createElement('button')
+  input.value=f;input.maxLength=200;input.setAttribute('aria-label','Remembered fact')
+  input.onchange=function(){var next=facts.slice();next[i]=input.value;saveFacts(next)}
+  x.type='button';x.title='Forget this';x.setAttribute('aria-label','Forget this');x.textContent='×'
+  x.onclick=function(){saveFacts(facts.filter(function(_,j){return j!==i}))}
+  li.append(input,x);list.append(li)
+ })
+}
+by('forgetAll').onclick=function(){saveFacts([])}
 async function submit(ok){
  var message=entry.value.trim()
  if(busy||send.disabled&&ok)return
  if(!review&&!message&&!attachments.some(function(a){return kindOf(a.type)==='audio'}))return
- busy=true;statusLine.textContent='';setSend();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=true
+ busy=true;statusLine.textContent='';statusLine.className='';setSend();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=true
  var files=attachments.map(function(a){return a.name})
  if(!current)current={id:newId(),title:(message||'Voice message').replace(/\s+/g,' ').slice(0,60),turns:[]}
  // The message moves into the conversation at once; it comes back to the composer if the run fails.
  if(!review){addUser(message,files);entry.value='';fit();current.turns.push({role:'user',text:message,files:files});store()}
  var turn=botTurn(),body
  if(review)body={review:review,approved:ok,text:message}
- else{body={message:message,session:session};if(attachments.length)body.attachments=attachments.map(function(a){return {name:a.name,type:a.type,data:a.data}})}
+ else{body={message:message,session:session};if(facts.length)body.memory=facts;if(attachments.length)body.attachments=attachments.map(function(a){return {name:a.name,type:a.type,data:a.data}})}
  if(MODE==='local'){body.revision=info.revision;body.remember=remember.checked}
  var wasReview=review,heardShown=false
  heardNow=function(list){heardShown=true;showHeard(list);var rec=current.turns.filter(function(t){return t.role==='user'}).pop();if(rec)rec.heard=list;store()}
@@ -696,6 +721,7 @@ async function submit(ok){
   else{
    review=undefined;entry.maxLength=20000;session=data.session
    turn.record.text=data.answer;if(MODE==='server'&&data.turn)turn.record.turn=data.turn
+   if(Array.isArray(data.memory)){saveFacts(data.memory);statusLine.textContent='Memory updated. See what the agent remembers in the sidebar.';statusLine.className='note';setTimeout(function(){if(statusLine.className==='note'){statusLine.textContent='';statusLine.className=''}},6000)}
    showAnswer(turn);current.turns.push(turn.record)
    if(MODE==='local'&&remember.checked&&session)localStorage.setItem(storageKey,JSON.stringify({session:session,revision:info.revision}))
   }
@@ -720,6 +746,7 @@ by('reset').onclick=by('newTop').onclick=async function(){
 // ---- Start
 send.innerHTML=ICON.up
 showRecents()
+showFacts()
 if(MODE==='preview'){setSend()}
 else if(MODE==='local'){
  post({action:'info'}).then(function(data){

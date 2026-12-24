@@ -1,6 +1,6 @@
 // Desktop-only publisher. Never mounts on the hosted team server.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage}=require('../web/runtime/remote')
+const {localServices,attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage}=require('../web/runtime/remote')
 const security=require('./security')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENROUTER_API_KEY:'your OpenRouter key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
@@ -40,10 +40,10 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  async function compile(project,owner){
    const spec=deploymentSpec(project)
    const settings=env?await env():{}
-   // Studio runs local models, Whisper and Z-Image itself.
-   const missing=spec.requirements.filter(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k)&&!settings[k])
+   // Studio runs local models, Whisper, Z-Image and search by meaning itself.
+   const missing=spec.requirements.filter(k=>!localServices.includes(k)&&!settings[k])
    if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
-   if(!env&&(spec.requirements.some(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k))||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
+   if(!env&&(spec.requirements.some(k=>!localServices.includes(k))||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
    if(spec.project.nodes.some(n=>n.steps?.some(s=>['Python','JavaScript'].includes(s.op)))&&!require('./functions.cjs').ready())throw Error('Install the function runtimes before publishing.')
    // The local engine reports its models asynchronously.
    const onDevice=spec.project.nodes.filter(n=>n.model?.startsWith('device:'))
@@ -169,7 +169,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  const readable=new WeakMap()
  // This computer's settings for a run, and whether a local model can see images (its vision file is installed).
  async function runSettings(){
-   return {...(env?await env():{}),speechUrl:(id,signal)=>require('./speech').url(id,signal),imageUrl:signal=>require('./imagegen').url(signal),localVision:async id=>((await device.status()).models||[]).find(m=>m.id===id)?.vision==='ready'}
+   return {...(env?await env():{}),speechUrl:(id,signal)=>require('./speech').url(id,signal),imageUrl:signal=>require('./imagegen').url(signal),searchDocuments:(passages,query,signal)=>require('./search-models').searchPassages(passages,query,signal),localVision:async id=>((await device.status()).models||[]).find(m=>m.id===id)?.vision==='ready'}
  }
  async function generate(r,signal,settings){
    // A local model reads attached PDF files as text extracted on this computer, once per message; images go to its vision.

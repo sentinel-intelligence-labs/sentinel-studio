@@ -208,6 +208,11 @@ async function devices(fresh){
  }catch{deviceList={at:Date.now(),list:[]}}
  return deviceList.list
 }
+// A dedicated graphics card with this much free memory, for the small helper models: null without one.
+async function helperDevice(bytes){
+ const d=pickDevice(await devices())
+ return d&&/NVIDIA|Radeon RX|Intel.*Arc/i.test(d.name)&&d.free>=bytes?d:null
+}
 // Turns a saved choice into llama.cpp arguments. A GPU saved by name is found again even if its number changes.
 function resolveDevice(choice,list){
  if(choice==='cpu')return {device:null}
@@ -486,4 +491,4 @@ async function command(action,input={}){
 const contextFor=id=>{const m=models().find(x=>x.id===id);return m?setupFor(m).context:4096}
 // How many characters of PDF text fit beside a message: about half the context, at three characters a token.
 const attachmentRoom=id=>Math.max(4000,Math.floor(contextFor(id)*1.5))
-module.exports={command,generate,contextFor,attachmentRoom,visionPath,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}
+module.exports={command,generate,helperDevice,contextFor,attachmentRoom,visionPath,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}

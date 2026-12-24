@@ -31,7 +31,7 @@ function zipFiles(files){
 // The files of a deployed agent's runtime.cjs, in the order Studio's page loads them. Each works alone in Node and
 // together in one script, as in the page; add a new runtime file here.
 const runtimeFiles=['runtime/security.js',...['weather','calculator','date-time','table','read-web-page','currency','index'].map(f=>'runtime/tools/'+f+'.js'),
- 'runtime/engine.js',...['attachments','providers','web-tools','schedules','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/autonomy.js','runtime/shell.js','runtime/pdf.js','runtime/workspace.js']
+ 'runtime/search.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/pdf.js','runtime/workspace.js']
 async function runtimeSources(){
  return Object.fromEntries(await Promise.all(runtimeFiles.map(async f=>{
    const res=await fetch(f,{cache:'no-store'})
@@ -87,6 +87,8 @@ const content=['AGENT_TOKEN='+secret(),'DEPLOY_TOKEN='+secret(),${JSON.stringify
 fs.writeFileSync('.env',content+'\\n',{flag:'wx',mode:0o600})
 console.log('Created .env. Keep both tokens private. Fill any missing model settings before starting.')
 `
+ // Autonomous agents allowed to use a web browser need Chrome or Chromium where the package runs.
+ const browsing=spec.project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.browser===true)
  const setup=`# Sentinel agent setup
 
 This package contains the workflow, prompts and connected knowledge in data/workflow.json. Keep it private.
@@ -103,6 +105,10 @@ Required model settings: ${spec.requirements.join(', ')||'none'}.
 For cloud agents, add the provider keys to .env and check spending limits. Each authorized chat can use these keys without a separate prompt. For on-device agents, provision a compatible inference server with the same model IDs on this remote host. Set LOCAL_MODEL_URL to its complete loopback chat completions URL and optionally LOCAL_MODEL_TOKEN. Set LOCAL_MODEL_VISION=1 when that server can see images (llama.cpp started with --mmproj), so autonomous agents can look at images. Use the Node launch method for this configuration.
 
 Agents that accept audio transcribe it before the run. With OpenAI, set OPENAI_API_KEY. With Whisper, run whisper.cpp's server on this host and set LOCAL_TRANSCRIBE_URL to its /inference address, for example: whisper-server -m ggml-small-q8_0.bin --host 127.0.0.1 --port 8090 -l auto, then LOCAL_TRANSCRIBE_URL=http://127.0.0.1:8090/inference (and LOCAL_TRANSCRIBE_TOKEN if a proxy in front of it needs a bearer token). Builds are at https://github.com/ggml-org/whisper.cpp/releases and the models at https://huggingface.co/ggerganov/whisper.cpp. The chat page sends voice messages and audio files as 16 kHz WAV, which whisper-server reads as is; API clients should send WAV too, or start whisper-server with --convert and ffmpeg installed.
+${browsing?`
+An agent in this workflow uses a web browser. Install Google Chrome or Chromium on this host, or set BROWSER_PATH to its program file. The Dockerfile installs Chromium. The browser keeps its own profile, with cookies and sign-ins, in data/browser. Pages on this host or its private network are blocked, and steps that submit a form or click a button such as Buy or Send wait for the chat user to allow them.
+`:''}
+Knowledge searched by meaning needs llama.cpp's server twice on this host, once with each model Studio used to test it: llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last --host 127.0.0.1 --port 8091 -c 8192 -b 8192 -ub 8192, and llama-server -m qwen3-reranker-0.6b-q8_0.gguf --reranking --host 127.0.0.1 --port 8092 -c 8192 -b 8192 -ub 8192. Then set LOCAL_EMBED_URL=http://127.0.0.1:8091 and LOCAL_RERANK_URL=http://127.0.0.1:8092. The models are at https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF and https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF.
 
 Agents that create images use the engine named in the Chat output: OPENAI_API_KEY for OpenAI, GEMINI_API_KEY for Gemini, or, for Z-Image Turbo, a stable-diffusion.cpp server on this host with LOCAL_IMAGE_URL set to its base address (and LOCAL_IMAGE_TOKEN if it was started with --api-key). For example, with the files from https://huggingface.co/leejet/Z-Image-Turbo-GGUF, https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF and https://huggingface.co/Comfy-Org/Z-Image-Turbo: sd-server --listen-ip 127.0.0.1 --listen-port 8368 --diffusion-model z_image_turbo-Q4_K.gguf --llm Qwen3-4B-Instruct-2507-Q4_K_M.gguf --vae ae.safetensors --offload-to-cpu --steps 8 --cfg-scale 1.0, then LOCAL_IMAGE_URL=http://127.0.0.1:8368. Builds are at https://github.com/leejet/stable-diffusion.cpp/releases.
 
@@ -215,7 +221,7 @@ installSandbox(require('node:path').join(__dirname,'sandbox')).then(()=>console.
 `
  return {...pdf,...(code?{'sandbox-install.cjs':install}:{}),'agent.cjs':server,'runtime.cjs':runtime,'test.cjs':runTests,...(cases.length?{'tests.json':JSON.stringify(cases,null,2)+'\n'}:{}),'chat.html':chatPage('server',[chartSpec,answerParts,chartNumber,chartSvg].join('\n'),spec.project.name||'Agent',chatStarters(spec.project),acceptedInputs(spec.project),spec.project.page),'setup.cjs':init,'data/workflow.json':JSON.stringify(spec.project),'SETUP.md':setup,
  '.gitignore':'.env\ndata/threads.json\ndata/transcripts.jsonl\n'+(spec.autonomous?'data/runs/\nsandbox/\n':''),'.dockerignore':'*\n!agent.cjs\n!runtime.cjs\n!chat.html\n!Dockerfile\n'+(code?'!sandbox-install.cjs\n':'')+(pdfFiles?'!vendor/\n':''),
- 'Dockerfile':(code?'FROM node:22-bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends xz-utils && rm -rf /var/lib/apt/lists/*\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html sandbox-install.cjs ./\nRUN node sandbox-install.cjs\n':'FROM node:22-alpine\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html ./\n')+(pdfFiles?'COPY vendor/ ./vendor/\n':'')+'ENV BIND_ADDRESS=0.0.0.0\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch(\'http://127.0.0.1:\'+(process.env.PORT||8080)+\'/ready\').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"\nCMD ["node","agent.cjs"]\n',
+ 'Dockerfile':(code||browsing?'FROM node:22-bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends '+[code?'xz-utils':'',browsing?'chromium fonts-liberation':''].filter(Boolean).join(' ')+' && rm -rf /var/lib/apt/lists/*\n'+(browsing?'# The container isolates Chromium, whose own sandbox cannot start in most container services.\nENV BROWSER_PATH=/usr/bin/chromium BROWSER_NO_SANDBOX=1\n':'')+'WORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html '+(code?'sandbox-install.cjs ':'')+'./\n'+(code?'RUN node sandbox-install.cjs\n':''):'FROM node:22-alpine\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html ./\n')+(pdfFiles?'COPY vendor/ ./vendor/\n':'')+'ENV BIND_ADDRESS=0.0.0.0\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch(\'http://127.0.0.1:\'+(process.env.PORT||8080)+\'/ready\').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"\nCMD ["node","agent.cjs"]\n',
  'compose.yaml':'services:\n  agent:\n    build: .\n    restart: unless-stopped\n    env_file: .env\n    environment:\n      BIND_ADDRESS: "0.0.0.0"\n    ports:\n      - "127.0.0.1:8080:8080"\n    volumes:\n      - ./data:/app/data\n    stop_grace_period: 40s\n  https:\n    image: caddy:2\n    profiles: ["https"]\n    restart: unless-stopped\n    environment:\n      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}\n    depends_on: [agent]\n    ports:\n      - "80:80"\n      - "443:443"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - caddy-data:/data\nvolumes:\n  caddy-data:\n',
  'Caddyfile':'# Serves the agent over HTTPS with an automatic certificate. Set DOMAIN in .env.\n{$DOMAIN} {\n\treverse_proxy agent:8080\n}\n'}
 }
@@ -351,7 +357,7 @@ async function publishPanel({project,requirements,online,body,status,action,acti
    return
  }
  try{
-   const cloud=requirements.filter(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','STUDIO_HTTP_HOSTS'].includes(k)&&!k.startsWith('STUDIO_HTTP_KEY_'))
+   const cloud=requirements.filter(k=>![...localServices,'STUDIO_HTTP_HOSTS'].includes(k)&&!k.startsWith('STUDIO_HTTP_KEY_'))
    if(online.length||cloud.length)body.insertAdjacentHTML('beforeend','<p class="scopeNotice">'+(cloud.length?'Chats use the keys remembered on this computer and are billed to those accounts. ':'')+(online.length?'Online tools send search terms or tool input to their services. ':'')+'Internet access is required.</p>')
    if(!await checkLocalRequirements(project,body,active))return
    const {items}=await releaseRequest({action:'list'})
@@ -456,7 +462,7 @@ function deploy(standalone){
  const agents=project.nodes.filter(n=>n.type==='agent')
  const notes=project.nodes.filter(n=>n.type==='knowledge')
  const origin=location.protocol==='file:'?'http://127.0.0.1:4180':location.origin
- const settings=requirements.map(k=>({STUDIO_MCP_TOOLS:'Approved read-only MCP tool names',STUDIO_MCP_URL:'MCP server URL',TAVILY_API_KEY:'Tavily web research key',HF_TOKEN:'Hugging Face token',OPENAI_API_KEY:'OpenAI API key',ANTHROPIC_API_KEY:'Claude API key',GEMINI_API_KEY:'Gemini API key',OPENROUTER_API_KEY:'OpenRouter API key',DEEPSEEK_API_KEY:'DeepSeek API key',LOCAL_MODEL_URL:'A local inference server on the remote host',LOCAL_TRANSCRIBE_URL:'A whisper.cpp server for audio (/inference)',LOCAL_IMAGE_URL:'A stable-diffusion.cpp server for images'}[k]))
+ const settings=requirements.map(k=>({STUDIO_MCP_TOOLS:'Approved read-only MCP tool names',STUDIO_MCP_URL:'MCP server URL',TAVILY_API_KEY:'Tavily web research key',HF_TOKEN:'Hugging Face token',OPENAI_API_KEY:'OpenAI API key',ANTHROPIC_API_KEY:'Claude API key',GEMINI_API_KEY:'Gemini API key',OPENROUTER_API_KEY:'OpenRouter API key',DEEPSEEK_API_KEY:'DeepSeek API key',LOCAL_MODEL_URL:'A local inference server on the remote host',LOCAL_TRANSCRIBE_URL:'A whisper.cpp server for audio (/inference)',LOCAL_EMBED_URL:'A llama.cpp embedding server for search by meaning',LOCAL_RERANK_URL:'A llama.cpp reranking server for search by meaning',LOCAL_IMAGE_URL:'A stable-diffusion.cpp server for images'}[k]))
  deployPanel(`<div id="deploySetup">
   <div class="deployTabs">${desktopPublishing()?'<button id="thisComputer">This computer</button>':''}<button id="fresh">New server</button><button id="existing">Existing server</button></div>
   <div id="destination"></div>
@@ -477,7 +483,7 @@ function deploy(standalone){
  $('includes').after(scheduleBox(clean=>{if(clean)project.schedules=clean;else delete project.schedules}))
  const status=$('deployStatus'),action=$('deployAction'),body=$('destination'),setup=$('deploySetup')
  const needs=settings.length?'<p><b>Set on the server</b> · '+settings.map(esc).join(', ')+'.</p>':'<p>Runs without provider keys.</p>'
- const cloud=requirements.some(k=>!['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k))
+ const cloud=requirements.some(k=>!localServices.includes(k))
  const online=project.nodes.filter(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(n.value))
  const warning=(online.length?'<p>Online tools receive their incoming text when run on the server · '+[...new Set(online.map(t=>esc(t.value)))].join(', ')+'.</p>':'')+(cloud?'<p>Each authorized chat may send data to the configured cloud providers and incur charges.</p>':'')
  let generation=0
@@ -589,7 +595,7 @@ function deploy(standalone){
  if($('thisComputer'))$('thisComputer').onclick=()=>select('desktop')
  $('fresh').onclick=()=>select(false)
  $('existing').onclick=()=>select(true)
- select(desktopPublishing()&&online.every(t=>['Paper search','News search','Web research'].includes(t.value))&&requirements.every(k=>['LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL'].includes(k))?'desktop':false)
+ select(desktopPublishing()&&online.every(t=>['Paper search','News search','Web research'].includes(t.value))&&requirements.every(k=>localServices.includes(k))?'desktop':false)
 }
 
 async function teamReleases(project){

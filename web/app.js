@@ -277,7 +277,7 @@ function draw(){
    return '<div class="node folded" style="left:'+n.x+'px;top:'+n.y+'px;width:'+width(n)+'px" id="n'+n.id+'"><button class="fold" data-expand="'+n.id+'">'+icon('Layers')+esc(n.foldName)+' · '+group.members.length+'</button><div class="summary">Click to expand</div></div>'
  }
  let k=n.type
- let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(n.value.trim().split(/\n\s*\n/).length):'Add text or files'):k==='memory'?'Whole conversation · compacted to fit':k==='action'?(n.value==='Email'?'Email to '+(n.to||'· add recipients'):n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection'):n.value
+ let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(n.value.trim().split(/\n\s*\n/).length):'Add text or files'):k==='memory'?(n.facts?'Whole conversation · remembers facts':'Whole conversation · compacted to fit'):k==='action'?(n.value==='Email'?'Email to '+(n.to||'· add recipients'):n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection'):n.value
  return `<div id="n${n.id}" data-id="${n.id}" class="node ${k} ${selected===n.id?'selected':''}" style="left:${n.x}px;top:${n.y}px;width:${width(n)}px">`+
  (k==='note'?esc(n.value):k==='agent'?agentCard(n):`<div class="nodeTop">${badge(k,21)}<strong>${esc(n.name)}</strong></div><div class="summary">${esc(desc)}</div>`)+
  (selected===n.id&&mode==='edit'&&(flowType(n)||n.type==='input')&&(n.type==='decision'||!graph.edges.some(([a,b])=>a===n.id&&!config(node(b))&&node(b)?.type!=='note'))?'<button class="insertStep" title="Add next step" aria-label="Add next step">'+icon('Plus',16)+'</button>':'')+
@@ -524,29 +524,6 @@ function acceptFields(n){
    (list.includes('audio')?'<label class="field">Transcribe with<select data-transcribe>'+[['Whisper small','On this computer · Whisper small'],['Whisper base','On this computer · Whisper base (faster)'],['OpenAI','OpenAI · gpt-transcribe']].map(([v,l])=>'<option value="'+v+'" '+((n.transcribe||'Whisper small')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><div id="speechStatus"></div>':'')+
    '</fieldset>'
 }
-// Whether the chosen Whisper model is on this computer, with Install and its progress; OpenAI needs only its key.
-async function speechStatus(n){
- const box=$('speechStatus'),id=n.transcribe||'Whisper small'
- if(!box)return
- if(id==='OpenAI'){box.innerHTML='<p class="modeHint">'+(hasKey('OpenAI')?'Uses your OpenAI key.':'Add an OpenAI key in Models.')+' Deployments use OPENAI_API_KEY.</p>';return}
- if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">Whisper runs in the Windows edition. Deployments use LOCAL_TRANSCRIBE_URL.</p>';return}
- const ask=action=>fetch('/speech',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,id})}).then(r=>r.json())
- let s
- try{s=await ask('status')}catch{box.innerHTML='<p class="modeHint">Start the latest Studio server to use Whisper.</p>';return}
- if(!$('speechStatus')||(n.transcribe||'Whisper small')!==id)return
- const m=s.models?.find(x=>x.id===id)
- if(s.error&&!s.job)box.innerHTML='<p class="danger">'+esc(s.error)+'</p>'
- else box.innerHTML=''
- if(!s.supported){box.innerHTML+='<p class="modeHint">Whisper on this computer needs Windows x64. Choose OpenAI.</p>';return}
- if(s.job){
-   box.innerHTML+='<p class="modeHint">'+esc(s.phase||'Installing')+' · '+Math.round(100*(s.done||0)/(s.total||1))+'%</p><button class="outline full" id="speechCancel">Cancel</button>'
-   $('speechCancel').onclick=()=>ask('cancel').then(()=>speechStatus(n))
-   setTimeout(()=>speechStatus(n),1000);return
- }
- if(m?.installed){box.innerHTML+='<p class="modeHint">'+esc(id)+' is installed on this computer. Deployments on a server use LOCAL_TRANSCRIBE_URL.</p>';return}
- box.innerHTML+='<p class="modeHint">'+esc(m?.label||'')+'</p><button class="outline full" id="speechInstall">'+icon('Download',15)+'Install '+esc(id)+' · '+Math.round((m?.remaining||0)/1e6)+' MB</button>'
- $('speechInstall').onclick=()=>ask('install').then(r=>{if(r.error)toast(r.error);speechStatus(n)})
-}
 function returnFields(n){
  const list=Array.isArray(n.returns)?n.returns:['text','files'],auto=autonomousAgent()
  const needs=auto?'':'<small>Needs an autonomous agent</small>'
@@ -559,27 +536,50 @@ function returnFields(n){
    '</fieldset>'+
    '<button class="outline full" id="designPageOut">'+icon('Pencil',14)+'Customize the chat page</button>'
 }
-// Whether Z-Image Turbo is on this computer, with Install and its progress; OpenAI and Gemini need only their key.
-async function imageStatus(n){
- const box=$('imageStatus'),engine=['OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
+// Whether an on-device helper (Whisper, Z-Image Turbo, search by meaning) is on this computer, with Install and its
+// progress. o names its box, its server route and request, the model in the status reply, and the deployment setting.
+async function helperStatus(o){
+ const box=$(o.box)
  if(!box)return
- if(engine!=='Z-Image Turbo'){box.innerHTML='<p class="modeHint">'+(hasKey(engine)?'Uses your '+engine+' key. ':'Add a '+engine+' key in Models. ')+'Deployments use '+(engine==='OpenAI'?'OPENAI_API_KEY':'GEMINI_API_KEY')+'.</p>';return}
- if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">Z-Image Turbo runs in the Windows edition. Deployments use LOCAL_IMAGE_URL.</p>';return}
- const ask=action=>fetch('/imagegen',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})}).then(r=>r.json())
+ const again=()=>helperStatus(o),Name=o.name[0].toUpperCase()+o.name.slice(1)
+ if(location.protocol==='file:'||teamSession){box.innerHTML='<p class="modeHint">'+esc(Name)+' runs in the Windows edition. Deployments use '+o.deploy+'.</p>';return}
+ const ask=action=>fetch(o.route,{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,...o.body})}).then(r=>r.json())
  let s
- try{s=await ask('status')}catch{box.innerHTML='<p class="modeHint">Start the latest Studio server to create images on this computer.</p>';return}
- if(!$('imageStatus'))return
- const m=s.models?.[0]
+ try{s=await ask('status')}catch{box.innerHTML='<p class="modeHint">Start the latest Studio server to use '+esc(o.name)+'.</p>';return}
+ if(!$(o.box)||!o.current())return
+ const m=o.model(s)
  box.innerHTML=s.error&&!s.job?'<p class="danger">'+esc(s.error)+'</p>':''
- if(!s.supported){box.innerHTML+='<p class="modeHint">Z-Image Turbo needs Windows x64. Choose OpenAI or Gemini.</p>';return}
+ if(!s.supported){box.innerHTML+='<p class="modeHint">'+o.unsupported+'</p>';return}
  if(s.job){
-   box.innerHTML+='<p class="modeHint">'+esc(s.phase||'Installing')+' · '+Math.round(100*(s.done||0)/(s.total||1))+'%</p><button class="outline full" id="imageCancel">Cancel</button>'
-   $('imageCancel').onclick=()=>ask('cancel').then(()=>imageStatus(n))
-   setTimeout(()=>imageStatus(n),1000);return
+   box.innerHTML+='<p class="modeHint">'+esc(s.phase||'Installing')+' · '+Math.round(100*(s.done||0)/(s.total||1))+'%</p><button class="outline full" data-helper="cancel">Cancel</button>'
+   box.querySelector('[data-helper=cancel]').onclick=()=>ask('cancel').then(again)
+   setTimeout(again,1000);return
  }
- if(m?.installed){box.innerHTML+='<p class="modeHint">Z-Image Turbo is installed on this computer. Deployments on a server use LOCAL_IMAGE_URL.</p>';return}
- box.innerHTML+='<p class="modeHint">'+esc(m?.label||'')+'</p><button class="outline full" id="imageInstall">'+icon('Download',15)+'Install Z-Image Turbo · '+(Math.round((m?.remaining||0)/1e8)/10)+' GB</button>'
- $('imageInstall').onclick=()=>ask('install').then(r=>{if(r.error)toast(r.error);imageStatus(n)})
+ if(m?.installed){box.innerHTML+='<p class="modeHint">'+esc(Name)+' is installed on this computer. Deployments on a server use '+o.deploy+'.</p>';return}
+ const left=m?.remaining||0,size=left>=1e9?Math.round(left/1e8)/10+' GB':Math.round(left/1e6)+' MB'
+ box.innerHTML+=(m?.label?'<p class="modeHint">'+esc(m.label)+'</p>':'')+'<button class="outline full" data-helper="install">'+icon('Download',15)+'Install '+esc(o.name)+' · '+size+'</button>'
+ box.querySelector('[data-helper=install]').onclick=()=>ask('install').then(r=>{if(r.error)toast(r.error);again()})
+}
+// The chosen Whisper model; OpenAI needs only its key.
+function speechStatus(n){
+ const box=$('speechStatus'),id=n.transcribe||'Whisper small'
+ if(box&&id==='OpenAI'){box.innerHTML='<p class="modeHint">'+(hasKey('OpenAI')?'Uses your OpenAI key.':'Add an OpenAI key in Models.')+' Deployments use OPENAI_API_KEY.</p>';return}
+ helperStatus({box:'speechStatus',route:'/speech',body:{id},name:id,deploy:'LOCAL_TRANSCRIBE_URL',unsupported:'Whisper on this computer needs Windows x64. Choose OpenAI.',
+   model:s=>s.models?.find(x=>x.id===id),current:()=>(n.transcribe||'Whisper small')===id})
+}
+// Z-Image Turbo; OpenAI and Gemini need only their key.
+function imageStatus(n){
+ const box=$('imageStatus'),engine=['OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
+ if(box&&engine!=='Z-Image Turbo'){box.innerHTML='<p class="modeHint">'+(hasKey(engine)?'Uses your '+engine+' key. ':'Add a '+engine+' key in Models. ')+'Deployments use '+(engine==='OpenAI'?'OPENAI_API_KEY':'GEMINI_API_KEY')+'.</p>';return}
+ helperStatus({box:'imageStatus',route:'/imagegen',body:{},name:'Z-Image Turbo',deploy:'LOCAL_IMAGE_URL',unsupported:'Z-Image Turbo needs Windows x64. Choose OpenAI or Gemini.',
+   model:s=>s.models?.[0],current:()=>!['OpenAI','Gemini'].includes(n.draw)})
+}
+// Search by meaning: the embedding and reranking models on this computer.
+function searchStatus(n){
+ const box=$('searchStatus')
+ if(box&&n.search!=='meaning'){box.innerHTML='<p class="modeHint">Finds passages that use the words of the question. By meaning also finds other wording and other languages.</p>';return}
+ helperStatus({box:'searchStatus',route:'/search',body:{},name:'search by meaning',deploy:'LOCAL_EMBED_URL and LOCAL_RERANK_URL',unsupported:'Search by meaning on this computer needs Windows x64. Choose keyword search.',
+   model:s=>({installed:s.installed,remaining:s.remaining,label:'Also finds other wording and other languages, with two small models on this computer.'}),current:()=>n.search==='meaning'})
 }
 function show(id,details=true){
  const previousWidth=rect().width
@@ -604,8 +604,8 @@ function show(id,details=true){
  }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p>'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="primary full">Edit and test steps</button>'
  else if(k==='decision'||k==='tool'||k==='skill'||k==='approval')html+=workflowFields(n)
  else if(k==='action')html+=actionFields(n)
- else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents<input id="upload" type="file" multiple accept=".txt,.md,.pdf,.docx"></label><div id="sourceBox"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
- else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><div id="memorySettings"></div>'
+ else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents<input id="upload" type="file" multiple accept=".txt,.md,.pdf,.docx"></label><div id="sourceBox"></div><label class="field">Search<select id="searchMode"><option value="keywords">By keywords</option><option value="meaning"'+(n.search==='meaning'?' selected':'')+'>By meaning</option></select></label><div id="searchStatus"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
+ else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><label class="check"><input type="checkbox" data-block="facts" '+(n.facts?'checked':'')+'><span>Remember facts the person shares, across chats<small class="hint"> · Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.</small></span></label><div id="memorySettings"></div>'
  else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
  p.innerHTML=dockedHeading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
@@ -938,6 +938,7 @@ function bindOptions(n,p){
  }
  p.querySelectorAll('[data-block]').forEach(b=>b.onchange=()=>{
    checkpoint();n[b.dataset.block]=b.checked;save()
+   if(b.dataset.block==='facts')memorySettings(n)
    if(b.dataset.block==='teamMemory'){
      if(!b.checked)try{localStorage.removeItem(teamKey(graph,n))}catch{}
      show(n.id)
@@ -954,11 +955,19 @@ function bindOptions(n,p){
    $('refold').onclick=()=>{checkpoint();members.forEach(m=>delete m.expanded);show();fit()}
    $('ungroup').onclick=()=>{checkpoint();members.forEach(m=>{delete m.foldName;delete m.foldId;delete m.expanded});show(n.id);fit()}
  }
- if($('searchTest'))$('searchTest').onclick=()=>{
-   const q=$('searchTerms').value.trim()
+ if($('searchMode')){
+   $('searchMode').onchange=()=>{checkpoint();if($('searchMode').value==='meaning')n.search='meaning';else delete n.search;save();searchStatus(n)}
+   searchStatus(n)
+ }
+ if($('searchTest'))$('searchTest').onclick=async()=>{
+   const q=$('searchTerms').value.trim(),box=$('searchHits')
    if(!q)return $('searchTerms').focus()
-   const hits=createWorkflow(graph).retrieve([n],q)
-   $('searchHits').innerHTML=hits.map(hit=>'<p><b>'+esc(hit.source)+'</b></p><pre class="previewText">'+esc(hit.text)+'</pre>').join('')||'<p>No matches. Try another phrase.</p>'
+   let hits
+   try{
+     if(n.search==='meaning'){box.innerHTML='<p class="modeHint">Searching…</p>';hits=await searchDocuments(knowledgePassages([n]),q)}
+     else hits=createWorkflow(graph).retrieve([n],q)
+   }catch(e){box.innerHTML='<p class="danger">'+esc(e.message)+'</p>';return}
+   box.innerHTML=hits.map(hit=>'<p><b>'+esc(hit.source)+'</b></p><pre class="previewText">'+esc(hit.text)+'</pre>').join('')||'<p>No matches. Try another phrase.</p>'
  }
 }
 function connectionPanel(index){

@@ -22,7 +22,7 @@ Draw a workflow, give an agent a model and tools, test it, and share it with a l
 ## Why Sentinel Studio
 
 - **Local first.** Install an open model such as Gemma 4 or Qwen in one click and run agents on your own GPU. Cloud models (Claude, Gemini, OpenAI, DeepSeek, OpenRouter) are one key away when you want them.
-- **Agents that finish the job.** An autonomous agent plans, searches, downloads data, writes and runs Python in a sandbox, fixes its own errors and hands you the files. It can split a task among specialists that work in parallel.
+- **Agents that finish the job.** An autonomous agent plans, searches, downloads data, writes and runs Python in a sandbox, fixes its own errors and hands you the files. It can also use a web browser for pages that need clicks and forms, and asks you before it submits or buys anything. It can split a task among specialists that work in parallel.
 - **What you test is what you ship.** The Test panel and every deployment use the same settings, the same tools and the same limits. No surprises after you publish.
 - **You stay in control.** Every shell command asks first. Add a human approval step before anything is sent. Set call budgets, write test cases and step through a run block by block.
 - **Share in seconds.** Publish to your computer and open the agent from your phone with a private link, or download a server package with a chat page, an API and an MCP endpoint.
@@ -36,7 +36,7 @@ Draw a workflow, give an agent a model and tools, test it, and share it with a l
 | 📎 **Rich input** | Text, images, PDF files, CSV, Excel and Word files, and voice messages transcribed by Whisper on your computer or by OpenAI. You choose what each agent accepts. |
 | 🖼️ **Rich output** | Answers with tables and charts, downloadable files such as Excel reports, and images from Z-Image Turbo on your GPU, OpenAI or Gemini. |
 | 👥 **Teams of agents** | Run agents in parallel, route by topic with decisions, let a lead agent hand work to specialists, and fold a team into one block. |
-| 📚 **Knowledge** | Attach documents, folders and websites that stay in sync. Answers cite the passages they used. |
+| 📚 **Knowledge** | Attach documents, folders and websites that stay in sync. Search them by keywords, or by meaning across wording and languages. Answers cite the passages and pages they used. |
 | ✅ **Quality** | Test cases with exact or AI-judged checks, call and cost limits, run traces, and human approval steps. |
 | 🚀 **Deploy** | This computer (with a link for your network), a server package, schedules, webhooks and MCP. Email, Slack and webhook actions send results on. |
 
