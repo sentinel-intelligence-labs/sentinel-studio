@@ -4,8 +4,10 @@
 //   node scripts/package.cjs                 every package
 //   node scripts/package.cjs linux-x64 Team  only those
 //   node scripts/package.cjs --sign key.pem --notes "What changed"   also writes dist/release.json and its signature
+//   node scripts/package.cjs --sign key.ppk --no-build   signs the packages already in dist
 //   node scripts/package.cjs --verify        checks dist/release.json, its signature and every package
-// The signing key is Ed25519 (PEM) and is kept outside the repository; backend/updates.js holds its public key.
+// The signing key is Ed25519, kept outside the repository: a PuTTY .ppk file, an OpenSSH private key or PEM. A key
+// with a passphrase asks for it, or reads SIGNING_PASSPHRASE. backend/updates.js lists the public keys it may be.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib')
 const root=path.join(__dirname,'..'),cache=path.join(root,'.pilot-build'),dist=path.join(root,'dist')
 const {unzipEntry}=require('../web/runtime/workspace')
@@ -148,8 +150,10 @@ Lucide and PDF.js licenses.
 `
 }
 // release.json lists each desktop package with its size and SHA-256; release.json.sig signs those exact bytes.
-function signRelease(keyFile,notes){
- const {signManifest,verifyManifest}=require('../backend/updates')
+function signRelease(keyFile,notes,passphrase){
+ const {signManifest,verifyManifest,releasePrivateKey,releasePublicKey,releaseKeys}=require('../backend/updates')
+ const text=fs.readFileSync(keyFile,'utf8'),pub=releasePublicKey(releasePrivateKey(text,passphrase))
+ if(!releaseKeys.includes(pub))throw Error('This key ('+pub+') is not one Studio trusts. Add its public key to releaseKeys in backend/updates.js first.')
  const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version
  const files={}
  for(const edition of Object.keys(targets)){
@@ -160,7 +164,7 @@ function signRelease(keyFile,notes){
  }
  if(!Object.keys(files).length)throw Error('Build the packages first.')
  const bytes=Buffer.from(JSON.stringify({product:'sentinel-studio',version,date:new Date().toISOString(),notes:String(notes||'').slice(0,2000),files},null,1))
- const signature=signManifest(bytes,fs.readFileSync(keyFile,'utf8'))
+ const signature=signManifest(bytes,text,passphrase)
  verifyManifest(bytes,signature)
  fs.writeFileSync(path.join(dist,'release.json'),bytes)
  fs.writeFileSync(path.join(dist,'release.json.sig'),signature+'\n')
@@ -180,7 +184,23 @@ async function main(){
  const args=process.argv.slice(2)
  if(args.includes('--verify'))return verifyRelease()
  const option=name=>{const i=args.indexOf(name);if(i<0)return undefined;const v=args[i+1];args.splice(i,2);if(!v)throw Error(name+' needs a value.');return v}
- const key=option('--sign'),notes=option('--notes')
+ const key=option('--sign'),notes=option('--notes'),skip=args.includes('--no-build')
+ if(skip)args.splice(args.indexOf('--no-build'),1)
+ // A key with a passphrase: SIGNING_PASSPHRASE, else asked here without showing it, before the long build.
+ let passphrase=process.env.SIGNING_PASSPHRASE
+ if(key&&!passphrase)try{require('../backend/updates').releasePrivateKey(fs.readFileSync(key,'utf8'))}catch(e){
+   if(!/passphrase/i.test(e.message)||!process.stdin.isTTY)throw e
+   passphrase=await new Promise(resolve=>{
+     process.stdout.write('Passphrase for '+path.basename(key)+': ')
+     let typed='';process.stdin.setRawMode(true);process.stdin.resume();process.stdin.setEncoding('utf8')
+     const on=c=>{for(const ch of c){
+       if(ch==='\r'||ch==='\n'){process.stdin.setRawMode(false);process.stdin.pause();process.stdin.off('data',on);process.stdout.write('\n');return resolve(typed)}
+       if(ch==='\u0003'){process.stdout.write('\n');process.exit(130)}
+       typed=ch==='\u007f'||ch==='\b'?typed.slice(0,-1):typed+ch}}
+     process.stdin.on('data',on)
+   })
+ }
+ if(key&&skip)return signRelease(key,notes,passphrase)
  const asked=args
  const editions=[...Object.keys(targets),'Team'].filter(e=>!asked.length||asked.some(a=>e.toLowerCase()===a.toLowerCase()))
  if(!editions.length)throw Error('Choose from: '+[...Object.keys(targets),'Team'].join(', '))
@@ -189,7 +209,7 @@ async function main(){
    if(edition==='Team'&&!fs.existsSync(path.join(root,'pro','team.js'))){console.log('Skipping the team edition: Sentinel Studio Pro is not in the pro folder.');continue}
    await build(edition)
  }
- if(key)signRelease(key,notes)
+ if(key)signRelease(key,notes,passphrase)
 }
 module.exports={writeTarGz,writeZip,untarEntry,targets,signRelease}
 if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1})

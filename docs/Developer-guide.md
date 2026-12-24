@@ -229,11 +229,11 @@ The deployed agent's server follows the same pattern. `createAgentServer` in [ag
 ## Releasing
 
 1. Raise `version` in package.json.
-2. Build and sign: `node scripts/package.cjs --sign <path to release key> --notes "What changed"`. This writes the packages, `dist/release.json` (each package's size and SHA-256) and `dist/release.json.sig` (an Ed25519 signature of release.json).
+2. Build and sign: `node scripts/package.cjs --sign <path to release key> --notes "What changed"`. Add `--no-build` to sign the packages already in dist. A key with a passphrase is asked for it, or reads `SIGNING_PASSPHRASE`. The script refuses a key whose public key Studio does not list. This writes the packages, `dist/release.json` (each package's size and SHA-256) and `dist/release.json.sig` (an Ed25519 signature of release.json).
 3. Check them: `node scripts/package.cjs --verify`.
 4. Publish a GitHub release whose assets are the packages, release.json and release.json.sig. Studio reads `releases/latest/download/release.json`, so the newest release is the one installed copies get.
 
-The release key is an Ed25519 private key in PEM form, kept outside the repository and backed up offline; [backend/updates.js](../backend/updates.js) lists the public keys Studio accepts. To change keys, add the new public key in one release and sign with the new key from the next one. A company mirror serves the same files and sets `updateSource`. The packages are not code-signed by Apple or Microsoft: that needs the company's Developer ID and Authenticode certificates, so macOS and Windows still ask once before the first start.
+The release key is an Ed25519 private key, kept outside the repository and backed up offline: a PuTTY .ppk file (PuTTYgen, version 2 or 3, with or without a passphrase), an OpenSSH private key without a passphrase, or PEM; [backend/updates.js](../backend/updates.js) lists the public keys Studio accepts. To change keys, add the new public key in one release and sign with the new key from the next one. A company mirror serves the same files and sets `updateSource`. The packages are not code-signed by Apple or Microsoft: that needs the company's Developer ID and Authenticode certificates, so macOS and Windows still ask once before the first start.
 
 Studio puts an update in place when the launcher starts (backend/launcher.cjs), before its own files load, and keeps the files it replaced in `.update/previous` in the install folder. A new Node.js runtime waits as `runtime/node.new` until the launcher script swaps it. The launcher scripts themselves are not replaced by updates, since they are running; change them only in releases that ask people to download the package again. Copies run from a git checkout are never updated.
 

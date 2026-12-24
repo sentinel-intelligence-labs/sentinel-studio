@@ -88,3 +88,31 @@ test('the update settings are checked',()=>{
     assert.throws(()=>load(file),/https:\/\/ address ending in \//)
   }finally{fs.rmSync(file,{force:true})}
 })
+
+test('release keys are read from PuTTY .ppk files, OpenSSH files and PEM',()=>{
+  const {releasePrivateKey,releasePublicKey}=require('../backend/updates')
+  // PuTTY's own test keys (test/cryptsuite.py), without and with the passphrase test-passphrase.
+  const head='PuTTY-User-Key-File-2: ssh-ed25519\nEncryption: ENC\nComment: ed25519-key-20200105\nPublic-Lines: 2\nAAAAC3NzaC1lZDI1NTE5AAAAIHJCszOHaI9X/yGLtjn22f0hO6VPMQDVtctkym6F\nJH1W\nPrivate-Lines: 1\n'
+  const clear=head.replace('ENC','none')+'AAAAIGvvIpl8jyqn8Xufkw6v3FnEGtXF3KWw55AP3/AGEBpY\nPrivate-MAC: 2a629acfcfbe28488a1ba9b6948c36406bc28422\n'
+  const locked=head.replace('ENC','aes256-cbc')+'4/jKlTgC652oa9HLVGrMjHZw7tj0sKRuZaJPOuLhGTvb25Jzpcqpbi+Uf+y+uo+Z\nPrivate-MAC: 5b1f6f4cc43eb0060d2c3e181bc0129343adba2b\n'
+  const want=Buffer.from('7242b33387688f57ff218bb639f6d9fd213ba54f3100d5b5cb64ca6e85247d56','hex').toString('base64')
+  assert.equal(releasePublicKey(releasePrivateKey(clear)),want)
+  assert.equal(releasePublicKey(releasePrivateKey(locked.replace(/\n/g,'\r\n'),'test-passphrase')),want)
+  assert.throws(()=>releasePrivateKey(locked),/has a passphrase/)
+  assert.throws(()=>releasePrivateKey(locked,'wrong'),/Wrong passphrase/)
+  const m=Buffer.from(JSON.stringify({product:'sentinel-studio',version:'1.0.0',files:{}}))
+  assert.equal(verifyManifest(m,signManifest(m,clear),[want]).version,'1.0.0')
+  // An OpenSSH private key file, laid out as ssh-keygen writes it, for a key made here.
+  const pair=crypto.generateKeyPairSync('ed25519'),seed=pair.privateKey.export({format:'der',type:'pkcs8'}).subarray(-32),pub=Buffer.from(releasePublicKey(pair.privateKey),'base64')
+  const str=b=>{const n=Buffer.alloc(4);n.writeUInt32BE(b.length);return Buffer.concat([n,Buffer.from(b)])},u32=v=>{const n=Buffer.alloc(4);n.writeUInt32BE(v);return n}
+  const pubBlob=Buffer.concat([str('ssh-ed25519'),str(pub)])
+  let inner=Buffer.concat([u32(7),u32(7),str('ssh-ed25519'),str(pub),str(Buffer.concat([seed,pub])),str('test')])
+  inner=Buffer.concat([inner,Buffer.from([1,2,3,4,5,6,7].slice(0,(8-inner.length%8)%8))])
+  const body=Buffer.concat([Buffer.from('openssh-key-v1\0','latin1'),str('none'),str('none'),str(''),u32(1),str(pubBlob),str(inner)]).toString('base64')
+  const openssh='-----BEGIN OPENSSH PRIVATE KEY-----\n'+body.match(/.{1,70}/g).join('\n')+'\n-----END OPENSSH PRIVATE KEY-----\n'
+  assert.equal(releasePublicKey(releasePrivateKey(openssh)),pub.toString('base64'))
+  assert.throws(()=>releasePrivateKey(openssh.replace(body.match(/.{1,70}/g).join('\n'),Buffer.concat([Buffer.from('openssh-key-v1\0','latin1'),str('aes256-ctr'),str('bcrypt'),str(''),u32(1),str(pubBlob),str(inner)]).toString('base64'))),/has a passphrase/)
+  assert.throws(()=>releasePrivateKey(head.replace('ssh-ed25519','ssh-rsa')),/Ed25519/)
+  const pem=crypto.generateKeyPairSync('ed25519').privateKey
+  assert.equal(releasePublicKey(releasePrivateKey(pem.export({format:'pem',type:'pkcs8'}))),releasePublicKey(pem))
+})

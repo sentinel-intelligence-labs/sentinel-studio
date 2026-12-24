@@ -7,7 +7,7 @@
 // downloading; STUDIO_UPDATE_URL points at another folder that serves release.json.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib')
 // Ed25519 public keys (raw 32 bytes, base64). A new key is added here one release before the old one is retired.
-const releaseKeys=['7ICAozYRC+v8G0cbXNeqGtrm5hWTA7wCY3cO/HJomq0=']
+const releaseKeys=['UaxgQ0qu6myKBQ70eD5xpfros3+6O4tYmXivD8Y55VE=']
 const defaultSource='https://github.com/sentinel-intelligence-labs/sentinel-studio/releases/latest/download/'
 const editions={'win32-x64':'Windows-x64','darwin-arm64':'macOS-arm64','darwin-x64':'macOS-x64','linux-x64':'Linux-x64','linux-arm64':'Linux-arm64'}
 // Files the launcher scripts and the runtime need; they are swapped by the launcher, not copied over while running.
@@ -31,7 +31,64 @@ function verifyManifest(bytes,signature,keys=releaseKeys){
  if(m.product!=='sentinel-studio'||!/^\d+\.\d+\.\d+$/.test(m.version||'')||!m.files||typeof m.files!=='object')throw Error('The update description is not valid.')
  return m
 }
-function signManifest(bytes,privatePem){return crypto.sign(null,bytes,crypto.createPrivateKey(privatePem)).toString('base64')}
+function signManifest(bytes,keyText,passphrase){return crypto.sign(null,bytes,releasePrivateKey(keyText,passphrase)).toString('base64')}
+// The raw public key (base64) of a private key, as releaseKeys lists it.
+function releasePublicKey(key){return crypto.createPublicKey(key).export({format:'der',type:'spki'}).subarray(-32).toString('base64')}
+
+// An Ed25519 signing key from the file it is kept in: PEM (PKCS#8), an OpenSSH private key without a passphrase, or a
+// PuTTY .ppk file (version 2 or 3, with or without a passphrase).
+function releasePrivateKey(text,passphrase){
+ text=String(text||'').replace(/\r/g,'')
+ const fromSeed=seed=>crypto.createPrivateKey({key:Buffer.concat([Buffer.from('302e020100300506032b657004220420','hex'),seed]),format:'der',type:'pkcs8'})
+ const reader=buf=>{let at=0;return {u32(){const v=buf.readUInt32BE(at);at+=4;return v},bytes(){const n=this.u32();if(at+n>buf.length)throw Error('The key file is damaged.');const v=buf.subarray(at,at+n);at+=n;return v}}}
+ if(/-----BEGIN OPENSSH PRIVATE KEY-----/.test(text)){
+   const buf=Buffer.from(text.replace(/-----[^-]+-----/g,'').replace(/\s+/g,''),'base64')
+   if(buf.subarray(0,15).toString('latin1')!=='openssh-key-v1\0')throw Error('This is not an OpenSSH private key.')
+   const r=reader(buf.subarray(15))
+   const cipher=r.bytes().toString();r.bytes();r.bytes()
+   if(cipher!=='none')throw Error('This OpenSSH key has a passphrase, which this script cannot open. Load it in PuTTYgen and save it as a .ppk file (a passphrase is fine there), or sign with a copy that has none.')
+   if(r.u32()!==1)throw Error('The key file holds more than one key.');r.bytes()
+   const p=reader(r.bytes());p.u32();p.u32()
+   if(p.bytes().toString()!=='ssh-ed25519')throw Error('Release keys are Ed25519 keys.')
+   p.bytes();return fromSeed(p.bytes().subarray(0,32))
+ }
+ const ppk=/^PuTTY-User-Key-File-(\d): (.+)$/m.exec(text)
+ if(ppk){
+   const field=name=>(new RegExp('^'+name+': (.*)$','m').exec(text)||[])[1]
+   const lines=name=>{const at=text.split('\n').findIndex(l=>l.startsWith(name+'-Lines: '));if(at<0)throw Error('The key file is damaged.');const n=Number(text.split('\n')[at].split(': ')[1]);return Buffer.from(text.split('\n').slice(at+1,at+1+n).join(''),'base64')}
+   if(ppk[2].trim()!=='ssh-ed25519')throw Error('Release keys are Ed25519 keys; this is a '+ppk[2].trim()+' key.')
+   const version=Number(ppk[1]),encryption=field('Encryption')
+   const pub=lines('Public'),pubKey=reader(pub);pubKey.bytes();const want=pubKey.bytes()
+   let blob=lines('Private')
+   if(encryption!=='none'){
+     if(encryption!=='aes256-cbc')throw Error('This .ppk file uses an encryption this script does not know.')
+     if(!passphrase)throw Error('This key has a passphrase. Set SIGNING_PASSPHRASE, or enter it when asked.')
+     let key,iv
+     if(version===3){
+       const kind={Argon2id:'argon2id',Argon2i:'argon2i',Argon2d:'argon2d'}[field('Key-Derivation')]
+       if(!kind||typeof crypto.argon2Sync!=='function')throw Error('Opening this .ppk file needs Node.js 24.7 or newer.')
+       const out=crypto.argon2Sync(kind,{message:Buffer.from(passphrase,'utf8'),nonce:Buffer.from(field('Argon2-Salt'),'hex'),parallelism:Number(field('Argon2-Parallelism')),tagLength:80,memory:Number(field('Argon2-Memory')),passes:Number(field('Argon2-Passes'))})
+       key=out.subarray(0,32);iv=out.subarray(32,48)
+     }else{
+       const part=n=>crypto.createHash('sha1').update(Buffer.from([0,0,0,n])).update(passphrase,'utf8').digest()
+       key=Buffer.concat([part(0),part(1)]).subarray(0,32);iv=Buffer.alloc(16)
+     }
+     const d=crypto.createDecipheriv('aes-256-cbc',key,iv);d.setAutoPadding(false)
+     blob=Buffer.concat([d.update(blob),d.final()])
+   }
+   // PuTTY keeps the private half as a number; the right reading is the one whose public key matches the file's.
+   let raw;try{raw=reader(blob).bytes()}catch{throw Error(encryption==='none'?'The key file is damaged.':'Wrong passphrase.')}
+   const be=raw.subarray(raw.findIndex(b=>b!==0)<0?raw.length:raw.findIndex(b=>b!==0))
+   for(const seed of [Buffer.concat([Buffer.from(be).reverse(),Buffer.alloc(32)]).subarray(0,32),Buffer.concat([Buffer.alloc(32),be]).subarray(-32)]){
+     const key=fromSeed(seed)
+     if(releasePublicKey(key)===want.toString('base64'))return key
+   }
+   throw Error(encryption==='none'?'The key file is damaged.':'Wrong passphrase.')
+ }
+ const key=crypto.createPrivateKey(text)
+ if(key.asymmetricKeyType!=='ed25519')throw Error('Release keys are Ed25519 keys.')
+ return key
+}
 
 // Every file of a package archive: [{name, data, mode}], with the top folder removed and unsafe paths refused.
 function archiveFiles(buf,format){
@@ -195,4 +252,4 @@ function updater({root=path.join(__dirname,'..'),mode='auto',source=defaultSourc
  }
  return {status,check:()=>once(check).then(status),download:()=>once(download),rollback,start}
 }
-module.exports={releaseKeys,compareVersions,verifyManifest,signManifest,archiveFiles,applyStaged,updater,currentVersion,editions}
+module.exports={releaseKeys,compareVersions,verifyManifest,signManifest,releasePrivateKey,releasePublicKey,archiveFiles,applyStaged,updater,currentVersion,editions}
