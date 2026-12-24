@@ -20,7 +20,8 @@ test('a denied command never runs, and an allowed one runs in the workspace fold
  const ran=await shell.run({command:kind==='powershell'?'(Get-Location).Path':'pwd -W 2>/dev/null || pwd',shell:kind})
  assert.equal(ran.error,false)
  assert.match(ran.content,/^Finished/)
- assert.equal(fs.realpathSync(ran.output.trim()).toLowerCase(),fs.realpathSync(cwd).toLowerCase())
+ // The native call expands Windows short names (C:\Users\RUNNER~1), which PowerShell reports in full.
+ assert.equal(fs.realpathSync.native(ran.output.trim()).toLowerCase(),fs.realpathSync.native(cwd).toLowerCase())
 })
 
 test('commands do not see Studio keys',{skip:!kind},async()=>{
