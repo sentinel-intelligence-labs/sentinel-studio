@@ -150,9 +150,31 @@ function deploymentSpec(source,depth=0){
  return {project,workflow,levels,requirements:[...requirements],...(autonomous.length?{autonomous:{code:autonomous.some(n=>n.code!==false),...(autonomous.some(n=>n.code!==false&&n.extensions?.packages)?{packages:true}:{}),...(autonomous.some(n=>n.extensions?.sources||n.extensions?.github)?{skills:true}:{}),...(autonomous.some(n=>n.extensions?.github)?{github:true}:{})}}:{})}
 }
 
+// Messages a chat adds to the autonomous task it is running, by run id, with the chat's owner. Shared like the
+// shell's approvals, so the chat's own POST finds them.
+function agentSteering(){return globalThis.studioAgentSteering??=new Map()}
+// The chat's own message for its running task: [status, reply].
+function steerTask(data,owner){
+ const entry=typeof data?.run==='string'&&agentSteering().get(data.run),text=typeof data?.text==='string'?data.text.trim().slice(0,8000):''
+ if(!entry||entry.owner!==owner)return [404,{error:'This task has ended. Send the message again to start a new one.'}]
+ if(!text)return [400,{error:'Write a message.'}]
+ if(entry.box.length>=20)return [429,{error:'The agent has not read your earlier messages yet.'}]
+ entry.box.push(text)
+ return [200,{ok:true}]
+}
 function chatStream(res,owner='local'){
  let last=0,lines=0,steps=0
  const write=o=>res.write(JSON.stringify(o)+'\n')
+ // An autonomous agent asks for added messages at each step; the first time, the chat page learns the run id.
+ let run=null
+ const inbox=()=>{
+   if(!run){
+     run={id:require('node:crypto').randomBytes(12).toString('hex'),owner,box:[]}
+     agentSteering().set(run.id,run);res.on('close',()=>agentSteering().delete(run.id))
+     write({act:'run',run:run.id})
+   }
+   return run.box.splice(0)
+ }
  const shown=n=>n&&!['input','output','note'].includes(n.type)
  const label=(n,text)=>(n?.name?n.name+' · ':'')+String(text).slice(0,200)
  const progress=(n,text)=>{
@@ -163,6 +185,7 @@ function chatStream(res,owner='local'){
  return {progress,overrides:{
    step:(n,text)=>{if(steps++<300)write({step:label(n,text)})},
    heard:list=>write({heard:list}),
+   inbox,
    begin:(n,event,active)=>{if(active&&shown(n))write({act:'start',id:n.id,name:String(n.name||n.type).slice(0,80),kind:n.type})},
    // The model writing (tokens so far), and code it runs: what went in, then what came out.
    thinking:(n,tokens)=>{if(shown(n))write({act:'think',id:n.id,tokens:Number(tokens)||0})},
@@ -220,6 +243,8 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
          // Whoever is chatting is asked (ask); a run with nobody to ask (schedule, webhook, app) gets 'unattended'. The
          // agent's Approvals setting decides when to ask, through the approve it gives the shell and the browser.
          ask:request=>state.live?.approve?state.live.approve(n,request):'unattended',
+         // What the person adds in the chat while the agent works.
+         inbox:()=>state.live?.inbox?.()||[],
          shell:({cwd,emit,signal,approve})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')}),
          // The browser on this server: the step that waits for Allow shows in the chat like a command.
          browser:spec.browserProfile?({signal,approve})=>(typeof createBrowser==='function'?createBrowser:require('./browser').createBrowser)({profile:spec.browserProfile,signal,
@@ -260,7 +285,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
    }
    state.hooks.generate=r=>generate(r,signal)
    state.hooks.lookupStarted=lookupStarted
-   state.live={activity,step:overrides?.step,begin:overrides?.begin,finish:overrides?.finish,thinking:overrides?.thinking,code:overrides?.code,approve:overrides?.approve}
+   state.live={activity,step:overrides?.step,begin:overrides?.begin,finish:overrides?.finish,thinking:overrides?.thinking,code:overrides?.code,approve:overrides?.approve,inbox:overrides?.inbox}
    state.hooks.signal=signal
    const {done,value}=await state.iterator.next(decision)
    if(!done){
@@ -536,9 +561,9 @@ function serverSettings(env){
  const budget=money('DAILY_BUDGET_USD'),clientBudget=money('CLIENT_DAILY_BUDGET_USD')
  const prices={}
  for(const entry of (env.MODEL_PRICES||'').split(',').map(s=>s.trim()).filter(Boolean)){
-   const m=entry.match(/^([^/=]+)\/([^=]+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/)
-   if(!m)throw Error('Write MODEL_PRICES as Provider/model=input/output in dollars per million tokens, such as Gemini/gemini-3-flash=0.3/2.5.')
-   prices[m[1].trim()+'/'+m[2].trim()]={input:Number(m[3]),output:Number(m[4])}
+   const m=entry.match(/^([^/=]+)\/([^=]+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/)
+   if(!m)throw Error('Write MODEL_PRICES as Provider/model=input/output, or input/output/cached input, in dollars per million tokens, such as Gemini/gemini-3-flash=0.3/2.5.')
+   prices[m[1].trim()+'/'+m[2].trim()]={input:Number(m[3]),output:Number(m[4]),...(m[5]!=null?{cached:Number(m[5])}:{})}
  }
  // FALLBACK_MODEL, written like claude:claude-haiku-5-5, answers when the main model's provider fails or is overloaded.
  const fallback=env.FALLBACK_MODEL?(()=>{
@@ -946,6 +971,8 @@ function createAgentServer(env,folder){
    if(req.url==='/speak')return speak(c,data,c.who)
    // Allow or Deny for a command the agent wants to run, from the chat that was asked.
    if(data?.action==='approve'){const [code,reply]=(typeof answerApproval==='function'?answerApproval:require('./shell').answerApproval)(data,c.who);return json(code,reply)}
+   // A message the chat adds to the task its agent is working on.
+   if(data?.action==='steer'){const [code,reply]=steerTask(data,c.who);return json(code,reply)}
    const [code,reply]=await converse(data,c.who,visitor?req.headers.origin:undefined,res,data.stream===true,req.headers.traceparent,m=>c.usage=m)
    return json(code,reply)
  })

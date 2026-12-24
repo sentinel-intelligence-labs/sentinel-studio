@@ -3,11 +3,12 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {runAutonomous}=require('../web/runtime/autonomy')
 const {agentTurn,agentMessages,agentReply}=require('../web/runtime/remote')
 
-// A scripted model: each turn returns the next reply and records what it was sent.
-function scripted(replies){
- const seen=[]
- const turn=async r=>{seen.push(structuredClone({conversation:r.conversation,tools:r.tools.map(t=>t.name),instructions:r.instructions}));const next=replies.shift();return typeof next==='function'?next(r):next}
- return {turn,seen}
+// A scripted model: each turn returns the next reply and records what it was sent. Compaction summaries are answered
+// apart (summary: a text, or an Error to throw) and recorded in summaries.
+function scripted(replies,summary='Summary of the earlier steps.'){
+ const seen=[],summaries=[]
+ const turn=async r=>{if(r.instructions===runAutonomous.summaryInstructions){summaries.push(r.conversation[0].content);if(summary instanceof Error)throw summary;return {text:summary}};seen.push(structuredClone({conversation:r.conversation,tools:r.tools.map(t=>t.name),instructions:r.instructions}));const next=replies.shift();return typeof next==='function'?next(r):next}
+ return {turn,seen,summaries}
 }
 const call=(name,input,id=name)=>({id,name,input})
 function memoryFiles(){
@@ -33,10 +34,10 @@ test('a check that fixes a file replaces the draft answer',async()=>{
  assert.match(seen[4].conversation.at(-1).content,/propose_skill/)
 })
 
-test('pages are read for what the agent looks for, and old pages are cut once the conversation is long',async()=>{
+test('pages are read for what the agent looks for, and a full context summarises the older steps once',async()=>{
  const asked=[]
  const page='P'.repeat(9000)
- const {turn,seen}=scripted([
+ const {turn,seen,summaries}=scripted([
    {text:'',calls:[call('fetch_url',{url:'https://a.example/list',save_as:'',look_for:'2004 laureates'},'f1')]},
    {text:'',calls:[call('fetch_url',{url:'https://b.example/',save_as:'',look_for:''},'f2')]},
    {text:'',calls:[call('fetch_url',{url:'https://c.example/',save_as:'',look_for:''},'f3')]},
@@ -44,15 +45,31 @@ test('pages are read for what the agent looks for, and old pages are cut once th
    {text:'Done.',calls:[]}
  ])
  const caps={files:memoryFiles(),readPage:async(url,focus)=>{asked.push(focus);return {answer:page,shortened:true}}}
- await runAutonomous({task:'Count laureates',turn,caps,limits:{pages:20000,review:false}})
+ await runAutonomous({task:'Count laureates',turn,caps,limits:{context:20000,review:false}})
  assert.equal(asked[0],'2004 laureates')
- const last=seen.at(-1).conversation.filter(m=>m.role==='tool').map(m=>m.results[0].content)
+ // Until the context is full each request starts with the one before it, so a provider's prompt cache can reuse it.
+ const prefix=(a,b)=>JSON.stringify(b.conversation).startsWith(JSON.stringify(a.conversation).slice(0,-1))
+ assert.ok(prefix(seen[0],seen[1])&&prefix(seen[1],seen[2]))
+ // Then the older rounds became one summary in the task message, and the last two rounds stayed whole.
+ assert.equal(summaries.length,1)
+ assert.match(summaries[0],/Count laureates[\s\S]*a\.example/)
+ const last=seen.at(-1).conversation
+ assert.match(last[0].content,/^Count laureates[\s\S]*<earlier-work>[\s\S]*Summary of the earlier steps\./)
+ const pages=last.filter(m=>m.role==='tool').map(m=>m.results[0].content)
+ assert.equal(pages.length,2)
+ assert.ok(pages.every(p=>p.length>8000))
  // A shortened page says how to get all of it.
- assert.match(last[3],/Save it with save_as/)
- // The first pages were cut after newer rounds; the last two rounds stay whole.
- assert.match(last[0],/page shortened after you read it/)
- assert.ok(last[0].length<1400)
- assert.ok(last[2].length>8000&&last[3].length>8000)
+ assert.match(pages[1],/Save it with save_as/)
+})
+
+test('when the summary fails, older pages keep their start and end',async()=>{
+ const page='S'.repeat(4500)+'E'.repeat(4500)
+ const {turn,seen}=scripted(['a','b','c','d'].map(x=>({text:'',calls:[call('fetch_url',{url:'https://'+x+'.example/',save_as:'',look_for:''},x)]})).concat({text:'Done.',calls:[]}),Error('offline'))
+ await runAutonomous({task:'Read pages',turn,caps:{files:memoryFiles(),readPage:async()=>({answer:page})},limits:{context:20000,review:false}})
+ const pages=seen.at(-1).conversation.filter(m=>m.role==='tool').map(m=>m.results[0].content)
+ assert.equal(pages.length,4)
+ assert.match(pages[0],/^S+\n… \(\d+ characters cut after you read it; open the page again if you need more\) …\nE+$/)
+ assert.ok(pages[2].length>8000&&pages[3].length>8000)
 })
 
 test('agents whose code can use the web are told how',async()=>{
@@ -159,25 +176,25 @@ test('the step limit ends with a summary turn and Studio tools are discoverable'
  assert.equal(result.answer,'Summary: converted.')
 })
 
-test('long tool outputs are shortened as the conversation grows',async()=>{
+test('without a summary, long tool outputs keep their start and end as the conversation grows',async()=>{
  const big='x'.repeat(5000)
  const replies=Array.from({length:8},(_, i)=>({calls:[call('read_file',{path:'big'+i+'.txt',start_line:1},'r'+i)]}))
  replies.push({text:'ok',calls:[]})
  const files=memoryFiles();for(let i=0;i<8;i++)files.write('big'+i+'.txt',big)
- const {turn,seen}=scripted(replies)
+ const {turn,seen}=scripted(replies,Error('offline'))
  await runAutonomous({task:'x',turn,caps:{files},limits:{context:12000,review:false}})
  const results=seen.at(-1).conversation.filter(m=>m.role==='tool').map(m=>m.results[0].content.length)
  assert.ok(results[0]<500&&results.at(-1)>4000,'oldest shortened, newest whole: '+results)
 })
 
-test('long code the model sent earlier is shortened too, in the provider copy as well',async()=>{
+test('without a summary, long code the model sent earlier is shortened too, in the provider copy as well',async()=>{
  const code='print(1)\n'.repeat(600)
  const replies=Array.from({length:8},(_, i)=>{
    const input={path:'s'+i+'.py',content:code}
    return {calls:[call('write_file',input,'w'+i)],raw:{role:'assistant',content:null,tool_calls:[{id:'w'+i,type:'function',function:{name:'write_file',arguments:JSON.stringify(input)},extra_content:{google:{thought_signature:'sig'+i}}}]}}
  })
  replies.push({text:'ok',calls:[]})
- const {turn,seen}=scripted(replies)
+ const {turn,seen}=scripted(replies,Error('offline'))
  await runAutonomous({task:'x',turn,caps:{files:memoryFiles()},limits:{context:20000,review:false}})
  const sent=seen.at(-1).conversation.filter(m=>m.role==='assistant')
  assert.ok(sent[0].calls[0].input.content.length<500&&sent.at(-1).calls[0].input.content.length>5000)
@@ -378,4 +395,36 @@ test('a picture the answer embeds by file name shows with the download links, no
  const result=await runAutonomous({task:'Chart revenue',turn,caps:{files,fileUrl:name=>'/agent-files/x/'+name},emit:()=>{}})
  assert.equal(result.answer,'Services grew most.\n\nLogo above.')
  assert.equal(result.files[0].name,'chart.png')
+})
+
+test('read-only calls of one step run together, a call that writes runs alone, and results keep the model\'s order',async()=>{
+ const log=[]
+ const files=memoryFiles(),write=files.write
+ files.write=(name,data)=>{log.push('write '+name);return write(name,data)}
+ const search=async q=>{log.push('start '+q);await new Promise(r=>setTimeout(r,q==='one'?40:10));log.push('end '+q);return {answer:'found '+q,sources:[]}}
+ const {turn,seen}=scripted([
+   {calls:[call('web_search',{query:'one'},'s1'),call('web_search',{query:'two'},'s2'),call('write_file',{path:'n.txt',content:'x'},'w'),call('web_search',{query:'three'},'s3')]},
+   {text:'Done.',calls:[]}
+ ])
+ await runAutonomous({task:'x',turn,caps:{files,search},limits:{review:false}})
+ // one and two overlap; the write waits for both; three starts after the write.
+ assert.deepEqual(log,['start one','start two','end two','end one','write n.txt','start three','end three'])
+ assert.deepEqual(seen[1].conversation.at(-1).results.map(r=>r.id),['s1','s2','w','s3'])
+})
+
+test('messages the person adds while the agent works reach it at the next step, also when it was about to finish',async()=>{
+ const box=[],events=[]
+ const {turn,seen}=scripted([
+   r=>{box.push('Use metres, not feet');return {calls:[call('list_files',{},'l')]}},
+   r=>{box.push('Also give the total');return {text:'The heights in metres.',calls:[]}},
+   {text:'The heights in metres, and the total.',calls:[]}
+ ])
+ const result=await runAutonomous({task:'List the heights',turn,caps:{files:memoryFiles()},limits:{review:false},inbox:()=>box.splice(0),emit:e=>events.push(e)})
+ // The first joins the tool result the model has not seen yet; the start of the conversation is unchanged.
+ assert.match(seen[1].conversation.at(-1).results[0].content,/The person added while you were working[\s\S]*- Use metres, not feet/)
+ assert.equal(seen[1].conversation[0].content,'List the heights')
+ // The second came with a finished answer, so the task went on.
+ assert.match(seen[2].conversation.at(-1).content,/- Also give the total/)
+ assert.equal(result.answer,'The heights in metres, and the total.')
+ assert.deepEqual(events.filter(e=>e.type==='steer').map(e=>e.text),['Use metres, not feet','Also give the total'])
 })

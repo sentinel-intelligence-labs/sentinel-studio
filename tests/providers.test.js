@@ -217,6 +217,22 @@ test('token usage is normalized and priced from list prices or overrides',()=>{
   assert.equal(usageCost('On device','Qwen/Qwen3.5-2B',null),0)
   assert.equal(usageCost('OpenAI','gpt-4.1-mini',{input:5,output:5}),null)
 })
+
+test('prompt cache reads count as input and are priced at the cached rate',()=>{
+  const {usageTokens,usageCost}=require('../web/runtime/remote')
+  // DeepSeek and OpenAI count cache hits inside the prompt; Claude reports them, and cache writes, beside it.
+  assert.deepEqual(usageTokens({prompt_tokens:1000,completion_tokens:10,prompt_cache_hit_tokens:800,prompt_cache_miss_tokens:200}),{input:1000,output:10,cached:800})
+  assert.deepEqual(usageTokens({prompt_tokens:1000,completion_tokens:10,prompt_tokens_details:{cached_tokens:600}}),{input:1000,output:10,cached:600})
+  assert.deepEqual(usageTokens({promptTokenCount:1000,candidatesTokenCount:10,cachedContentTokenCount:500}),{input:1000,output:10,cached:500})
+  assert.deepEqual(usageTokens({input_tokens:100,output_tokens:10,cache_read_input_tokens:900,cache_creation_input_tokens:0}),{input:1000,output:10,cached:900})
+  assert.deepEqual(usageTokens({input_tokens:100,output_tokens:10,cache_creation_input_tokens:900}),{input:1000,output:10,written:900})
+  // Claude: reads cost a tenth of input and writes a quarter more. Others use the cached price, else the input price.
+  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,cached:1e6}),0.2)
+  assert.equal(usageCost('Anthropic','claude-sonnet-5-5',{input:1e6,output:0,written:1e6}),2.5)
+  const prices={'DeepSeek/deepseek-chat':{input:0.5,output:2,cached:0.05}}
+  assert.equal(usageCost('DeepSeek','deepseek-chat',{input:1e6,output:0,cached:8e5},prices),0.14)
+  assert.equal(usageCost('DeepSeek','deepseek-chat',{input:1e6,output:0,cached:8e5},{'DeepSeek/deepseek-chat':{input:0.5,output:2}}),0.5)
+})
 test('OpenRouter takes its key as a bearer token and calls tools through its OpenAI-compatible API',async t=>{
   const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:null,tool_calls:[{type:'function',function:{name:'tool_2',arguments:'{"query":"x"}'}}]}}]}))
   const result=await chatCompletion({...base,provider:'OpenRouter',model:'anthropic/claude-opus-5.6',tools:toolList},'or-key',AbortSignal.timeout(1000))

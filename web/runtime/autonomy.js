@@ -3,7 +3,7 @@
 // fixes errors, shares files and may propose a reusable skill. Studio decides what each tool can reach; the model only
 // chooses which to call. Runs on the Studio server: no DOM and no browser globals, so a deployed agent can carry it.
 //
-// runAutonomous({task,history,instructions,turn,caps,limits,signal,emit,images}) → {answer,files,proposals,plan,turns}
+// runAutonomous({task,history,instructions,turn,caps,limits,signal,emit,images,inbox}) → {answer,files,proposals,plan,turns}
 // images: pictures or PDF files attached to the task, which go to the model with the task message.
 //   turn({conversation,tools,instructions,images}) → {text,calls:[{id,name,input}],raw,usage,stop}
 //   caps: search, readPage, download, files{list,read,write}, runPython, codeNote, catalog, runTool, skills
@@ -12,14 +12,19 @@ function runAutonomous(options){
  // window: the model's context window in tokens. The conversation budgets follow it, so a 16K local model and a
  // 1M cloud model both get as much as fits (about 2.4 characters per token, leaving room for tools and the reply).
  const window=Number(options.limits?.window)||0,room=window?Math.max(12000,Math.min(180000,Math.round(window*2.4))):180000
- const limits={turns:40,seconds:900,observation:Math.max(2000,Math.min(12000,Math.round(room/8))),context:room,pages:Math.min(40000,Math.round(room/2)),...options.limits}
+ const limits={turns:40,seconds:900,observation:Math.max(2000,Math.min(12000,Math.round(room/8))),context:room,working:Math.min(45000,room),...options.limits}
+ // The working budget: below the model's window, so a run does not resend a window's worth on every step, which costs
+ // more than compacting now and then even when the provider caches prompts, and far more on models without a cache.
+ const budget=Math.min(limits.context,limits.working||limits.context)
  const started=Date.now()
  // A provider error that means the request did not fit the model's context window.
  const transient=e=>e?.status>=500||/fetch failed|ECONNRESET|socket hang up|Local generation failed/i.test(String(e?.message||''))
  const tooLong=e=>/context.?(length|window|limit|size)|maximum context|prompt is too long|input is too long|too many (input )?tokens|reduce the length|shorten the input|exceeds? the (context|maximum)/i.test(String(e?.message||'')+' '+JSON.stringify(e?.data||'').slice(0,2000))&&(!e.status||e.status===400||e.status===413)
  let executed=0
  const files=[],proposals=[],plan={steps:[]},repeats=new Map(),lastResults=new Map()
- const clip=(text,max=limits.observation)=>{text=String(text??'');return text.length>max?text.slice(0,max)+'\n… ('+(text.length-max)+' more characters not shown)':text}
+ // A long text keeps its start and its end (errors, totals and last lines are usually there) around a note.
+ const middle=(text,max,note)=>{const head=Math.floor(max*0.7);return text.slice(0,head)+'\n… ('+(text.length-max)+' characters '+note+') …\n'+text.slice(text.length-(max-head))}
+ const clip=(text,max=limits.observation)=>{text=String(text??'');return text.length>max?middle(text,max,'not shown'):text}
  // Output longer than the limit is saved whole in the workspace, so the agent can search or read the rest.
  let saves=0
  const keep=(text,max,label)=>{
@@ -27,7 +32,7 @@ function runAutonomous(options){
    if(text.length<=max||!caps.files)return clip(text,max)
    const name='outputs/'+label+'-'+(++saves)+'.txt'
    try{caps.files.write(name,Buffer.from(text,'utf8'))}catch{return clip(text,max)}
-   return text.slice(0,max)+'\n… ('+(text.length-max)+' more characters saved in '+name+'. Better: change the code to print only what you need, such as the top results sorted or a total, rather than everything. You can also search the saved output with search_files.)'
+   return middle(text,max,'in the middle not shown; all of it is saved in '+name)+'\n(Better: change the code to print only what you need, such as the top results sorted or a total, rather than everything. You can also search the saved output with search_files.)'
  }
  const str=description=>({type:'string',description})
  const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
@@ -163,7 +168,11 @@ function runAutonomous(options){
        if(caps.readPdf&&data.subarray(0,5).toString('latin1')==='%PDF-')return name+' is a PDF file ('+size(data.length)+'). Read its text with read_pdf.'
        if(!textLike(data))return name+' is a binary file ('+size(data.length)+'). '+(caps.vision&&imageType(data)?'Look at it with view_image.':'Inspect it with code, for example openpyxl for Excel files.')
        const lines=data.toString('utf8').split(/\r?\n/),from=Math.max(1,Number(i.start_line)||1)
-       return clip(lines.slice(from-1).join('\n'))+(from>1?'':'\n\n('+lines.length+' lines)')
+       // Whole lines up to the observation limit, and where to go on: a window says which part of the file it is.
+       let shown='',to=from-1
+       while(to<lines.length&&shown.length+lines[to].length+1<=limits.observation)shown+=(to>=from?'\n':'')+lines[to++]
+       if(to===from-1&&to<lines.length){shown=clip(lines[to]);to++}
+       return shown+(to<lines.length?'\n\n(Lines '+from+'–'+to+' of '+lines.length+'. Read on with start_line '+(to+1)+', or search the file with search_files.)':from>1?'':'\n\n('+lines.length+' lines)')
      })
    add('search_files','Search the text files in your workspace for a word or regular expression. Returns matching lines with their file and line number.',
      object({pattern:str('Text or regular expression to look for'),path:str('One workspace file, or "" for all files')}),
@@ -316,31 +325,62 @@ function runAutonomous(options){
  for(const [user,assistant] of history)conversation.push({role:'user',content:String(user)},{role:'assistant',text:String(assistant)})
  conversation.push({role:'user',...(options.images?.length?{attach:true}:{}),content:String(task)+(preload?'\n\nA saved skill matches this task. Follow it unless it does not fit:\n\n<skill name="'+preload.name.replace(/"/g,"'")+'">\n'+clip(preload.guide,30000)+'\n</skill>':'')})
 
- // Old tool outputs are shortened when the conversation grows, newest kept whole. The files stay in the workspace.
- // hard: the provider said the request was too long, so the target is half of what was sent.
- function compact(hard=false){
+ // The conversation only grows between compactions: each request starts with the one before it, so providers that cache
+ // prompts (DeepSeek, OpenAI, Gemini and Claude with its cache marks) bill that part at their cached rate. Once it passes
+ // the context budget, one compaction makes room to grow again: the model summarises older finished steps into the task
+ // message, and what is still too long keeps its start and end. hard: the provider said the request was too long.
+ const taskAt=conversation.length-1,taskText=conversation[taskAt].content
+ const messageSize=m=>JSON.stringify(m,(k,v)=>k==='images'?undefined:v).length
+ const length=()=>conversation.reduce((n,m)=>n+messageSize(m),0)
+ // Keeps the start and the end of a long text: errors and totals are usually at the end.
+ const ends=(text,head,tail,note)=>text.length>head+tail+80?text.slice(0,head)+'\n… ('+(text.length-head-tail)+' characters '+note+') …\n'+text.slice(-tail):text
+ let summaries=''
+ async function summarise(range){
+   const each=Math.max(300,Math.floor(Math.min(60000,limits.context*0.6)/Math.max(1,range.length)))
+   const transcript=range.map(m=>m.role==='assistant'?'ASSISTANT: '+ends(String(m.text||''),each/2,each/4,'left out')+(m.calls||[]).map(c=>'\nCALL '+c.name+' '+ends(JSON.stringify(c.input||{}),600,200,'left out')).join(''):
+     m.role==='tool'?m.results.map(r=>'RESULT'+(r.error?' (error)':'')+': '+ends(String(r.content||''),each/2,each/4,'left out')).join('\n'):'USER: '+ends(String(m.content||''),1000,200,'left out')).join('\n\n')
+   try{
+     const r=await turn({conversation:[{role:'user',content:'The task:\n'+String(task).slice(0,4000)+'\n\nEarlier steps to summarise:\n\n'+transcript}],tools:[],instructions:runAutonomous.summaryInstructions})
+     if(r?.usage){usage.input+=Number(r.usage.input_tokens??r.usage.prompt_tokens??0);usage.output+=Number(r.usage.output_tokens??r.usage.completion_tokens??0);emit({type:'usage',usage:r.usage})}
+     const text=String(r?.text||'').trim()
+     return text.length>20?text.slice(0,12000):null
+   }catch(e){if(signal.aborted)throw e;return null}
+ }
+ async function compact(hard=false){
    // Images go to the model with the round that opened them and the next one; after that the agent can look again.
    for(const m of conversation.filter(m=>m.role==='tool').slice(0,-2))for(const r of m.results)if(r.images){delete r.images;r.content+='\n(The image is no longer shown; use view_image again to see it.)'}
-   const length=()=>conversation.reduce((n,m)=>n+JSON.stringify(m,(k,v)=>k==='images'?undefined:v).length,0)
-   const goal=hard?Math.min(limits.context,length()/2):limits.context
-   // Pages and search results are resent on every turn. Once the conversation is long, those from before the last
-   // two rounds of tools are cut to their start: the agent has read them, and can open a page again if needed.
-   if(length()>Math.min(limits.pages,goal))for(const m of conversation.filter(m=>m.role==='tool').slice(0,hard?-1:-2))for(const r of m.results)
-     if(r.page&&r.content.length>1500)r.content=r.content.slice(0,1200)+'\n… (page shortened after you read it; open it again if you need more)'
-   if(length()<=goal)return
-   const results=conversation.filter(m=>m.role==='tool').flatMap(m=>m.results)
-   for(const r of results.slice(0,hard?-1:-4)){
-     if(length()<=goal*0.7)break
-     if(r.content.length>300)r.content=r.content.slice(0,300)+'\n… (older output shortened; run the step again or read the file if you need it)'
+   if(!hard&&length()<=budget)return false
+   const goal=(hard?Math.min(budget,length()/2):budget)*0.5
+   // Finished steps before the last rounds of tools are summarised; each call and its result stay together.
+   const rounds=conversation.map((m,i)=>i>taskAt&&m.role==='tool'?i:-1).filter(i=>i>=0)
+   // The newest rounds that fit in the target stay whole (at least one), so one compaction leaves room for several more.
+   let keep=hard?1:2
+   while(keep>1&&rounds.length>=keep&&conversation.slice(rounds[rounds.length-keep]-1).reduce((n,m)=>n+messageSize(m),0)>goal)keep--
+   if(rounds.length>keep){
+     const cut=rounds[rounds.length-keep]-1,range=conversation.slice(taskAt+1,cut)
+     const summary=range.length>=2&&await summarise(range)
+     if(summary){
+       summaries=summaries?summaries+'\n\n'+summary:summary
+       conversation.splice(taskAt+1,cut-taskAt-1)
+       conversation[taskAt].content=taskText+'\n\n<earlier-work>\nYou already worked on this task. Summary of your earlier steps (their files stay in the workspace):\n'+summaries+'\n</earlier-work>'
+       emit({type:'note',text:'Earlier steps were summarised to keep the conversation within the model\'s context'})
+     }
    }
-   // Long code and file contents the model sent earlier are shortened too, in its call and in the provider's own copy.
+   if(length()<=goal)return true
+   // Still too long, or the summary failed: older pages, outputs and code the model sent keep their start and end.
+   const results=conversation.filter(m=>m.role==='tool').slice(0,hard?-1:-2).flatMap(m=>m.results)
+   for(const r of results)if(r.page&&r.content.length>1500)r.content=ends(r.content,900,300,'cut after you read it; open the page again if you need more')
+   for(const r of results){
+     if(length()<=goal)break
+     if(!r.page&&r.content.length>500)r.content=ends(r.content,250,150,'of older output cut; run the step again or read the file if you need it')
+   }
    const shorten=input=>{
      let changed=false
      for(const k of Object.keys(input||{}))if(typeof input[k]==='string'&&input[k].length>400){input[k]=input[k].slice(0,300)+'\n… (shortened; the full text was sent earlier)';changed=true}
      return changed
    }
    for(const m of conversation.filter(m=>m.role==='assistant').slice(0,hard?-1:-2)){
-     if(length()<=goal*0.7)break
+     if(length()<=goal)break
      for(const c of m.calls||[])shorten(c.input)
      if(Array.isArray(m.raw))for(const b of m.raw)if(b.type==='tool_use')shorten(b.input)
      for(const t of m.raw?.tool_calls||[]){
@@ -348,10 +388,24 @@ function runAutonomous(options){
        if(shorten(input))t.function={...t.function,arguments:JSON.stringify(input)}
      }
    }
+   return true
  }
  const usage={input:0,output:0}
+ // Messages the person adds while the agent works. They join the newest message, which the provider has not seen yet,
+ // so the start of the conversation stays the same for its prompt cache.
+ const steering=()=>(options.inbox?.()||[]).map(s=>String(s).trim()).filter(Boolean).slice(0,20)
+ const steerText=list=>'The person added while you were working (it may change or add to the task; take it into account):\n'+list.map(s=>'- '+s.slice(0,8000)).join('\n')
+ function steer(list){
+   const last=conversation.at(-1),note=steerText(list)
+   if(last.role==='tool')last.results.at(-1).content+='\n\n'+note
+   else if(last.role==='user')last.content+='\n\n'+note
+   else conversation.push({role:'user',content:note})
+   for(const text of list)emit({type:'steer',text})
+ }
  async function step(){
    signal.throwIfAborted()
+   const added=steering()
+   if(added.length)steer(added)
    // Tools stay defined on every turn: providers reject a conversation with tool calls but no tool definitions.
    // While the model writes, its output is counted as it streams in (about four characters a token), for "Thinking (N tokens)".
    let shown=0,at=0
@@ -368,7 +422,7 @@ function runAutonomous(options){
      }else if(tooLong(e)){
        // A request longer than the model's window is compacted harder and sent once more, as coding agents do.
        emit({type:'note',text:'The conversation was too long for the model, so older results were shortened'})
-       compact(true)
+       await compact(true)
      }else throw e
      reply=await ask()
    }
@@ -410,6 +464,9 @@ function runAutonomous(options){
      }
      if(reply.text?.trim()&&calls.length)emit({type:'note',text:reply.text.trim().slice(0,500)})
      if(!calls.length){
+       // A message that came while the model wrote its answer reopens the task.
+       const late=turns<limits.turns-1?steering():[]
+       if(late.length){steer(late);continue}
        answer=reply.text||''
        if(!answer.trim()&&reply.stop==='max_tokens'){conversation.push({role:'user',content:'Your reply was cut off. Continue, more briefly.'});continue}
        // Smaller models sometimes reply with nothing, or say what they will do next without calling the tool.
@@ -468,16 +525,23 @@ function runAutonomous(options){
        if(error)troubled=true
        return {id:call.id,content:content||'(empty)',error,...(images?.length?{images}:{}),...(call.name==='web_search'||call.name==='fetch_url'&&!String(call.input?.save_as||'').trim()?{page:true}:{})}
      }
-     // Calls that only read run at the same time, as coding agents run their read-only tools, and so do specialists
-     // started in the same step (they split the remaining budget); the rest run in order.
-     const together=calls.length>1&&calls.every(c=>readOnly.has(c.name)||c.name==='spawn_agent')
-     caps.specialistsTogether=together?calls.filter(c=>c.name==='spawn_agent').length:1
-     const results=together?await Promise.all(calls.map(execute)):[]
-     caps.specialistsTogether=1
-     if(!results.length)for(const call of calls)results.push(await execute(call))
+     // Calls that only read run at the same time, up to six at once, and so do specialists started together (they split
+     // the remaining budget). A call that changes something runs alone, after the calls before it and before the ones
+     // after it. Results go back in the order the model wrote the calls.
+     const results=[]
+     for(let i=0;i<calls.length;){
+       const safe=c=>readOnly.has(c.name)||c.name==='spawn_agent'
+       let j=i+1
+       if(safe(calls[i]))while(j<calls.length&&j-i<runAutonomous.parallelCalls&&safe(calls[j]))j++
+       const batch=calls.slice(i,j)
+       caps.specialistsTogether=Math.max(1,batch.filter(c=>c.name==='spawn_agent').length)
+       try{results.push(...(batch.length>1?await Promise.all(batch.map(execute)):[await execute(batch[0])]))}
+       finally{caps.specialistsTogether=1}
+       i=j
+     }
      conversation.push({role:'tool',results})
      stuck=refused===calls.length?stuck+1:0
-     compact()
+     await compact()
    }
    if(stopped){
      // Out of turns or time: one last reply, without tools, so the user still gets what was found.
@@ -792,7 +856,7 @@ async function agentTask(job,o){
      return o.turn(r)
    }
    try{return await runAutonomous({task:task+reminder,history:depth?[]:job.history||[],instructions:[job.instructions,role?'Your specialist role: '+role+'. Report to the parent. Share only requested files.':''].filter(Boolean).join('\n'),
-     turn,caps,signal,emit,beforeTool,remaining:available,...(depth?{}:{images:job.images}),
+     turn,caps,signal,emit,beforeTool,remaining:available,...(depth?{}:{images:job.images,inbox:o.inbox}),
      limits:{...o.limits,turns:Math.min(o.limits?.turns||maxTurns,ceiling-1)}})}
    finally{caps.shell?.stopAll();caps.browser?.close()}
  }
@@ -821,4 +885,8 @@ async function agentTask(job,o){
  const result=await work(id,task,'',0,'',maxTurns+1)
  return {...result,sources:citations(),steps:trace,usage:totalUsage,workspace:id}
 }
+// The most read-only calls of one step that run at the same time.
+runAutonomous.parallelCalls=6
+// Instructions for the summary a compaction writes. The agent continues from it, so it keeps facts, not narration.
+runAutonomous.summaryInstructions='You summarise an AI agent\'s earlier steps on a task so it can continue without them. Write for the agent, in the task\'s language, at most 400 words: what it has done and found, with exact numbers, names, addresses (URLs) and file names; what failed and why; and what is left to do. Leave out narration and anything not needed to finish the task.'
 if(typeof module!=='undefined')module.exports={runAutonomous,agentTask}

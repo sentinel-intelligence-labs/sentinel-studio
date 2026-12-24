@@ -253,6 +253,8 @@ function agentProblem({data:{task,skills=[],blocks=[],documents=[],files,turns,t
 }
 // Shell commands and browser steps that wait for the person's Allow or Deny, by request id.
 const approvals=new Map()
+// Messages for autonomous tasks that are running, by the run id each task's stream starts with.
+const agentInboxes=new Map()
 // Each request is shown in the chat and waits for Allow or Deny; an unanswered request is denied after 10 minutes,
 // and when the chat stops.
 function askPerson(signal,line){
@@ -283,6 +285,15 @@ async function runAgent(c){
  if(action==='install'){
    if(!supported)return json(403,{error:teamOrigin||hosted?'The code sandbox runs in Studio on your computer.':'The code sandbox is not available for this operating system.'})
    try{await sb.prepare();return json(200,{code:true,data:sb.dataReady(),supported})}catch(e){return json(422,{error:e.message})}
+ }
+ // A message the person adds while an autonomous task runs: the agent reads it at its next step.
+ if(action==='steer'){
+   const box=agentInboxes.get(b.run),text=typeof b.text==='string'?b.text.trim().slice(0,8000):''
+   if(!box)return json(404,{error:'This task has ended. Send the message again to start a new one.'})
+   if(!text)return json(400,{error:'Write a message.'})
+   if(box.length>=20)return json(429,{error:'The agent has not read your earlier messages yet.'})
+   box.push(text)
+   return json(200,{ok:true})
  }
  // The person's answer to a shell command the agent wants to run.
  if(action==='approve'){
@@ -323,18 +334,21 @@ async function runAgent(c){
  const line=obj=>{if(!res.writableEnded)res.write(JSON.stringify(obj)+'\n')}
  const shell=supported&&b.extensions?.shell===true?approvedShell(signal,line):undefined
  const browser=supported&&b.extensions?.browser===true?approvedBrowser(signal,line):undefined
+ const run=crypto.randomBytes(12).toString('hex'),inbox=[]
+ agentInboxes.set(run,inbox)
+ line({event:{type:'run',id:run}})
  try{
    const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model},
      {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,
      // Images the agent creates, with the engine the project's Chat output names: the keys in Studio, or Z-Image here.
      generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
-     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,ask:askPerson(signal,line),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
+     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
    const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
    line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
  }catch(e){
    // The on-device engine runs on this computer, so its own reason is shown; provider text is filtered.
    line({error:e.status&&!device?failure(provider,model,e.status,e.data):signal.aborted?'Stopped.':String(e.message||'The agent stopped unexpectedly.')})
- }
+ }finally{agentInboxes.delete(run)}
  return res.end()
 }
 

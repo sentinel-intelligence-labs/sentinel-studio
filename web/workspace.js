@@ -715,7 +715,7 @@ function setupModel(target=node(selected)){
    }
    if($('priceIn')){
      const input=$('priceIn').value,output=$('priceOut').value,id=active+'/'+(active==='Custom'?$('customName')?.value+':':'')+name
-     if(input!==''&&output!==''&&$('priceIn').validity.valid&&$('priceOut').validity.valid)workspace.prices={...workspace.prices,[id]:{input:Number(input),output:Number(output)}}
+     if(input!==''&&output!==''&&$('priceIn').validity.valid&&$('priceOut').validity.valid)workspace.prices={...workspace.prices,[id]:{input:Number(input),output:Number(output),...($('priceCached')?.value!==''&&$('priceCached')?.validity.valid?{cached:Number($('priceCached').value)}:{})}}
      else if(input===''&&output===''&&workspace.prices?.[id]){const rest={...workspace.prices};delete rest[id];workspace.prices=rest}
      else if(input!==''||output!==''){$('problem').textContent='Enter both prices, or leave both blank.';return false}
    }
@@ -769,7 +769,7 @@ function setupModel(target=node(selected)){
    <div class="row keyRow"><input id="key" type="password" autocomplete="off" aria-label="API key" placeholder="${remembered?'Saved on this computer · leave blank to keep':keys.has(c)?'Key set · leave blank to keep':fromEnv?'Using '+p.env+' from the Studio server':'Paste your key'}">
    <button id="setPrice" class="outline" title="Optional: your price per million tokens, for costs in runs and deployments">Set your price (optional)</button></div>
    <p class="hint keyNote">Charges go to your ${providerName(c)} account. Keys never go into saved projects${teamSession?'; requests go through the Studio host':''}.</p>
-   <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label></div>
+   <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label><label class="field">Cached input price, $ per 1M tokens (optional)<input id="priceCached" type="number" min="0" step="any"></label></div>
    ${diskSession?`<label class="check"><input id="rememberKey" type="checkbox" ${remembered||!keys.has(c)?'checked':''}> Remember on this computer (encrypted for your account)</label>`:''}
    ${keys.has(c)?'<button id="forget" class="danger">Forget session key</button>':''}
    <label class="field" ${p.typed?'hidden':''}>Model<select id="modelPick"></select></label>
@@ -810,7 +810,7 @@ function setupModel(target=node(selected)){
    // and tests, and MODEL_PRICES in deployments. The fields open when the model already has one.
    const showPrice=()=>{
      const own=workspace.prices?.[c+'/'+$('modelName').value.trim()]
-     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??''}
+     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??'';if($('priceCached'))$('priceCached').value=own?.cached??''}
      if(own)$('modal').querySelector('.priceFields').hidden=false
      $('setPrice').hidden=!$('modal').querySelector('.priceFields').hidden
    }
@@ -848,12 +848,12 @@ function setupModel(target=node(selected)){
    <label class="field" id="modelIdField" hidden>Model ID<input type="text" id="modelName" value="${esc(kept?.[2]||'')}" autocomplete="off"></label>
    <p id="availability" class="hint" aria-live="polite"></p>
    <button id="setPrice" class="outline" title="Optional: your price per million tokens, for costs in runs and deployments">Set your price (optional)</button>
-   <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label></div>
+   <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label><label class="field">Cached input price, $ per 1M tokens (optional)<input id="priceCached" type="number" min="0" step="any"></label></div>
    <div class="row"><button id="testKey" class="outline">Test connection</button>${editable?'<button id="removeEndpoint" class="outline">Remove endpoint</button>':''}</div><p id="keyStatus" role="status"></p>`
    // A price for this endpoint's model, as for other providers: costs in runs and MODEL_PRICES in deployments.
    const showPrice=()=>{
      const own=workspace.prices?.['Custom/'+$('customName').value+':'+$('modelName').value.trim()]
-     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??''}
+     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??'';if($('priceCached'))$('priceCached').value=own?.cached??''}
      if(own)$('modal').querySelector('.priceFields').hidden=false
      $('setPrice').hidden=!$('modal').querySelector('.priceFields').hidden||!$('customName').value
    }

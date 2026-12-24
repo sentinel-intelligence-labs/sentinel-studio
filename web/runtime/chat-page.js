@@ -238,7 +238,7 @@ var ICON={
  speaker:'<svg viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></svg>',
  trash:'<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
 }
-var info={},session,review,busy=false,attachments=[],token='',current=null
+var info={},session,review,busy=false,attachments=[],token='',current=null,steerRun=null
 var filePrefix=MODE==='local'?'/agent-files/':'/files/'
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 
@@ -605,6 +605,8 @@ if(localStorage.getItem('chat:side')==='closed')document.body.classList.add('sid
 // ---- Composer
 function fit(){entry.style.height='auto';entry.style.height=Math.min(entry.scrollHeight,window.innerHeight*.4)+'px'}
 function setSend(){
+ // While an autonomous agent works, a written message is added to its task.
+ if(busy&&steerRun){send.classList.add('wide');send.textContent='Add to task';send.setAttribute('aria-label','Add to task');decline.hidden=true;send.disabled=!entry.value.trim();return}
  send.classList.toggle('wide',!!review);send.innerHTML=review?'Approve and continue':ICON.up
  send.setAttribute('aria-label',review?'Approve and continue':'Send')
  decline.hidden=!review
@@ -709,6 +711,7 @@ async function run(body,turn){
   if(part.act==='start')turn.start(part);else if(part.act==='line')turn.line(part);else if(part.act==='end')turn.end(part)
   else if(part.act==='think')turn.think(part);else if(part.act==='code')turn.code(part);else if(part.act==='out')turn.out(part)
   else if(part.act==='ask')turn.ask(part);else if(part.act==='asked')turn.asked(part)
+  else if(part.act==='run'){steerRun=part.run;entry.disabled=false;setSend()}
   else if(part.heard)heardNow(part.heard)
   else if(part.progress)turn.progress(part.progress);else if(!part.step)data=part
  }
@@ -745,8 +748,21 @@ function showFacts(){
  })
 }
 by('forgetAll').onclick=function(){saveFacts([])}
+// A message for the task the agent is working on: it reads it at its next step.
+async function steerAgent(message){
+ send.disabled=true
+ try{
+  var res=await fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'steer',run:steerRun,text:message})})
+  var d=await res.json().catch(function(){return {}})
+  if(!res.ok)throw Error(d.error||'The message could not be added.')
+  entry.value='';fit()
+  statusLine.textContent='Added to the task: '+message.slice(0,200);statusLine.className='note'
+ }catch(e){statusLine.textContent=e.message==='Failed to fetch'?'Could not reach the agent.':e.message;statusLine.className=''}
+ setSend()
+}
 async function submit(ok){
  var message=entry.value.trim()
+ if(busy&&steerRun&&message)return steerAgent(message)
  if(busy||send.disabled&&ok)return
  if(!review&&!message&&!attachments.some(function(a){return kindOf(a.type)==='audio'}))return
  busy=true;statusLine.textContent='';statusLine.className='';setSend();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=true
@@ -780,7 +796,7 @@ async function submit(ok){
   statusLine.textContent=e.message==='Failed to fetch'?'Could not reach the agent.':e.message
   if(!wasReview&&!entry.value)entry.value=message
   if(wasReview&&(!e.status||[409,502].includes(e.status))){review=undefined;entry.value=''}
- }finally{busy=false;store();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=false;fit();setSend();entry.focus()}
+ }finally{busy=false;steerRun=null;store();entry.disabled=by('reset').disabled=by('newTop').disabled=remember.disabled=false;fit();setSend();entry.focus()}
 }
 async function forgetTeam(){
  if(session&&info.teamMemory)await post({action:'forgetTeam',session:session,revision:info.revision})

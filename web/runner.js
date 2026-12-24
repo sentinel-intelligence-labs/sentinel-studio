@@ -401,6 +401,8 @@ function run(target){
  }
  const consent=[...new Set(names)].join('\n')
  $('send').onclick=async()=>{
+   // While an autonomous agent works, a written message is added to its task; with an empty box the button stops the run.
+   if(busy&&steering&&$('query').value.trim())return steerTestRun()
    if(busy)return controller.abort()
    const voice=(chatData.get(project.id)||[]).some(f=>attachmentKind(f.type)==='audio')
    const q=$('query').value.trim();if(!q&&!voice){$('query').focus();$('query').placeholder='Enter a message before sending';return}
@@ -416,7 +418,22 @@ function run(target){
    else if(names.length&&graph.onlineConsent!==consent)dialog('Allow online requests?',`<p>${[...new Set(names)].map(esc).join('<br>')}</p><p>${online.some(t=>t.value!=='Plugin')?'Online tools send input or model-generated queries to Google News, Wikipedia, Open-Meteo, OpenAlex, Crossref or Tavily. A supervisor can use earlier findings in new queries. ':''}${online.some(t=>t.value==='Plugin')?'Imported tools send their inputs to the MCP servers and APIs named above. ':''}${online.length?'Only submit material you can share. ':''}${cloud.length?(project.nodes.some(n=>n.behavior==='Report')?'Paper reports with evidence checks can use two writing calls. ':'')+'Cloud models receive your message, instructions, notes, earlier results and memory'+(project.nodes.some(n=>n.toolMode==='Autonomous')?', plus what the agent finds and the output of its code':'')+'. '+(cloud.some(n=>provider(modelFor(n))==='Hugging Face')?'Hugging Face may route to partners. ':'')+'Charges may apply.':''}</p><p>Studio asks again only if this changes. To keep a project offline, use Settings → Permissions.</p>`,'Allow',()=>{graph.onlineConsent=consent;save(false);execute(levels,q,project,log,memory,cache)})
    else execute(levels,q,project,log,memory,cache)
  }
- $('query').onkeydown=e=>{if(!busy&&!e.isComposing&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}}
+ $('query').onkeydown=e=>{if((!busy||steering&&$('query').value.trim())&&!e.isComposing&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}}
+ $('query').addEventListener('input',sendLabel)
+}
+// The autonomous task that is running in the test chat and takes added messages: its run id and its activity line.
+let steering=null
+function sendLabel(){
+ if(!busy||!$('send'))return
+ $('send').textContent=steering&&$('query').value.trim()?'Add to task':'Stop'
+}
+async function steerTestRun(){
+ const text=$('query').value.trim(),{run,say}=steering
+ const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'steer',run,text})}).catch(()=>null)
+ const data=await response?.json().catch(()=>({}))
+ if(!response?.ok)return toast(data?.error||'The message could not be added. Try again.')
+ $('query').value='';sendLabel()
+ say('You added · '+text)
 }
 // Files attached in the Test panel, per project, for this session only. Images and PDF files go to the model with the
 // question; autonomous agents also find every file in data/.
@@ -532,6 +549,9 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      // While the model writes, the chat shows Thinking with the tokens so far; anything it then does ends that line.
      if(e.type==='thinking'){thinking(e.tokens);continue}
      if(['tool','result','note','plan','file','specialist'].includes(e.type))thinking(null)
+     // The run's id: messages the person writes while it works are added to this task.
+     if(e.type==='run'){if(!testing){steering={run:e.id,say};sendLabel()}continue}
+     if(e.type==='steer'){say('The agent read your message');continue}
      if(e.type==='approval'){
        // A browser step that commits to something: shown as its own block with Allow and Deny.
        if((e.shell==='browser'||e.shell==='tool')&&e.status==='waiting'){
@@ -552,7 +572,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
        toolCall(null);continue
      }
      if(e.type==='model'){run.modelStarted();counts.models++;updateCounts();thinking(0)}
-     else if(e.type==='usage'){spend.add(request,{input:Number(e.usage.input_tokens??e.usage.prompt_tokens??0),output:Number(e.usage.output_tokens??e.usage.completion_tokens??0)});updateCounts()}
+     else if(e.type==='usage'){spend.add(request,usageTokens(e.usage)||{input:0,output:0});updateCounts()}
      else if(e.type==='tool'){
        run.lookupStarted()
        const i=e.input||{},detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||(e.name==='browser_type'?i.text:'')||i.name||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')||''
@@ -823,11 +843,11 @@ function liveDraft(name){
 }
 // Adds up tokens and estimated cost for one run or test case. Prices are USD per million tokens.
 function costMeter(){
- const m={input:0,output:0,usd:0,unpriced:0}
+ const m={input:0,output:0,cached:0,usd:0,unpriced:0}
  m.add=(request,usage)=>{
    if(['On device','Local'].includes(request.provider))return
    if(!usage){m.unpriced++;return}
-   m.input+=usage.input;m.output+=usage.output
+   m.input+=usage.input;m.output+=usage.output;m.cached+=usage.cached||0
    const cost=usageCost(request.provider,request.model,usage,workspace.prices)
    if(cost==null)m.unpriced++;else m.usd+=cost
  }
@@ -836,7 +856,7 @@ function costMeter(){
 function costLabel(m){
  if(!m||!m.input&&!m.output&&!m.unpriced)return ''
  const usd=m.usd?'$'+(m.usd<0.01?m.usd.toFixed(4):m.usd.toFixed(2)):'$0'
- return (m.unpriced?(m.usd?usd+' + ':'')+'no price for '+m.unpriced+' call'+(m.unpriced===1?'':'s'):'≈ '+usd)+' · '+(m.input+m.output).toLocaleString()+' tokens'
+ return (m.unpriced?(m.usd?usd+' + ':'')+'no price for '+m.unpriced+' call'+(m.unpriced===1?'':'s'):'≈ '+usd)+' · '+(m.input+m.output).toLocaleString()+' tokens'+(m.cached?' · '+Math.round(m.cached/m.input*100)+'% of input cached':'')
 }
 async function generateAnswer(request,event,signal,stream=false,meter){
  const live=stream&&!['On device','Local'].includes(request.provider)?liveDraft(event?.name):null
@@ -1082,7 +1102,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
    // The activity block folds to a summary in the chat; skill offers stay open below it.
    pause.hidden=true
    if(trace){trace.counts={...counts,cost:costLabel(spend)};trace.finished=new Date().toISOString()}
-   busy=false;$('panel').querySelectorAll('.panelTabs button,#fullTest,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=false);$('debugMode').disabled=false
+   busy=false;steering=null;$('panel').querySelectorAll('.panelTabs button,#fullTest,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=false);$('debugMode').disabled=false
    document.querySelectorAll('.flowing').forEach(l=>l.classList.remove('flowing'))
    for(const el of [$('library'),document.querySelector('header'),$('workspace')])el.inert=false
  document.body.classList.remove('running')

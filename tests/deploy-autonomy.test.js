@@ -199,3 +199,40 @@ test('a deployed agent hands parts to specialists that work at the same time, as
   assert.equal(waiting,2)
   assert.equal(reply.answer,'Combined: North report, South report')
 })
+
+test('a deployed autonomous agent reads a message the chat adds while it works',async t=>{
+  const spec=remote.deploymentSpec(project({code:false}))
+  const dir=write(builder()(spec,'x'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}))
+  const model=http.createServer((req,res)=>{
+    let body='';req.on('data',c=>body+=c);req.on('end',async()=>{
+      const r=JSON.parse(body),results=r.messages.filter(m=>m.role==='tool')
+      // The first step takes a moment, so the chat's message arrives before the second.
+      if(!results.length)await new Promise(r=>setTimeout(r,400))
+      const added=JSON.stringify(r.messages).includes('Use metres')
+      const message=results.length?{role:'assistant',content:added?'Heights in metres.':'Heights in feet.'}:
+        {role:'assistant',content:null,tool_calls:[{id:'c0',type:'function',function:{name:'list_files',arguments:'{}'}}]}
+      res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({choices:[{message,finish_reason:'stop'}],usage:{prompt_tokens:10,completion_tokens:5}}))
+    })
+  })
+  await new Promise(r=>model.listen(0,'127.0.0.1',r));t.after(()=>model.close())
+  const {createAgentServer}=require(path.join(dir,'runtime.cjs'))
+  const server=createAgentServer({AGENT_TOKEN:key,LOCAL_MODEL_URL:'http://127.0.0.1:'+model.address().port+'/v1/chat/completions',LOG_REQUESTS:'0'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close())
+  const url='http://127.0.0.1:'+server.address().port,headers={Authorization:'Bearer '+key,'Content-Type':'application/json'}
+  const res=await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({message:'List the heights',stream:true})})
+  const lines=[];let buffer=''
+  for await(const chunk of res.body.pipeThrough(new TextDecoderStream())){
+    buffer+=chunk;const parts=buffer.split('\n');buffer=parts.pop()
+    for(const part of parts.filter(Boolean)){
+      const line=JSON.parse(part);lines.push(line)
+      if(line.act==='run'){
+        // Another chat cannot add to this task; this one can.
+        assert.equal((await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({action:'steer',run:'0'.repeat(24),text:'x'})})).status,404)
+        assert.equal((await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({action:'steer',run:line.run,text:'Use metres'})})).status,200)
+      }
+    }
+  }
+  assert.ok(lines.some(l=>l.act==='run'))
+  assert.equal(lines.at(-1).answer,'Heights in metres.')
+})

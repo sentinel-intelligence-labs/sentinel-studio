@@ -354,14 +354,24 @@ const listPrices={
  'Anthropic/claude-opus-5-5':{input:4,output:20},'Anthropic/claude-sonnet-5-5':{input:2,output:10},'Anthropic/claude-haiku-5-5':{input:0.1,output:0.5},
  'Anthropic/claude-fable-5-2':{input:8,output:40},'Anthropic/claude-opus-5':{input:5,output:25},'Anthropic/claude-sonnet-5':{input:2,output:10}
 }
+// input counts every input token; cached is the part the provider read from its prompt cache (DeepSeek, OpenAI and
+// Gemini count it inside the prompt, Claude beside it), written the part Claude stored in its cache.
 function usageTokens(u){
- const input=u?.prompt_tokens??u?.input_tokens??u?.promptTokenCount,output=u?.completion_tokens??u?.output_tokens??u?.candidatesTokenCount
- return [input,output].every(n=>Number.isSafeInteger(n)&&n>=0)?{input,output}:null
+ const read=u?.cache_read_input_tokens||0,write=u?.cache_creation_input_tokens||0
+ const prompt=u?.prompt_tokens??u?.promptTokenCount,input=prompt??(u?.input_tokens==null?undefined:u.input_tokens+read+write),output=u?.completion_tokens??u?.output_tokens??u?.candidatesTokenCount
+ if(![input,output].every(n=>Number.isSafeInteger(n)&&n>=0))return null
+ const cached=prompt!=null?Number(u.prompt_cache_hit_tokens??u.prompt_tokens_details?.cached_tokens??u.cachedContentTokenCount??0):read
+ return {input,output,...(cached>0&&cached<=input?{cached}:{}),...(prompt==null&&write>0?{written:write}:{})}
 }
 // Cost in USD of one call, 0 on this computer, or null when the price or usage is unknown.
+// Cached input costs the price's cached rate (Claude: a tenth of input; others: input unless a cached price is set),
+// and input Claude writes to its cache a quarter more.
 function usageCost(provider,model,usage,prices){
  if(provider==='On device'||provider==='Local')return 0
  const p=prices?.[provider+'/'+model]||listPrices[provider+'/'+model]
- return p&&usage?(usage.input*p.input+usage.output*p.output)/1e6:null
+ if(!p||!usage)return null
+ const claude=provider==='Anthropic',cached=usage.cached||0,written=usage.written||0
+ const hit=p.cached??(claude?p.input/10:p.input)
+ return ((usage.input-cached-written)*p.input+cached*hit+written*p.input*(claude?1.25:1)+usage.output*p.output)/1e6
 }
 if(typeof module!=='undefined')module.exports={providerKey,customModel,customEndpoint,claudeSchema,chatEndpoint,sizedForCost,providerError,claudeHeaders,compatibleRequest,outputLimit,postProvider,providerReply,chatCompletion,agentMessages,toolInput,textToolCalls,agentReply,contextTokens,agentTools,streamedReply,streams,agentTurn,listPrices,usageTokens,usageCost}

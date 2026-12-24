@@ -4,9 +4,10 @@ const test=require('node:test'),assert=require('node:assert/strict')
 const {runAutonomous}=require('../web/runtime/autonomy')
 const {toolInput,textToolCalls,agentReply,contextTokens}=require('../web/runtime/remote')
 
+// A scripted model. It writes no compaction summaries, so these tests see the cutting that follows a failed one.
 function scripted(replies){
  const seen=[]
- const turn=async r=>{seen.push(structuredClone({conversation:r.conversation,instructions:r.instructions}));const next=replies.shift();return typeof next==='function'?next(r):next}
+ const turn=async r=>{if(r.instructions===runAutonomous.summaryInstructions)throw Error('No summary in this test');seen.push(structuredClone({conversation:r.conversation,instructions:r.instructions}));const next=replies.shift();return typeof next==='function'?next(r):next}
  return {turn,seen}
 }
 const call=(name,input,id=name)=>({id,name,input})
@@ -128,7 +129,7 @@ test('search_files finds lines, and long output is kept in a file to search',asy
  await runAutonomous({task:'x',turn,caps:{files,runPython:async()=>({ok:true,seconds:1,exit:0,stdout:long})},limits:{review:false}})
  const r=results(seen)
  assert.equal(r[0].content,'data.csv:2: Curie,1903\ndata.csv:3: Einstein,1921')
- assert.match(r[1].content,/saved in outputs\/python-output-1\.txt\. Better: change the code to print only what you need/)
+ assert.match(r[1].content,/Output:\nrow 0\n[\s\S]*all of it is saved in outputs\/python-output-1\.txt\) …\n[\s\S]*row 2999\n\(Better: change the code to print only what you need/)
  assert.equal(files.store.get('outputs/python-output-1.txt').toString(),long)
 })
 

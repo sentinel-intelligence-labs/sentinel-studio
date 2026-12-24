@@ -104,7 +104,10 @@
   "Review": "审核",
   "Allow this action?": "允许执行此操作吗？",
   "Waiting for you to allow an action": "等待您允许一项操作",
-  "Action": "操作"
+  "Action": "操作",
+  "Add to task": "添加到任务",
+  "Write a message.": "请输入消息。",
+  "The message could not be added.": "无法添加该消息。"
  },
  "studio": {
   "Sentinel": "",
@@ -917,6 +920,10 @@
   "Whoever is chatting allows each action that changes data, each command and each browser step that commits to something.": "对话中的人逐一允许每项会更改数据的操作、每条命令以及每个会产生实际后果的浏览器步骤。",
   "A reviewer model allows actions the request clearly asks for and asks the person about the rest.": "由审核模型允许请求中明确要求的操作，其余操作仍询问本人。",
   "Actions, commands and browser steps run without asking, also in scheduled and webhook runs.": "操作、命令和浏览器步骤无需询问即可运行，定时运行和 Webhook 运行中也是如此。",
-  "Allow this action?": "允许执行此操作吗？"
+  "Allow this action?": "允许执行此操作吗？",
+  "Add to task": "添加到任务",
+  "Cached input price, $ per 1M tokens (optional)": "缓存输入价格，每 100 万 token 美元（可选）",
+  "The agent read your message": "智能体已读取您的消息",
+  "The message could not be added. Try again.": "无法添加该消息，请重试。"
  }
 }

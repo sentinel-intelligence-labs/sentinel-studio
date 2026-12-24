@@ -104,7 +104,10 @@
   "Review": "Review",
   "Allow this action?": "Allow this action?",
   "Waiting for you to allow an action": "Waiting for you to allow an action",
-  "Action": "Action"
+  "Action": "Action",
+  "Add to task": "Add to task",
+  "Write a message.": "Write a message.",
+  "The message could not be added.": "The message could not be added."
  },
  "studio": {
   "Sentinel": "Sentinel",
@@ -917,6 +920,10 @@
   "Whoever is chatting allows each action that changes data, each command and each browser step that commits to something.": "Whoever is chatting allows each action that changes data, each command and each browser step that commits to something.",
   "A reviewer model allows actions the request clearly asks for and asks the person about the rest.": "A reviewer model allows actions the request clearly asks for and asks the person about the rest.",
   "Actions, commands and browser steps run without asking, also in scheduled and webhook runs.": "Actions, commands and browser steps run without asking, also in scheduled and webhook runs.",
-  "Allow this action?": "Allow this action?"
+  "Allow this action?": "Allow this action?",
+  "Add to task": "Add to task",
+  "Cached input price, $ per 1M tokens (optional)": "Cached input price, $ per 1M tokens (optional)",
+  "The agent read your message": "The agent read your message",
+  "The message could not be added. Try again.": "The message could not be added. Try again."
  }
 }
