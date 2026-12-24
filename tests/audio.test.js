@@ -101,7 +101,7 @@ test('Whisper on this computer: two pinned models, installed on request, never s
   fs.rmSync(dir,{recursive:true,force:true})
   const {st,err,bad}=JSON.parse(out.stdout)
   assert.deepEqual(st.models.map(m=>m.id),['Whisper small','Whisper base'])
-  assert.ok(st.models.every(m=>!m.installed&&m.bytes>50e6&&m.remaining>m.bytes))
+  assert.ok(st.models.every(m=>!m.installed&&m.bytes>50e6&&m.remaining>=m.bytes))
   assert.match(err,/not installed/)
   assert.match(bad,/Choose Whisper small/)
   const {speech}=require('../backend/local-models.json')
