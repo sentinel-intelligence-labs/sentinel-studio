@@ -197,7 +197,7 @@ Studio is a program on your computer; the browser page only shows it, so closing
 **Settings → Keep Studio running** shows which one it is, and:
 
 - **Keep running without the window** closes the window while Studio carries on in the background. The page reloads when it is ready.
-- **Start Studio in the background each time I sign in to this computer** starts it without a window at every sign-in. On Windows this is a file in your Startup folder, on macOS a login item in ~/Library/LaunchAgents, and on Linux an autostart entry in ~/.config/autostart. Clear the option to remove it.
+- **Start Studio in the background each time I sign in to this computer** starts it without a window at every sign-in. On Windows this is a shortcut in your Startup folder (earlier versions used a VBScript file, which Studio replaces), on macOS a login item in ~/Library/LaunchAgents, and on Linux an autostart entry in ~/.config/autostart. Clear the option to remove it.
 - **Stop Studio** stops it completely, after you confirm. Start it again with the Start file; if Studio is already running, the Start file only opens it in your browser.
 
 Starting at sign-in and running without a window need the downloaded package; a copy run from source keeps its terminal.
