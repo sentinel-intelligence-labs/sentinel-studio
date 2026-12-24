@@ -3,6 +3,9 @@
 // Runs on any system with Node 24: the archives are written here, so file modes are right wherever it runs.
 //   node scripts/package.cjs                 every package
 //   node scripts/package.cjs linux-x64 Team  only those
+//   node scripts/package.cjs --sign key.pem --notes "What changed"   also writes dist/release.json and its signature
+//   node scripts/package.cjs --verify        checks dist/release.json, its signature and every package
+// The signing key is Ed25519 (PEM) and is kept outside the repository; backend/updates.js holds its public key.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib')
 const root=path.join(__dirname,'..'),cache=path.join(root,'.pilot-build'),dist=path.join(root,'dist')
 const {unzipEntry}=require('../web/runtime/workspace')
@@ -15,7 +18,7 @@ const targets={
  'Linux-x64':{node:'linux-x64.tar.gz',sha:'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'},
  'Linux-arm64':{node:'linux-arm64.tar.gz',sha:'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'}
 }
-const common=['server.js','scripts/studio-cli.cjs','README.md','docs/Studio-guide.md','docs/Template-review.md','docs/Product-review.md','docs/Customer-review.md','examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE','docs/Editions.md']
+const common=['package.json','server.js','scripts/studio-cli.cjs','README.md','docs/Studio-guide.md','docs/Template-review.md','docs/Product-review.md','docs/Customer-review.md','examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE','docs/Editions.md']
 const sha256=buf=>crypto.createHash('sha256').update(buf).digest('hex')
 
 // ---- archives ----
@@ -144,8 +147,41 @@ See Studio-guide.md for details. This package bundles Node.js ${NODE}; see runti
 Lucide and PDF.js licenses.
 `
 }
+// release.json lists each desktop package with its size and SHA-256; release.json.sig signs those exact bytes.
+function signRelease(keyFile,notes){
+ const {signManifest,verifyManifest}=require('../backend/updates')
+ const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version
+ const files={}
+ for(const edition of Object.keys(targets)){
+   const name='Sentinel-Studio-'+edition+(targets[edition].format==='zip'?'.zip':'.tar.gz'),file=path.join(dist,name)
+   if(!fs.existsSync(file))continue
+   const data=fs.readFileSync(file)
+   files[edition]={name,size:data.length,sha256:sha256(data)}
+ }
+ if(!Object.keys(files).length)throw Error('Build the packages first.')
+ const bytes=Buffer.from(JSON.stringify({product:'sentinel-studio',version,date:new Date().toISOString(),notes:String(notes||'').slice(0,2000),files},null,1))
+ const signature=signManifest(bytes,fs.readFileSync(keyFile,'utf8'))
+ verifyManifest(bytes,signature)
+ fs.writeFileSync(path.join(dist,'release.json'),bytes)
+ fs.writeFileSync(path.join(dist,'release.json.sig'),signature+'\n')
+ console.log('dist/release.json signed for '+version+': '+Object.keys(files).join(', '))
+}
+function verifyRelease(){
+ const {verifyManifest}=require('../backend/updates')
+ const m=verifyManifest(fs.readFileSync(path.join(dist,'release.json')),fs.readFileSync(path.join(dist,'release.json.sig'),'utf8'))
+ for(const [edition,f] of Object.entries(m.files)){
+   const data=fs.readFileSync(path.join(dist,f.name))
+   if(data.length!==f.size||sha256(data)!==f.sha256)throw Error(f.name+' does not match release.json.')
+   console.log(edition+'  '+f.name+'  ok')
+ }
+ console.log('Release '+m.version+' is signed and every package matches.')
+}
 async function main(){
- const asked=process.argv.slice(2)
+ const args=process.argv.slice(2)
+ if(args.includes('--verify'))return verifyRelease()
+ const option=name=>{const i=args.indexOf(name);if(i<0)return undefined;const v=args[i+1];args.splice(i,2);if(!v)throw Error(name+' needs a value.');return v}
+ const key=option('--sign'),notes=option('--notes')
+ const asked=args
  const editions=[...Object.keys(targets),'Team'].filter(e=>!asked.length||asked.some(a=>e.toLowerCase()===a.toLowerCase()))
  if(!editions.length)throw Error('Choose from: '+[...Object.keys(targets),'Team'].join(', '))
  for(const edition of editions){
@@ -153,6 +189,7 @@ async function main(){
    if(edition==='Team'&&!fs.existsSync(path.join(root,'pro','team.js'))){console.log('Skipping the team edition: Sentinel Studio Pro is not in the pro folder.');continue}
    await build(edition)
  }
+ if(key)signRelease(key,notes)
 }
-module.exports={writeTarGz,writeZip,untarEntry,targets}
+module.exports={writeTarGz,writeZip,untarEntry,targets,signRelease}
 if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1})

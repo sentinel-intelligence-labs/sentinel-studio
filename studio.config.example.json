@@ -6,5 +6,7 @@
  "localFolder": ".studio-local",
  "localIdleMinutes": 10,
  "localAnswerSeconds": 600,
- "cloudAnswerSeconds": 120
+ "cloudAnswerSeconds": 120,
+ "updates": "auto",
+ "updateSource": ""
 }

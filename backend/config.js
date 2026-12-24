@@ -28,7 +28,9 @@ const settings={
  localFolder:{env:'STUDIO_LOCAL_FOLDER',type:'path',default:localDefault,about:'On-device models, their runtime and saved setups.'},
  localIdleMinutes:{env:'STUDIO_LOCAL_IDLE_MINUTES',type:'number',min:1,max:1440,default:10,about:'Minutes before an unused on-device model leaves memory.'},
  localAnswerSeconds:{env:'STUDIO_LOCAL_ANSWER_SECONDS',type:'number',min:10,max:7200,default:600,about:'Longest time for one on-device answer.'},
- cloudAnswerSeconds:{env:'STUDIO_CLOUD_ANSWER_SECONDS',type:'number',min:10,max:3600,default:120,about:'Longest time for one answer from a model provider.'}
+ cloudAnswerSeconds:{env:'STUDIO_CLOUD_ANSWER_SECONDS',type:'number',min:10,max:3600,default:120,about:'Longest time for one answer from a model provider.'},
+ updates:{env:'STUDIO_UPDATES',type:'choice',choices:['auto','notify','off'],default:'auto',about:'auto downloads signed updates and asks to restart; notify only says a new version is out; off never checks.'},
+ updateSource:{env:'STUDIO_UPDATE_URL',type:'url',default:'',about:'Folder that serves release.json and the packages, for a company mirror. Empty means Sentinel\'s GitHub releases.'}
 }
 function load(file=process.env.STUDIO_CONFIG||path.join(home,'studio.config.json')){
  let saved={}
@@ -44,7 +46,11 @@ function load(file=process.env.STUDIO_CONFIG||path.join(home,'studio.config.json
    let value=fromEnv!==undefined&&fromEnv!==''?fromEnv:saved[key]
    const where=fromEnv?s.env:'"'+key+'" in '+file
    if(value===undefined||value===''){out[key]=typeof s.default==='function'?s.default(out):s.default;continue}
-   if(s.type==='path'){
+   if(s.type==='choice'){
+     if(!s.choices.includes(value))throw Error(where+' must be one of '+s.choices.join(', ')+'.')
+   }else if(s.type==='url'){
+     if(typeof value!=='string'||!/^https:\/\/[^\s]+\/$/.test(value))throw Error(where+' must be an https:// address ending in /.')
+   }else if(s.type==='path'){
      if(typeof value!=='string')throw Error(where+' must be a folder path.')
      value=path.resolve(fromEnv?process.cwd():path.dirname(file),value)
    }else{

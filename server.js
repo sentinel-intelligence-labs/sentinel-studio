@@ -97,7 +97,7 @@ async function hfModels({res,json}){
 }
 // GET addresses answered before Studio's files. Network sharing is for local deployments on the desktop.
 const pageRoutes={
- '/studio-status':({json})=>json(200,{studio:'pilot-1'}),
+ '/studio-status':({json})=>json(200,{studio:'pilot-1',version:require('./backend/updates').currentVersion(__dirname)}),
  '/network':({json,teamOrigin})=>!teamOrigin&&releases?json(200,{addresses:networkAddresses(),listening:!!network}):json(403,{error:'Request denied'}),
  '/session.js':sessionScript,
  '/hf-models':hfModels}
@@ -566,7 +566,32 @@ async function generate(c){
 // ---- The route table
 
 // The settings routes carry no model output settings, so they skip that check.
-const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels}
+// Signed updates of the packaged desktop edition (backend/updates.js): checked at start and daily, downloaded in the
+// background when updates is auto, and put in place by the launcher at the next start.
+let studioUpdates
+const updates=()=>studioUpdates??=require('./backend/updates').updater({mode:config.updates,...(config.updateSource?{source:config.updateSource}:{})})
+if(desktop)updates().start()
+async function changeUpdates({json,action,teamOrigin}){
+ if(!desktop||teamOrigin)return json(403,{error:'The server administrator updates this Studio.'})
+ const u=updates()
+ try{
+   if(action==='status')return json(200,u.status())
+   if(action==='check')return json(200,await u.check())
+   if(action==='download')return json(200,await u.download())
+   if(action==='rollback')return json(200,u.rollback())
+   if(action==='restart'){
+     // The launcher script starts Studio again when it exits with 75; older launchers just stop.
+     if(process.env.STUDIO_RESTARTABLE!=='1')return json(409,{error:'Close Studio and start it again to use the new version.'})
+     const fs=require('node:fs'),path=require('node:path'),marker=path.join(__dirname,'.update','restarting')
+     fs.mkdirSync(path.dirname(marker),{recursive:true});fs.writeFileSync(marker,'')
+     json(200,{restarting:true})
+     setTimeout(()=>process.exit(75),300)
+     return
+   }
+ }catch(e){return json(502,{...u.status(),error:e.message})}
+ return json(400,{error:'Choose an update action.'})
+}
+const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels,'/updates':changeUpdates}
 const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
  '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.

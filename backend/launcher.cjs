@@ -3,10 +3,17 @@ const {spawn}=require('node:child_process')
 const port=Number(process.env.PORT||4180)
 const url='http://127.0.0.1:'+port
 delete process.env.STUDIO_URL
+// A downloaded update goes in place before Studio's own files load.
+const path=require('node:path'),fs=require('node:fs'),root=path.join(__dirname,'..')
+try{require('./updates').applyStaged(root,{log:console.log})}
+catch(e){console.error('The update could not be put in place ('+e.message+'). Studio starts with the version it had.')}
+// After Restart in Help → Updates the browser tab reloads by itself, so no new tab opens.
+const marker=path.join(root,'.update','restarting'),restarted=fs.existsSync(marker)
+if(restarted)fs.rmSync(marker,{force:true})
 const handler=require('../server')
 function open(){
   console.log('Open '+url+' in your browser.')
-  if(process.env.STUDIO_NO_OPEN!=='1'){
+  if(process.env.STUDIO_NO_OPEN!=='1'&&!restarted){
     // The system's way to open a link: Explorer on Windows, open on macOS, xdg-open on Linux desktops.
     const opener=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open'
     const browser=spawn(opener,[url],{windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'})

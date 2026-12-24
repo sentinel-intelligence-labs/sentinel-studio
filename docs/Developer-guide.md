@@ -21,6 +21,8 @@ Ports, folders and time limits are in [backend/config.js](../backend/config.js).
 | `localIdleMinutes` | `STUDIO_LOCAL_IDLE_MINUTES` | 10 |
 | `localAnswerSeconds` | `STUDIO_LOCAL_ANSWER_SECONDS` | 600 |
 | `cloudAnswerSeconds` | `STUDIO_CLOUD_ANSWER_SECONDS` | 120 |
+| `updates` | `STUDIO_UPDATES` | `auto`: download signed updates and ask to restart; `notify`; `off` |
+| `updateSource` | `STUDIO_UPDATE_URL` | empty: Sentinel's GitHub releases; or an `https://` folder ending in `/` that serves the same files |
 
 Studio refuses to start with an unknown setting or an out-of-range value, and says which one. Provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `HF_TOKEN`, `TAVILY_API_KEY`) and deployment settings (`STUDIO_*`, listed in the [user guide](Studio-guide.md#deploy-on-a-server-you-control)) stay environment variables, because they are secrets or belong to a server.
 
@@ -223,6 +225,17 @@ The deployed agent's server follows the same pattern. `createAgentServer` in [ag
 - `node --test` runs everything in `tests/`. A test that needs Python is skipped when Python is missing.
 - `npm run check:browser` starts its own Studio with a temporary data folder for each journey. Run it from PowerShell on Windows. Never point the browser checks at your own Studio: they create projects.
 - `npm run package` builds the Windows, macOS, Linux and Team packages in `dist/` on any system. It copies the `web/` and `backend/` folders whole, so new files are included. CI builds them all, starts the Linux one, and builds and checks the Docker image.
+
+## Releasing
+
+1. Raise `version` in package.json.
+2. Build and sign: `node scripts/package.cjs --sign <path to release key> --notes "What changed"`. This writes the packages, `dist/release.json` (each package's size and SHA-256) and `dist/release.json.sig` (an Ed25519 signature of release.json).
+3. Check them: `node scripts/package.cjs --verify`.
+4. Publish a GitHub release whose assets are the packages, release.json and release.json.sig. Studio reads `releases/latest/download/release.json`, so the newest release is the one installed copies get.
+
+The release key is an Ed25519 private key in PEM form, kept outside the repository and backed up offline; [backend/updates.js](../backend/updates.js) lists the public keys Studio accepts. To change keys, add the new public key in one release and sign with the new key from the next one. A company mirror serves the same files and sets `updateSource`. The packages are not code-signed by Apple or Microsoft: that needs the company's Developer ID and Authenticode certificates, so macOS and Windows still ask once before the first start.
+
+Studio puts an update in place when the launcher starts (backend/launcher.cjs), before its own files load, and keeps the files it replaced in `.update/previous` in the install folder. A new Node.js runtime waits as `runtime/node.new` until the launcher script swaps it. The launcher scripts themselves are not replaced by updates, since they are running; change them only in releases that ask people to download the package again. Copies run from a git checkout are never updated.
 
 ## Reviewing Everyday agent answers
 

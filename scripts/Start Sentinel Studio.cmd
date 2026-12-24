@@ -6,6 +6,10 @@ if not exist "runtime\node.exe" (
   pause
   exit /b 1
 )
+set STUDIO_RESTARTABLE=1
+:start
+rem An update may bring a new Node.js runtime, which can only replace the old one while Studio is stopped.
+if exist "runtime\node.new.exe" move /y "runtime\node.new.exe" "runtime\node.exe" >nul
 "runtime\node.exe" "backend\launcher.cjs"
+if %errorlevel%==75 goto start
 if errorlevel 1 pause
-

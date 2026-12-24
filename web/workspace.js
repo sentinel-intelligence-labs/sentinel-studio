@@ -1064,6 +1064,57 @@ const menus={
  Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips]]
 }
 menus.Settings.push('-',['Settings2','Language',languageSettings])
+if(!teamSession&&location.protocol==='http:')menus.Help.push('-',['Download','Updates',studioUpdates])
+// Help → Updates: signed updates of the packaged desktop edition (backend/updates.js).
+async function updateCall(action){
+ const r=await fetch('/updates',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})})
+ const data=await r.json().catch(()=>({}))
+ if(!r.ok&&!data.current)throw Error(data.error||'Could not reach Studio.')
+ if(!r.ok&&action==='restart')throw Error(data.error)
+ return data
+}
+function studioUpdates(){
+ dialog('Updates','<div id="updateBox"><p>Checking…</p></div>')
+ async function draw(action='status',working){
+   const box=$('updateBox')
+   if(!box)return
+   if(working)box.querySelectorAll('button').forEach(b=>b.disabled=true),box.insertAdjacentHTML('beforeend','<p role="status">'+esc(working)+'</p>')
+   let s
+   try{s=await updateCall(action)}catch(e){box.innerHTML='<p class="danger">'+esc(e.message)+'</p>';return}
+   const when=s.checked?new Date(s.checked).toLocaleString():''
+   box.innerHTML='<p>Sentinel Studio <b>'+esc(s.current)+'</b>'+(s.applied&&!s.applied.rollback?' · updated from '+esc(s.applied.from):'')+'</p>'+
+     (!s.packaged?'<p>This copy runs from source. Update it with git pull.</p>':
+     s.ready?'<p><b>'+(s.ready.rollback?'Version '+esc(s.ready.version)+' is ready to go back to.':'Version '+esc(s.ready.version)+' is downloaded and checked.')+'</b> Restart Studio to use it. Projects, keys and local agents stay as they are.</p><button class="primary" id="updRestart">Restart now</button>':
+     s.latest?'<p><b>Version '+esc(s.latest)+' is available.</b></p>'+(s.notes?'<p class="hint">'+esc(s.notes)+'</p>':'')+'<button class="primary" id="updDownload">Download and check</button>':
+     '<p>'+(when?'Up to date · checked '+esc(when):'Not checked yet.')+'</p>')+
+     (s.error?'<p class="danger">'+esc(s.error)+'</p>':'')+
+     (s.packaged?'<div class="releaseButtons"><button class="outline" id="updCheck">Check now</button>'+(s.previous?'<button class="outline" id="updBack">Go back to '+esc(s.previous)+'</button>':'')+'</div>':'')+
+     '<p class="hint">'+({auto:'Studio checks once a day and downloads new versions in the background. Each package is signed by Sentinel and checked before it is used, and the version it replaces is kept so you can go back.',notify:'Studio checks once a day and tells you when a new version is out (updates is set to notify).',off:'Update checks are off (updates is set to off).'}[s.mode]||'')+'</p>'
+   const on=(id,fn)=>{if($(id))$(id).onclick=fn}
+   on('updCheck',()=>draw('check','Checking…'))
+   on('updDownload',()=>draw('download','Downloading and checking the package…'))
+   on('updBack',()=>draw('rollback'))
+   on('updRestart',async()=>{
+     try{await updateCall('restart')}catch(e){toast(e.message);return}
+     box.innerHTML='<p role="status">Restarting Studio…</p>'
+     await new Promise(r=>setTimeout(r,1500))
+     for(let i=0;i<90;i++){
+       try{const r=await fetch('/studio-status',{cache:'no-store'});if(r.ok){location.reload();return}}catch{}
+       await new Promise(r=>setTimeout(r,1000))
+     }
+     box.innerHTML='<p class="danger">Studio did not come back. Start it again with the launcher.</p>'
+   })
+ }
+ draw()
+}
+// Once per version: say when an update is ready or has just been put in place.
+if(!teamSession&&location.protocol==='http:')setTimeout(async()=>{
+ try{
+   const s=await updateCall('status'),seen=localStorage.getItem('studioUpdateSeen')
+   const note=s.ready&&!s.ready.rollback?['ready:'+s.ready.version,'Version '+s.ready.version+' is ready. Restart from Help → Updates.']:s.applied&&!s.applied.rollback?['applied:'+s.applied.version,'Updated to '+s.applied.version+'.']:null
+   if(note&&seen!==note[0]){localStorage.setItem('studioUpdateSeen',note[0]);toast(note[1])}
+ }catch{}
+},20000)
 // Studio's language, kept in this browser. Studio reloads to draw everything in the new language.
 function languageSettings(){
  const auto=uiLanguages[pickLanguage('')]
