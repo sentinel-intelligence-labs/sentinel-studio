@@ -86,7 +86,7 @@ function deploymentSpec(source,depth=0){
      for(const flag of ['noCloud','noOnline','noMemory','think','requireEvidence','expandEvidence','repairCitations','hideEvidence','allowDirect','allFirst','teamMemory'])if(n[flag])item[flag]=true
      for(const param of ['temperature','limit'])if(n[param]!=null&&n[param]!=='')item[param]=String(n[param])
      if(n.code===false)item.code=false
-     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,sources:n.extensions.sources,github:n.extensions.github===true,...(n.extensions.web===false?{web:false}:{}),...(n.extensions.shell===true?{shell:true}:{}),...(n.extensions.browser===true?{browser:true}:{})}
+     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,sources:n.extensions.sources,github:n.extensions.github===true,...(n.extensions.web===false?{web:false}:{}),...(n.extensions.shell===true?{shell:true}:{}),...(n.extensions.browser===true?{browser:true}:{}),...(n.extensions.computer===true?{computer:true}:{})}
    }
    nodes.push(item)
  }
@@ -247,7 +247,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
      // spending caps, fallbacks and usage apply to every step; progress lines name each step.
      // run is the engine's budgeted hooks: its generate counts each step against the workflow's model call limit.
      const autonomous=(n,job,event,run=state.hooks)=>{
-       const names={spawn_agent:'Delegating',find_skills:'Finding skills',fetch_skill:'Fetching skill',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',browser_open:'Opening in the browser',browser_view:'Reading the page',browser_click:'Clicking',browser_type:'Typing',browser_back:'Going back',browser_screenshot:'Looking at the page',run_python:'Running code',read_pdf:'Reading a PDF',view_image:'Looking at an image',read_file:'Reading',write_file:'Writing',list_files:'Checking files',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using a tool',load_skill:'Reading a skill',propose_skill:'Noting a skill'}
+       const names={spawn_agent:'Delegating',find_skills:'Finding skills',fetch_skill:'Fetching skill',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',browser_open:'Opening in the browser',browser_view:'Reading the page',browser_click:'Clicking',browser_type:'Typing',browser_back:'Going back',browser_screenshot:'Looking at the page',computer_screenshot:'Looking at the screen',computer_click:'Clicking',computer_type:'Typing',computer_key:'Pressing keys',computer_scroll:'Scrolling',computer_drag:'Dragging',computer_move:'Pointing',generate_video:'Creating a video',run_python:'Running code',read_pdf:'Reading a PDF',view_image:'Looking at an image',read_file:'Reading',write_file:'Writing',list_files:'Checking files',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using a tool',load_skill:'Reading a skill',propose_skill:'Noting a skill'}
        // Each step becomes a progress line, and a step line for clients that show the full list.
        const emit=e=>{
          // The chat page shows the model's output as it streams, and Python code with what it printed.
@@ -280,7 +280,9 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
          shell:({cwd,emit,signal,approve})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')}),
          // The browser on this server: the step that waits for Allow shows in the chat like a command.
          browser:spec.browserProfile?({signal,approve})=>(typeof createBrowser==='function'?createBrowser:require('./browser').createBrowser)({profile:spec.browserProfile,signal,
-           note:text=>state.hooks.code?.(n,{lang:'Browser',text}),approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')}):undefined})
+           note:text=>state.hooks.code?.(n,{lang:'Browser',text}),approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')}):undefined,
+         // The screen, mouse and keyboard of the computer this package runs on.
+         computer:({signal,approve})=>(typeof createComputer==='function'?createComputer:require('./computer').createComputer)({signal,approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')})})
      }
      // The engine copies its hooks when a run starts, so the per-request ones (this request's stream) are looked up live:
      // a run resumed after a review reports to the new request.

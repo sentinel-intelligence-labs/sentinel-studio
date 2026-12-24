@@ -316,7 +316,7 @@ function run(target){
  const catalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
  const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&t.plugin?.runs?.kind==='steps'))
  const names=cloud.map(n=>n.name+' → '+providerName(provider(modelFor(n)))+' / '+modelId(modelFor(n)))
- for(const n of agents.filter(a=>a.toolMode==='Autonomous'))names.push(n.name+' works autonomously · '+[n.extensions?.web===false?'':'searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files',n.extensions?.browser===true?'uses a web browser on this computer to open pages, click and fill in forms (you allow each step that submits or buys something)':'',n.code===false?'':'runs code in a sandbox without internet access'].filter(Boolean).reduce((text,part,i,all)=>text+(i===0?'':i===all.length-1?'; and ':'; ')+part,''))
+ for(const n of agents.filter(a=>a.toolMode==='Autonomous'))names.push(n.name+' works autonomously · '+[n.extensions?.web===false?'':'searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files',n.extensions?.browser===true?'uses a web browser on this computer to open pages, click and fill in forms (you allow each step that submits or buys something)':'',n.extensions?.computer===true?'uses this computer\'s screen, mouse and keyboard once you allow it':'',n.code===false?'':'runs code in a sandbox without internet access'].filter(Boolean).reduce((text,part,i,all)=>text+(i===0?'':i===all.length-1?'; and ':'; ')+part,''))
  const papersOnly=online.length&&online.every(t=>t.value==='Paper search')&&!cloud.length
  if(online.length)names.push(...new Set(online.map(t=>t.value==='Web research'?(t.searchProvider==='Tavily'||t.searchProvider!=='Public sources'&&hasKey('Tavily')?'Web research · Tavily':'Web research · DuckDuckGo and the pages it finds') :t.value==='Plugin'?t.name+' · '+pluginLabel(t)+' receives the tool inputs':t.value==='MCP tool'?'MCP · '+t.mcpName+' receives the input or generated query':t.value==='HTTP API'?t.name+' · '+(t.method==='POST'?'POST':'GET')+' '+((t.url||'').match(/^https?:\/\/([^/?#]+)/)?.[1]||'API')+' receives the input':t.value+' · online tool')))
   const localAuto=agents.length===1&&agents[0].allowDirect&&agents[0].toolMode==='Automatic'&&provider(modelFor(agents[0]))==='On device'&&online.length&&
@@ -561,8 +561,9 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      if(e.type==='steer'){say('The agent read your message');continue}
      if(e.type==='approval'){
        // A browser step that commits to something: shown as its own block with Allow and Deny.
-       if((e.shell==='browser'||e.shell==='tool')&&e.status==='waiting'){
-         browserAsk={name:e.shell==='tool'?'Action':'Browser',detail:'',status:'running',code:{lang:e.shell==='tool'?'Action':'Browser',text:String(e.command||'')},approval:{id:e.id,status:'waiting'}}
+       if((e.shell==='browser'||e.shell==='tool'||e.shell==='computer')&&e.status==='waiting'){
+         const kind=e.shell==='tool'?'Action':e.shell==='computer'?'Computer':'Browser'
+         browserAsk={name:kind,detail:'',status:'running',code:{lang:kind,text:String(e.command||'')},approval:{id:e.id,status:'waiting'}}
          toolCall?.(browserAsk);continue
        }
        if(browserAsk?.approval.id===e.id){browserAsk.approval.status=e.status;browserAsk.status=e.status==='allowed'?'done':'failed';browserAsk=null;toolCall?.(null);continue}
@@ -614,7 +615,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
 // can look back, and clear when the next run starts.
 let liveRun=null
 const activityKinds={
- web_search:['search','Web search','Search'],fetch_url:['pages','Web pages','ArrowUpRight'],run_python:['code','Python code','SquareTerminal'],run_shell:['shell','Commands','SquareTerminal'],browser_open:['browser','Browser','MousePointer2'],browser_view:['browser','Browser','MousePointer2'],browser_click:['browser','Browser','MousePointer2'],browser_type:['browser','Browser','MousePointer2'],browser_back:['browser','Browser','MousePointer2'],browser_screenshot:['browser','Browser','MousePointer2'],
+ web_search:['search','Web search','Search'],fetch_url:['pages','Web pages','ArrowUpRight'],run_python:['code','Python code','SquareTerminal'],run_shell:['shell','Commands','SquareTerminal'],browser_open:['browser','Browser','MousePointer2'],browser_view:['browser','Browser','MousePointer2'],browser_click:['browser','Browser','MousePointer2'],browser_type:['browser','Browser','MousePointer2'],browser_back:['browser','Browser','MousePointer2'],browser_screenshot:['browser','Browser','MousePointer2'],...Object.fromEntries(['screenshot','click','type','key','scroll','drag','move'].map(a=>['computer_'+a,['computer','Computer','Hand']])),
  install_package:['packages','Python packages','Layers'],find_skills:['skills','Skills','BookOpen'],fetch_skill:['skills','Skills','BookOpen'],load_skill:['skills','Skills','BookOpen'],
  spawn_agent:['specialists','Specialists','UserRound'],generate_image:['images','Images','Image'],list_files:['files','Files','Files'],read_file:['files','Files','Files'],write_file:['files','Files','Files'],share_file:['files','Files','Files'],
  edit_file:['files','Files','Files'],search_files:['files','Files','Files'],shell_output:['shell','Commands','SquareTerminal'],shell_stop:['shell','Commands','SquareTerminal'],read_pdf:['files','Files','Files'],view_image:['files','Files','Files']
@@ -627,6 +628,7 @@ function capabilityCards(n){
    ...(n.code===false?[]:[card('code','Python code','SquareTerminal')]),
    ...(ext.shell===true?[card('shell','Commands','SquareTerminal')]:[]),
    ...(ext.browser===true?[card('browser','Browser','MousePointer2')]:[]),
+   ...(ext.computer===true?[card('computer','Computer','Hand')]:[]),
    ...(ext.packages&&n.code!==false?[card('packages','Python packages','Layers')]:[]),
    ...(ext.sources||ext.github?[card('skills','Skills','BookOpen')]:[]),
    ...(+ext.specialists?[card('specialists','Specialists','UserRound')]:[]),

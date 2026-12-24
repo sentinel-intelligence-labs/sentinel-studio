@@ -82,7 +82,7 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
  // An approval in Ask mode: the person who sent the message chooses Allow or Deny.
  function approve(e,request){
    const what=String(request?.command||'').slice(0,1500)
-   const label=request?.shell==='browser'||/browser/i.test(request?.shell||'')?'The agent wants to do this in the browser:':request?.shell?'The agent wants to run this '+request.shell+' command:':'The agent wants to do this:'
+   const label=request?.shell==='computer'?'The agent wants to use the screen, mouse and keyboard of the computer it runs on:':request?.shell==='browser'||/browser/i.test(request?.shell||'')?'The agent wants to do this in the browser:':request?.shell?'The agent wants to run this '+request.shell+' command:':'The agent wants to do this:'
    return buttons(e,'approve',{post:token=>adapter.send(e,label+'\n\n'+what,[{id:token+':y',label:'Allow'},{id:token+':n',label:'Deny'}])})
  }
  async function deliver(e,reply){

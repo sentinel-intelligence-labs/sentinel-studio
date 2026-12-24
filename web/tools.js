@@ -360,6 +360,7 @@ function extensionFields(ext={}){
    '<label class="check"><input id="useWeb" type="checkbox" '+(ext.web===false?'':'checked')+'><span><b>Search the web and open pages</b><small>Turn off for agents that work only on the files and documents they are given.</small></span></label>'+
    '<label class="check"><input id="useShell" type="checkbox" '+(ext.shell===true?'checked':'')+'><span><b>Run PowerShell and Bash commands</b><small>On the computer or server the agent runs on, with its access, in the task\'s folder. Each command waits for the agent\'s Approvals setting, in tests and once deployed: whoever is chatting allows it, a reviewer model allows clear requests, or it runs with Full access. Runs started by a schedule, a webhook or another app run commands only with Approve for me or Full access.</small></span></label>'+
    '<label class="check"><input id="useBrowser" type="checkbox" '+(ext.browser===true?'checked':'')+'><span><b>Use a web browser</b><small>Chrome or Edge on the computer or server the agent runs on, with a profile of its own, never yours. It opens pages, clicks and fills in forms. Each step that submits a form or buys, sends or deletes something waits for the agent\'s Approvals setting, in tests and once deployed. Pages on that computer or its network are blocked.</small></span></label>'+
+   '<label class="check"><input id="useComputer" type="checkbox" '+(ext.computer===true?'checked':'')+'><span><b>Use this computer</b><small>The screen, mouse and keyboard of the computer the agent runs on, for desktop programs other tools cannot reach. Needs a model that sees images and a desktop session. The first step of each task waits for whoever is chatting to allow it, even with Approve for me; moving the mouse takes over.</small></span></label>'+
    '<details><summary>Specialist limits, Python packages and skills</summary>'+
    '<label class="field">Maximum specialists per task<input id="specialistLimit" type="number" min="1" max="8" value="'+esc(String(ext.specialists||3))+'"></label>'+
    '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Allow specialists to delegate one level further</label>'+
@@ -401,7 +402,7 @@ function readExtensions(){
      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error()
    }catch{return fail('Use a direct public HTTPS link without credentials, parameters or fragments.')}
  }
- return {specialists,depth:$('nestedTasks').checked?2:1,packages,sources,github:$('fetchGithub').checked,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{})}
+ return {specialists,depth:$('nestedTasks').checked?2:1,packages,sources,github:$('fetchGithub').checked,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{}),...($('useComputer').checked?{computer:true}:{})}
 }
 function extensionDialog(n){
  dialog('Autonomous capabilities',extensionFields(n.extensions),'Save capabilities',()=>{

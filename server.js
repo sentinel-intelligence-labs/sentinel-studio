@@ -276,6 +276,11 @@ function approvedBrowser(signal,line){
  const ask=askPerson(signal,line)
  return ({signal:taskSignal,approve})=>require('./web/runtime/browser').createBrowser({profile:require('node:path').join(dataDir,'browser'),signal:taskSignal,approve:approve||ask})
 }
+// The screen, mouse and keyboard of this computer, in desktop Studio only.
+function approvedComputer(signal,line){
+ const ask=askPerson(signal,line)
+ return ({signal:taskSignal,approve})=>require('./web/runtime/computer').createComputer({signal:taskSignal,approve:approve||ask})
+}
 async function runAgent(c){
  const {res,json,data:b,action,teamOrigin,provider,key,instructions,history,limit,temperature,saved,secret}=c
  let {model}=c
@@ -336,6 +341,7 @@ async function runAgent(c){
  const line=obj=>{if(!res.writableEnded)res.write(JSON.stringify(obj)+'\n')}
  const shell=supported&&b.extensions?.shell===true?approvedShell(signal,line):undefined
  const browser=supported&&b.extensions?.browser===true?approvedBrowser(signal,line):undefined
+ const computer=supported&&b.extensions?.computer===true?approvedComputer(signal,line):undefined
  const run=crypto.randomBytes(12).toString('hex'),inbox=[]
  agentInboxes.set(run,inbox)
  line({event:{type:'run',id:run}})
@@ -346,7 +352,7 @@ async function runAgent(c){
      generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
      // Videos the agent creates, with the key entered in Studio or saved on this computer.
      generateVideo:(request,how,signal)=>remote.generateVideo(request,how,{OPENAI_API_KEY:typeof b.filmKey==='string'&&how.engine==='OpenAI'&&b.filmKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.filmKey==='string'&&how.engine==='Gemini'&&b.filmKey||saved('Gemini')||undefined},signal),
-     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
+     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,computer,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
    const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
    line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
  }catch(e){

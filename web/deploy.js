@@ -31,7 +31,7 @@ function zipFiles(files){
 // The files of a deployed agent's runtime.cjs, in the order Studio's page loads them. Each works alone in Node and
 // together in one script, as in the page; add a new runtime file here.
 const runtimeFiles=['runtime/security.js',...['weather','calculator','date-time','table','read-web-page','currency','index'].map(f=>'runtime/tools/'+f+'.js'),
- 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','imap','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/pdf.js','runtime/workspace.js']
+ 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','imap','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/computer.js','runtime/pdf.js','runtime/workspace.js']
 async function runtimeSources(){
  return Object.fromEntries(await Promise.all(runtimeFiles.map(async f=>{
    const res=await fetch(f,{cache:'no-store'})
@@ -96,6 +96,8 @@ console.log('Created .env. Keep both tokens private. Fill any missing model sett
 `
  // Autonomous agents allowed to use a web browser need Chrome or Chromium where the package runs.
  const browsing=spec.project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.browser===true)
+ // Agents allowed to use the computer need a desktop session where the package runs.
+ const desktop=spec.project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.computer===true)
  const setup=`# Sentinel agent setup
 
 This package contains the workflow, prompts and connected knowledge in data/workflow.json. Keep it private.
@@ -114,6 +116,8 @@ For cloud agents, add the provider keys to .env and check spending limits. Each 
 Agents that accept audio transcribe it before the run. With OpenAI, set OPENAI_API_KEY. With Whisper, run whisper.cpp's server on this host and set LOCAL_TRANSCRIBE_URL to its /inference address, for example: whisper-server -m ggml-small-q8_0.bin --host 127.0.0.1 --port 8090 -l auto, then LOCAL_TRANSCRIBE_URL=http://127.0.0.1:8090/inference (and LOCAL_TRANSCRIBE_TOKEN if a proxy in front of it needs a bearer token). Builds are at https://github.com/ggml-org/whisper.cpp/releases and the models at https://huggingface.co/ggerganov/whisper.cpp. The chat page sends voice messages and audio files as 16 kHz WAV, which whisper-server reads as is; API clients should send WAV too, or start whisper-server with --convert and ffmpeg installed.
 ${browsing?`
 An agent in this workflow uses a web browser. Install Google Chrome or Chromium on this host, or set BROWSER_PATH to its program file. The Dockerfile installs Chromium. The browser keeps its own profile, with cookies and sign-ins, in data/browser. Pages on this host or its private network are blocked, and steps that submit a form or click a button such as Buy or Send wait for the chat user to allow them.
+`:''}${desktop?`
+An agent in this workflow uses the screen, mouse and keyboard of the computer it runs on. Run the package in a signed-in desktop session: Windows; macOS, with Accessibility and Screen Recording allowed for the program that runs node; or Linux on X11 with xdotool and ImageMagick installed. A server without a screen, or a container, cannot do this. The first step of each task waits for whoever is chatting to allow it, and runs started by a schedule, a webhook or a chat app without someone to ask are refused it.
 `:''}${spec.requirements.some(k=>/^STUDIO_DB_/.test(k))?`
 SQL tools in this workflow use ${spec.requirements.filter(k=>/^STUDIO_DB_/.test(k)).map(k=>'the '+k.slice(10,-4)+' database ('+k+')').join(' and ')}. Set each to a connection string: postgres://user:password@host:5432/name (add ?sslmode=require for TLS), mysql://user:password@host:3306/name, sqlserver://user:password@host:1433/name, or the full path of a SQLite file. With Node, run npm install --omit=dev once in this folder to add the database drivers listed in package.json; Docker builds do this for you. Queries run one statement at a time in a read-only transaction (on SQL Server, one that is always rolled back), stop after 30 seconds and return up to 200 rows. Tools that change data run only when STUDIO_DB_<NAME>_WRITE=1 is set, and each run waits for a person to approve it. For the strongest protection give the agent a database user that may only read the tables it needs.
 `:''}${spec.requirements.some(k=>accountNotes[k]||/^STUDIO_(GOOGLE|MICROSOFT|NOTION|ATLASSIAN)_/.test(k))?`

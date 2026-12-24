@@ -408,13 +408,13 @@ function botTurn(){
    if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});step.li.querySelector('ul').append(li)}
    var box=document.createElement('div');box.className='ask';box.dataset.ask=e.ask
    box.innerHTML='<span></span><button class="allow">Allow</button><button>Deny</button>'
-   box.firstChild.textContent=tool?'Allow this action?':e.shell==='browser'?'Allow this in the agent\'s browser?':e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
+   box.firstChild.textContent=tool?'Allow this action?':e.shell==='computer'?'Let the agent use this computer?':e.shell==='browser'?'Allow this in the agent\'s browser?':e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
    box.querySelectorAll('button').forEach(function(b,i){b.onclick=function(){
      box.querySelectorAll('button').forEach(function(x){x.disabled=true})
      fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:i===0})}).catch(function(){})
    }})
    if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
-   li.append(box);label(tool?'Waiting for you to allow an action':e.shell==='browser'?'Waiting for you to allow a step':'Waiting for you to allow a command','');follow()
+   li.append(box);label(tool?'Waiting for you to allow an action':e.shell==='computer'?'Waiting for you to allow using the computer':e.shell==='browser'?'Waiting for you to allow a step':'Waiting for you to allow a command','');follow()
   },
   asked:function(e){
    var box=document.querySelector('.ask[data-ask="'+String(e.ask).replace(/[^a-f0-9]/g,'')+'"]');if(!box)return
