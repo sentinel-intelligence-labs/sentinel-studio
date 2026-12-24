@@ -11,6 +11,7 @@
     "start:team": "node pro/start-team.cjs",
     "test": "node --test",
     "check:browser": "node scripts/check-browser.cjs",
+    "i18n": "node scripts/i18n.cjs",
     "smoke": "node scripts/browser-smoke.cjs",
     "smoke:customer": "node scripts/customer-review.cjs",
     "smoke:deploy": "node scripts/deployment-smoke.cjs",

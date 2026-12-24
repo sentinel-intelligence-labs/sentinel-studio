@@ -57,6 +57,8 @@ web/                      Browser editor, plain scripts that share one global sc
   templates.js            Templates: loads web/templates and saved templates, and makes a project from one
   templates/              Built-in templates, one JSON file each, listed in index.json
   navigation.js, sources.js, enterprise.js, runner.js (test runs and traces), deploy.js (packages)
+  i18n/                   Interface languages, one JSON file each: en.json lists every text (see below)
+  i18n-start.js           Loads Studio's language before the page is drawn
   runtime/                Runs in the browser, on the Studio server and inside deployed agents
     security.js           Security rules shared by all three runtimes (below)
     search.js             Document search: passages, keyword ranking (BM25), and search by meaning (embeddings, fusion, reranking)
@@ -172,6 +174,24 @@ An agent with `toolMode:'Autonomous'` does not use the engine's tool loop. The e
 ## Add an everyday agent template
 
 Templates are JSON files in [web/templates](../web/templates), listed in its `index.json`; [web/templates/README.md](../web/templates/README.md) describes the format. An `agent` template is a recipe for one agent (instructions, tools, notes, fields, sample, tests); a `project` template is a whole workflow as File → Export saves it. `templateGraph` in [web/templates.js](../web/templates.js) turns either into a project and `openTemplate` opens it in a new tab. Templates people save or import go through the `/user-templates` route to [backend/templates.js](../backend/templates.js), which keeps them in the data folder's `templates` folder. [tests/templates.test.js](../tests/templates.test.js) checks every built-in template. [scripts/browser-smoke.cjs](../scripts/browser-smoke.cjs) opens every template. Run the sample and tests with a real model before adding one: small models often look fine in a quick try but invent figures, dates or policies.
+
+## Add an interface language
+
+Each language is one file in [web/i18n](../web/i18n), named with its language code (`fr.json`, `pt-BR.json`). [en.json](../web/i18n/en.json) lists every English text: `chat` for the chat page people use, `studio` for Studio. A language file has the same two sections, with the translation as each value, and `language` set to the language's own name:
+
+```json
+{"language": "Français",
+ "chat": {"New chat": "Nouvelle discussion", "Message {}": "Message à {}"},
+ "studio": {"Close {} tab": "Fermer l’onglet {}"}}
+```
+
+- `node scripts/i18n.cjs new fr Français` starts `fr.json` from en.json with every translation empty. An empty or missing translation shows the English text, so a file can be finished bit by bit.
+- `{}` stands for a part that changes, such as a name or a number. Keep each one; write `{1}`, `{2}` to put them in another order.
+- `node scripts/i18n.cjs` checks every file and says how much is translated; the tests run the same check. Restart Studio to load a new or changed file. It then appears under Settings → Language and in the chat page designer, and Automatic picks it for browsers set to that language.
+
+The page is translated as it is drawn ([runtime/i18n.js](../web/runtime/i18n.js)): text, placeholders, titles and screen reader labels whose English matches a key. Elements marked `translate="no"` keep their words: answers, messages, project and block names, and anything a person typed. Mark new places that show such content the same way. An option without a `value` keeps its English text as its value, so code that reads `select.value` is unaffected; compare shown text with `studioLanguage.english(text)`.
+
+When Studio's English changes, `node scripts/i18n-harvest.cjs` opens its main screens in Chrome (after `npm install`) and lists texts en.json lacks; `--add` adds them. Replace names and numbers in what it added with `{}`, then run `node scripts/i18n.cjs update` to add the new texts to every language file and drop ones Studio no longer uses.
 
 ## Add an on-device model
 

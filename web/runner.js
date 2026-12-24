@@ -211,7 +211,8 @@ async function readAloud(answer,button){
 }
 function renderChat(log=messages){
  const desk=$('panel').classList.contains('researchDesk'),chat=$('chat')
- chat.innerHTML=log.map(([k,s],i)=>k==='steps'?activityBlock(s,i):'<div class="'+k+'">'+(desk&&k==='msg'?researchAnswer(s):k==='msg'?chatText(s):esc(s))+'</div>').join('')
+ // Messages and answers keep their own words in every interface language.
+ chat.innerHTML=log.map(([k,s],i)=>k==='steps'?activityBlock(s,i):'<div class="'+k+'"'+(k.startsWith('msg')?' translate="no"':'')+'>'+(desk&&k==='msg'?researchAnswer(s):k==='msg'?chatText(s):esc(s))+'</div>').join('')
  bindActivity(chat,log)
  // Copy the original response, including Markdown and unshortened source links.
  const labels=chat.querySelectorAll('.small')

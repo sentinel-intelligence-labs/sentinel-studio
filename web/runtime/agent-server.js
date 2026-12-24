@@ -353,6 +353,7 @@ function pageDesign(page){
    color:typeof page.color==='string'&&/^#[0-9a-f]{6}$/i.test(page.color)?page.color.toLowerCase():undefined,
    logo:typeof page.logo==='string'&&page.logo.length<=400000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(page.logo)?page.logo:undefined,
    theme:['light','dark'].includes(page.theme)?page.theme:undefined,
+   language:typeof page.language==='string'&&/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(page.language)?page.language:undefined,
    starters:Array.isArray(page.starters)?page.starters.map(s=>text(s,200)).filter(Boolean).slice(0,3):undefined
  }
  if(!design.starters?.length)delete design.starters

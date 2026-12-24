@@ -593,7 +593,7 @@ function show(id,details=true){
  const previousWidth=rect().width
  const previous=mode==='edit'&&selected===id&&!$('settings').hidden&&$('settings').querySelector('.scroll')
  const scrollTop=previous?.scrollTop||0
- const expanded=previous?Array.from(previous.querySelectorAll('details[open]>summary'),s=>s.textContent):[]
+ const expanded=previous?Array.from(previous.querySelectorAll('details[open]>summary'),s=>studioLanguage.english(s.textContent)):[]
  selected=id;mode='edit';link=null
  const n=node(id),agent=n?.type==='agent'
  const p=$('settings')
@@ -685,7 +685,7 @@ function show(id,details=true){
  if(n.behavior==='Supervisor')teamSettings(n,p)
  if(n.toolMode==='Autonomous'&&$('sandboxState'))sandboxSettings($('sandboxState'))
  expandTextFields(p)
- for(const summary of p.querySelectorAll('details>summary'))if(expanded.includes(summary.textContent))summary.parentElement.open=true
+ for(const summary of p.querySelectorAll('details>summary'))if(expanded.includes(studioLanguage.english(summary.textContent)))summary.parentElement.open=true
  if(scrollTop)p.querySelector('.scroll').scrollTop=scrollTop
  if($('pluginSettings'))pluginSettings(n)
  if($('openConnections'))$('openConnections').onclick=()=>connections(null,'api')

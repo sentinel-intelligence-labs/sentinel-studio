@@ -186,9 +186,9 @@ body.sideClosed #topName{display:block}
  .thread{padding:0 12px}#log{padding:8px 12px 20px}#empty h1{font-size:23px}.bubble{max-width:90%}
 }
 </style></head>
-<body data-mode="__MODE__" data-speak="__SPEAK__">
+<body data-mode="__MODE__" data-speak="__SPEAK__" data-lang="__UILANG__">
 <aside id="side" aria-label="Chats">
- <div class="sideTop">__MARK__<b id="name">__NAME__</b><span id="version" class="pill" hidden></span>
+ <div class="sideTop">__MARK__<b id="name" translate="no">__NAME__</b><span id="version" class="pill" hidden></span>
  <button id="collapse" class="icon" title="Close sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
  <button id="reset" class="nav"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>New chat</button>
  <div id="recentsBox"><h2>Recents</h2><ul id="recents"></ul><p id="noChats">No chats yet</p></div>
@@ -197,8 +197,8 @@ body.sideClosed #topName{display:block}
 <div id="shade"></div>
 <div id="main" class="fresh">
 <header class="top"><button id="openSide" class="icon" title="Open sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
-<button id="newTop" class="icon" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button><b id="topName">__NAME__</b></header>
-<main id="scroll"><div id="log" class="thread" aria-live="polite"><div id="empty">__LOGOBIG__<h1 id="greeting"__CUSTOM__>__GREETING__</h1><p id="intro"__INTRO_HIDDEN__>__INTRO__</p></div></div></main>
+<button id="newTop" class="icon" title="New chat"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button><b id="topName" translate="no">__NAME__</b></header>
+<main id="scroll"><div id="log" class="thread" aria-live="polite"><div id="empty">__LOGOBIG__<h1 id="greeting"__CUSTOM__>__GREETING__</h1><p id="intro" translate="no"__INTRO_HIDDEN__>__INTRO__</p></div></div></main>
 <div class="dock"><div class="thread">
 <button id="latest" type="button" title="Go to the latest message" aria-label="Go to the latest message" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
 <div id="access" hidden></div>
@@ -209,11 +209,18 @@ body.sideClosed #topName{display:block}
 <button type="button" id="decline" hidden>Decline</button>
 <button type="button" id="mic" class="icon" title="Record a voice message" aria-label="Record a voice message" hidden><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
 <button id="send" aria-label="Send" disabled><svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button></div></form>
-<div id="starters" data-list="__STARTERS__">__STARTER_BUTTONS__</div>
+<div id="starters" translate="no" data-list="__STARTERS__">__STARTER_BUTTONS__</div>
 </div><p class="fine"><span id="notice">AI answers can be wrong. Check important information.</span> · <a class="built" href="https://github.com/sentinel-intelligence-labs/sentinel-studio" target="_blank" rel="noopener">Built with Sentinel Studio</a></p></div>
 </div>
 <script>
 /*SCRIPTS*/
+// The page's own words in the designer's language, or the reader's when it is set to follow the browser.
+var uiText=(function(){
+ if(typeof chatPageText==='undefined'||typeof translatePage!=='function')return null
+ var code=pickLanguage(document.body.dataset.lang||'',null,['en'].concat(Object.keys(chatPageText)))
+ document.documentElement.lang=code
+ return chatPageText[code]?translatePage(chatPageText[code],document.documentElement):null
+})()
 var MODE=document.body.dataset.mode,by=function(id){return document.getElementById(id)}
 var entry=by('entry'),send=by('send'),decline=by('decline'),statusLine=by('status'),log=by('log'),scroller=by('scroll'),remember=by('remember'),main=by('main')
 var ICON={
@@ -324,7 +331,7 @@ try{showStarters(JSON.parse(by('starters').dataset.list||'[]'))}catch(e){}
 function addUser(text,files,heard){
  started()
  var t=document.createElement('div');t.className='turn user'
- var b=document.createElement('div');b.className='bubble';b.textContent=text||'Voice message';t.append(b)
+ var b=document.createElement('div');b.className='bubble';b.textContent=text||'Voice message';if(text)b.translate=false;t.append(b)
  if(files&&files.length){var f=document.createElement('div');f.className='files';f.textContent='Attached: '+files.join(', ');t.append(f)}
  if(heard)showHeard(heard,t)
  log.append(t);follow(true)
@@ -497,7 +504,7 @@ async function speakAnswer(text,button){
 }
 function showAnswer(turn){
  var record=turn.record,parts=answerSources(record.text),text=parts.text
- var md=document.createElement('div');md.className='md';md.innerHTML=answerHtml(text);turn.el.append(md)
+ var md=document.createElement('div');md.className='md';md.translate=false;md.innerHTML=answerHtml(text);turn.el.append(md)
  // Where the facts came from: numbered links to the pages, as AI search answers show them.
  if(parts.sources.length){
   var list=document.createElement('div');list.className='sources'
@@ -558,7 +565,7 @@ function showRecents(){
  by('noChats').hidden=list.length>0
  list.forEach(function(chat){
   var li=document.createElement('li');if(current&&chat.id===current.id)li.className='current'
-  var open=document.createElement('button');open.className='open';open.textContent=chat.title||'Chat';open.title=chat.title||''
+  var open=document.createElement('button');open.className='open';open.translate=!chat.title;open.textContent=chat.title||'Chat';open.title=chat.title||''
   open.onclick=function(){openChat(chat.id)}
   var drop=document.createElement('button');drop.className='drop';drop.title='Delete chat';drop.innerHTML=ICON.trash
   drop.onclick=function(){
@@ -886,19 +893,34 @@ function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pd
  const intro=typeof d.intro==='string'&&d.intro.trim()?d.intro.trim().slice(0,240):''
  // Text on the colour is white, or near black on a light colour.
  const ink=c=>{const [r,g,b]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b>.45?'#1f2328':'#fff'}
+ // The page's language: one the designer chose, or '' to follow each reader's browser. The page carries the
+ // translations it may need and translates what it draws; a chosen language is also written into the page itself.
+ const i18n=typeof translatePage==='function'?{pickLanguage,textTranslator,translatePage,uiLanguages}:require('./i18n')
+ const catalogs=typeof chatPageText==='object'?chatPageText:i18n.chatPageText
+ const language=typeof d.language==='string'&&Object.hasOwn(i18n.uiLanguages,d.language)?d.language:''
+ const shown=language||(mode==='preview'?i18n.pickLanguage('',null,Object.keys(i18n.uiLanguages)):'en')
+ const carried=language?(catalogs[language]?{[language]:catalogs[language]}:{}):catalogs
+ const tr=catalogs[shown]?i18n.textTranslator(catalogs[shown]):()=>null
+ const say=s=>tr(s)??s
  // The preview only shows the page, so it has no script.
  let page=mode==='preview'?chatPageTemplate.replace(/<script>[\s\S]*<\/script>/,''):chatPageTemplate
+ if(shown!=='en'){
+   const at=page.indexOf('<body'),end=page.indexOf('<script>',at)<0?page.length:page.indexOf('<script>',at)
+   page=page.slice(0,at)+page.slice(at,end).replace(/>([^<>]+)</g,(m,t)=>'>'+say(t)+'<')
+     .replace(/\b(placeholder|title|aria-label)="([^"]*)"/g,(m,a,t)=>a+'="'+say(t)+'"')+page.slice(end)
+   page=page.replace('<html lang="en">','<html lang="'+shown+'">')
+ }
  if(d.theme==='light')page=page.replace('@media(prefers-color-scheme:dark){','@media not all{')
  if(d.theme==='dark')page=page.replace('@media(prefers-color-scheme:dark){','@media all{')
  if(color)page=page.replace('</style></head>',()=>':root{--accent:'+color+';--send:'+color+';--sendInk:'+ink(color)+'}.mark{background:'+color+'}\n</style></head>')
  return page.replace('__MODE__',['server','preview'].includes(mode)?mode:'local').replace('__TITLE__',esc(title)).replace(/__NAME__/g,()=>esc(title))
    .replace('__MARK__',()=>logo?'<img class="logo" src="'+logo+'" alt="">':'<span class="mark" aria-hidden="true"></span>')
    .replace('__LOGOBIG__',()=>logo?'<img class="logoBig" src="'+logo+'" alt="">':'')
-   .replace('__CUSTOM__',greeting?' data-custom':'').replace('__GREETING__',()=>esc(greeting||'How can I help?'))
+   .replace('__CUSTOM__',greeting?' data-custom translate="no"':'').replace('__GREETING__',()=>esc(greeting||say('How can I help?')))
    .replace('__INTRO_HIDDEN__',intro?'':' hidden').replace('__INTRO__',()=>esc(intro))
    .replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__STARTER_BUTTONS__',()=>starters.map(t=>'<button type="button" title="'+esc(t)+'">'+esc(t)+'</button>').join(''))
-   .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts)))
+   .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts))).replace('__UILANG__',language)
    .replace('__SPEAK__',()=>speech?esc(JSON.stringify({engine:speech.engine==='OpenAI'?'server':'device',auto:!!speech.auto})):'')
-   .replace('/*SCRIPTS*/',()=>scripts+'\n'+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
+   .replace('/*SCRIPTS*/',()=>scripts+'\n'+(Object.keys(carried).length?[i18n.pickLanguage,i18n.textTranslator,i18n.translatePage].join('\n')+'\nvar chatPageText='+JSON.stringify(carried).replace(/</g,'\\u003c')+'\n':'')+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
 }
 if(typeof module!=='undefined')module.exports={chatPage,pastedImages,chatStarters,answerSources,audioToWav}

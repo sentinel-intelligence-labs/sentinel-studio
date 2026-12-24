@@ -412,6 +412,7 @@ function designChatPage(after){
    '<label class="field">Greeting<input id="pgGreeting" maxlength="80" placeholder="How can I help?"></label>'+
    '<label class="field">Intro line<input id="pgIntro" maxlength="240" placeholder="Optional"></label>'+
    '<div class="field">Suggested questions'+[0,1,2].map(i=>'<input class="pgStarter" maxlength="200" aria-label="Suggested question '+(i+1)+'" placeholder="'+esc(auto[i]||'Optional')+'">').join('')+'</div>'+
+   '<label class="field">Language of the page<select id="pgLanguage"><option value="">Follow each reader’s browser</option>'+Object.entries(uiLanguages).map(([code,name])=>'<option value="'+code+'" translate="no">'+name+'</option>').join('')+'</select></label>'+
    '<label class="field">Appearance<select id="pgTheme"><option value="">Follow the device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>'+
    '</div><iframe id="pgPreview" title="Chat page preview" sandbox></iframe></div>','Save',()=>{
    checkpoint()
@@ -421,10 +422,10 @@ function designChatPage(after){
  })
  $('modal').classList.add('wide')
  $('modal').addEventListener('close',()=>$('modal').classList.remove('wide'),{once:true})
- $('pgTitle').value=d.title||'';$('pgGreeting').value=d.greeting||'';$('pgIntro').value=d.intro||'';$('pgTheme').value=d.theme||''
+ $('pgTitle').value=d.title||'';$('pgGreeting').value=d.greeting||'';$('pgIntro').value=d.intro||'';$('pgTheme').value=d.theme||'';$('pgLanguage').value=d.language||''
  document.querySelectorAll('.pgStarter').forEach((x,i)=>x.value=d.starters?.[i]||'')
  $('pgColor').value=d.color||'#2f6bf0'
- const collect=()=>({title:$('pgTitle').value,greeting:$('pgGreeting').value,intro:$('pgIntro').value,theme:$('pgTheme').value,color:d.color,logo:d.logo,starters:[...document.querySelectorAll('.pgStarter')].map(x=>x.value)})
+ const collect=()=>({title:$('pgTitle').value,greeting:$('pgGreeting').value,intro:$('pgIntro').value,theme:$('pgTheme').value,language:$('pgLanguage').value,color:d.color,logo:d.logo,starters:[...document.querySelectorAll('.pgStarter')].map(x=>x.value)})
  const preview=()=>{
    const page=pageDesign(collect())||{}
    $('pgLogoImg').hidden=$('pgLogoClear').hidden=!d.logo;if(d.logo)$('pgLogoImg').src=d.logo

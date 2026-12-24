@@ -1055,6 +1055,21 @@ const menus={
  Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],['ShieldCheck','Permissions',security],'-',['CircleCheck','Tests & limits',openHarness],['BookOpen','Resource library',()=>{if(!busy)resourceBrowser(node(selected))}],['Folder','Storage & exports',storageInfo]],
  Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips]]
 }
+menus.Settings.push('-',['Settings2','Language',languageSettings])
+// Studio's language, kept in this browser. Studio reloads to draw everything in the new language.
+function languageSettings(){
+ const auto=uiLanguages[pickLanguage('')]
+ dialog('Language','<label class="field">Studio’s language<select id="uiLanguage"><option value="">Automatic · follows the browser</option>'+
+   Object.entries(uiLanguages).map(([code,name])=>'<option value="'+code+'" translate="no" '+(studioLanguage.choice===code?'selected':'')+'>'+name+'</option>').join('')+'</select></label>'+
+   '<p class="hint" id="autoLanguage">The browser’s language gives <span translate="no">'+esc(auto)+'</span>.</p>'+
+   '<p class="hint">Agents answer in the language people write in. A chat page’s language is set under Chat output → Customize the chat page.</p>'+
+   '<button class="primary" id="applyLanguage">Apply</button>')
+ $('applyLanguage').onclick=()=>{
+   if(busy)return toast('Wait for the run to finish, then change the language.')
+   try{if($('uiLanguage').value)localStorage.setItem('studio.language',$('uiLanguage').value);else localStorage.removeItem('studio.language')}catch{return toast('This browser does not allow Studio to keep the choice.')}
+   location.reload()
+ }
+}
 function initWorkspace(){
  // The logo returns to the project library.
  for(const b of document.querySelectorAll('main .brand')){b.title='My projects';b.setAttribute('role','link');b.tabIndex=0;b.onclick=openHome;b.onkeydown=e=>{if(e.key==='Enter')openHome()}}
