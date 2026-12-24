@@ -115,7 +115,26 @@ function dataEnginePins(){
      ['pyparsing-3.3.2-py3-none-any.whl','f0dd8225b5f8e945980b400bd465b4b90cb0498a2eede0d9dbea98372f6110c5'],
      ['six-1.17.0-py2.py3-none-any.whl','228c50f73aa7addf2c2ccf2979c256802a59ab69cad8152b31b9443cc8140f42']
    ].map(([name,sha])=>({name,sha,url:cdn+name})),
-   libraries:'NumPy 2.4, pandas 3.0 and matplotlib 3.10'
+   libraries:'NumPy 2.4, pandas 3.0 and matplotlib 3.10',
+   // Larger libraries (about 44 MB together), downloaded the first time a program imports them, by the module it
+   // imports. SciPy, scikit-learn, statsmodels and polars come with Pyodide; seaborn is pure Python from PyPI and
+   // needs NumPy, pandas and matplotlib loaded for it. BSD and MIT licenses.
+   extraFiles:Object.fromEntries([
+     ['scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl','17ee329a957863516d1bb6a6aaa0c60576fac027e9cd3d43de27f58b5b599b50'],
+     ['scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl','432f560f54c5283d13e9d7c11dddc8bdf2f15aec326cc1d7314f600786154181'],
+     ['joblib-1.5.3-py3-none-any.whl','fb2860ff70d0b6b43a3df5e3ce52d3a938ad2fcacd80a3f2f3f37e930843e607'],
+     ['threadpoolctl-3.6.0-py3-none-any.whl','3521783ffb6bf212e03fb67ec1955af206d6ba7ea09ac21f200875077bbbe7c2'],
+     ['statsmodels-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl','8ee50091810f8ac540a4b94eeba777028cfe8200a78bc5367ea01ad2d6a3a951'],
+     ['patsy-1.0.2-py2.py3-none-any.whl','64e931013dc7c23d2661327531b04c4370605cd439cdee4bb1a55846c5f41771'],
+     ['polars-1.33.1-cp314-cp314-pyemscripten_2026_0_wasm32.whl','5131b0d5c92c7a24fe904c3c48c3dc2be16be9a8cae77a2cff064136346b7fab']
+   ].map(([name,sha])=>[name,{sha,url:cdn+name}]).concat([['seaborn-0.13.2-py3-none-any.whl',{sha:'636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987',url:'https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl',pure:true,preload:'import numpy, pandas, matplotlib'}]])),
+   extras:{
+     scipy:['scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
+     sklearn:['scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl','joblib-1.5.3-py3-none-any.whl','threadpoolctl-3.6.0-py3-none-any.whl','scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
+     statsmodels:['scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl','patsy-1.0.2-py2.py3-none-any.whl','statsmodels-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
+     polars:['polars-1.33.1-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
+     seaborn:['seaborn-0.13.2-py3-none-any.whl']
+   }
  }
 }
 // One file out of a zip archive, so installing needs no unzip tool. Stored or deflated entries.
@@ -186,6 +205,35 @@ async function installDataEngine(dir){
  }
  if(!dataEngine(dir).ready())throw Error('Check the data engine files.')
 }
+// The larger libraries a program imports (dataEnginePins().extras), downloaded once into the engine's folder and
+// checked. Returns the pure-Python wheels to put on the path and the imports to load for them first.
+const verifiedExtras=new Set()
+async function dataExtras(engine,code){
+ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
+ const pins=dataEnginePins(),tops=new Set()
+ for(const m of String(code).matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)|import[ \t]+([^\n#]+))/gm))
+   (m[1]?[m[1]]:m[2].split(',').map(part=>part.trim().split(/[\s.]/)[0])).forEach(t=>tops.add(t))
+ const files=[...new Set([...tops].flatMap(t=>pins.extras[t]||[]))]
+ const hash=buf=>crypto.createHash('sha256').update(buf).digest('hex')
+ for(const name of files){
+   const pin=pins.extraFiles[name],target=path.join(engine.pyodide,name)
+   if(verifiedExtras.has(target))continue
+   if(!(fs.existsSync(target)&&hash(fs.readFileSync(target))===pin.sha)){
+     const library=Object.keys(pins.extras).find(t=>tops.has(t)&&pins.extras[t].includes(name))
+     let body
+     try{
+       const response=await fetch(pin.url,{signal:AbortSignal.timeout(600000)})
+       if(!response.ok)throw Error('HTTP '+response.status)
+       body=Buffer.from(await response.arrayBuffer())
+     }catch(e){throw Error(library+' is downloaded the first time a program uses it, and the download failed ('+e.message+'). Check the internet connection, or use NumPy and pandas.')}
+     if(hash(body)!==pin.sha)throw Error('The '+library+' download failed verification.')
+     fs.writeFileSync(target+'.tmp',body);fs.renameSync(target+'.tmp',target)
+   }
+   verifiedExtras.add(target)
+ }
+ const pure=files.filter(name=>pins.extraFiles[name].pure)
+ return {pure,preload:pure.map(name=>pins.extraFiles[name].preload).filter(Boolean).join('\n')}
+}
 // The program Deno runs for one task (written to runner.mjs). Arguments: the Pyodide folder and the task folder.
 // Each line on stdin runs tmp/main.py with the task's files at /work; tmp/result.json gets the output and "done"
 // follows on stdout. Imported libraries stay loaded between runs of the same task.
@@ -220,7 +268,9 @@ async function dataEngineRunner(){
        py.runPython('sys.path.insert(0, '+JSON.stringify('/pkgs/'+e.name)+')')
      }
      // Bundled packages the program imports. Nothing is downloaded.
-     await py.loadPackagesFromImports(code,{messageCallback:()=>{},errorCallback:s=>{err=take(err,s+'\n')}})
+     // tmp/preload.py names libraries that pure-Python packages such as seaborn need loaded first.
+     let preload='';try{preload=await Deno.readTextFile(join(task,'tmp','preload.py'))}catch{}
+     await py.loadPackagesFromImports(code+'\n'+preload,{messageCallback:()=>{},errorCallback:s=>{err=take(err,s+'\n')}})
      const before=new Map()
      async function copyIn(host,guest,rel=''){
        for await(const e of Deno.readDir(host)){
@@ -365,7 +415,7 @@ function markerMatches(marker){
 function agentWorkspaces(folder,runtime){
  const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawn}=require('node:child_process')
  const dataReady=()=>!!runtime?.data?.ready()
- const packageNote=()=>dataReady()?'Python standard library plus NumPy, pandas, matplotlib (save charts with plt.savefig) and openpyxl for Excel files with native charts. There is no internet inside the sandbox.':'Python 3.12 standard library (csv, json, statistics, sqlite3, datetime, math, re, zipfile) plus openpyxl for Excel files with native charts. There is no internet inside the sandbox and no numpy, pandas or matplotlib.'
+ const packageNote=()=>dataReady()?'Python standard library plus NumPy, pandas, matplotlib (save charts with plt.savefig), SciPy, scikit-learn, statsmodels, polars, seaborn and openpyxl for Excel files with native charts. There is no internet inside the sandbox.':'Python 3.12 standard library (csv, json, statistics, sqlite3, datetime, math, re, zipfile) plus openpyxl for Excel files with native charts. There is no internet inside the sandbox and no numpy, pandas or matplotlib.'
  const limits={seconds:120,memory:1024*1024*1024,output:100000,fileBytes:20*1024*1024,workBytes:200*1024*1024,files:500}
  const ready=()=>!!runtime?.ready()
  const validId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)
@@ -533,8 +583,14 @@ function agentWorkspaces(folder,runtime){
    const before=new Map(list(id).map(f=>[f.name,f.modified]))
    // The code runs as main.py, so tracebacks give the agent its own line numbers.
    fs.writeFileSync(path.join(dir,'tmp','main.py'),code)
-   // Programs that use NumPy, pandas or matplotlib run in the data engine when it is installed.
-   if(dataReady()&&/^[ \t]*(?:import[ \t]+[^\n#]*\b(?:numpy|pandas|matplotlib|PIL|studio)\b|from[ \t]+(?:numpy|pandas|matplotlib|PIL|studio)\b)/m.test(code))return runData(id,before,signal,seconds,bridge)
+   // Programs that use NumPy, pandas, matplotlib or the larger libraries run in the data engine when it is installed.
+   if(dataReady()&&/^[ \t]*(?:import[ \t]+[^\n#]*\b(?:numpy|pandas|matplotlib|PIL|studio|scipy|sklearn|statsmodels|polars|seaborn)\b|from[ \t]+(?:numpy|pandas|matplotlib|PIL|studio|scipy|sklearn|statsmodels|polars|seaborn)\b)/m.test(code)){
+     // Larger libraries come down the first time a program imports them.
+     const extra=await dataExtras(runtime.data,code)
+     fs.writeFileSync(path.join(dir,'tmp','preload.py'),extra.preload)
+     for(const file of extra.pure){fs.copyFileSync(path.join(runtime.data.pyodide,file),path.join(pkgs,file));wheels.push(file)}
+     return runData(id,before,signal,seconds,bridge)
+   }
    // Clear errors for what the sandbox lacks, so the agent changes approach instead of debugging sockets.
    const runner=[
      'import os,sys,socket,importlib.abc',
@@ -676,4 +732,4 @@ function agentWorkspaces(folder,runtime){
  function remove(id){stopEngine(id);try{fs.rmSync(folderOf(id),{recursive:true,force:true,maxRetries:10,retryDelay:100})}catch{}}
  return {ready,dataReady,create,list,read,write,resolve,installPackage,runPython,remove,validId,get packageNote(){return packageNote()},limits}
 }
-if(typeof module!=='undefined')module.exports={sandboxPins,sandboxRuntime,installSandbox,agentWorkspaces,pythonVersion,versionMatches,markerMatches,dataEnginePins,unzipEntry,dataEngine,installDataEngine,dataEngineRunner}
+if(typeof module!=='undefined')module.exports={sandboxPins,sandboxRuntime,installSandbox,agentWorkspaces,pythonVersion,versionMatches,markerMatches,dataEnginePins,unzipEntry,dataEngine,installDataEngine,dataEngineRunner,dataExtras}
