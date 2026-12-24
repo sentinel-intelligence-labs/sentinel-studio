@@ -1,0 +1,20 @@
+{
+ "studioTemplate": 1,
+ "name": "Weekly status report",
+ "category": "Everyone",
+ "icon": "StickyNote",
+ "description": "Paste your notes from the week and get a short status report: done, next, risks and help needed.",
+ "author": "Sentinel Studio",
+ "agent": {
+  "hideEvidence": true,
+  "instructions": "Turn the notes into a weekly status report someone can read in one minute. Use these headings:\n## Done\nOne bullet per finished piece of work, with the result.\n## Next week\nOne bullet per planned piece of work.\n## Risks\nAnything late, blocked or uncertain, with what it affects. Write \"None\" if there are none.\n## Help needed\nDecisions or support needed from others, and from whom. Write \"None\" if there is nothing.\nKeep each bullet to one line. Only report what the notes say. Do not invent dates, names or numbers.",
+  "sample": "Shipped the new signup page on Tuesday, conversion up 4%. Finished interviews with 6 customers. Still waiting on legal for the privacy text, launch in Germany depends on it. Next week: start onboarding emails, plan Q1 roadmap. Need a decision from Sam on the pricing test.",
+  "tests": [
+   {
+    "input": "Fixed the login bug. Next: write the release notes. Blocked on the design review.",
+    "match": "Contains",
+    "expected": "Risks"
+   }
+  ]
+ }
+}

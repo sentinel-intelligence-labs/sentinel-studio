@@ -103,3 +103,94 @@ function templateCards(list,kind){
  return '<div class="enterpriseGrid">'+list.map((t,i)=>'<div class="templateCard"><button class="enterpriseCard" data-template="'+kind+':'+i+'"><span>'+icon(known(t.icon),17)+esc(t.category||'Template')+'</span><strong>'+esc(t.name)+'</strong><small>'+esc(t.description||'')+'</small><b>'+esc(t.agent?(t.agent.tools||[]).concat(t.agent.notes?[t.agent.notes.name]:[]).join(' · ')||(t.agent.fields?'Structured fields':'Writing'):(t.project.nodes.filter(n=>n.type==='agent').length+' agent'+(t.project.nodes.filter(n=>n.type==='agent').length===1?'':'s')))+'</b></button>'+
    (kind==='mine'?'<button class="templateDelete iconOnly" data-delete-template="'+esc(t.file)+'" title="Delete '+esc(t.name)+'" aria-label="Delete '+esc(t.name)+'">'+icon('Trash2',14)+'</button>':'')+'</div>').join('')+'</div>'
 }
+// The community catalog: templates, tool files and skills people share, listed in a JSON index (see catalog/README.md).
+// Studio shows what each item can do, read from the file itself, before anything is installed. Installed items
+// follow the agent's Approvals setting like everything else.
+async function requestCatalog(action,extra={}){
+ const response=await fetch('/catalog',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,source:workspace.catalogSource||'',...extra})})
+ const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+ if(!response.ok)throw Error(data.error)
+ return data
+}
+const catalogKinds={template:['LayoutTemplate','Template'],tool:['Wrench','Tool'],skill:['BookOpen','Skill']}
+async function openCatalog(kind='all'){
+ if(!userTemplatesHere())return toast('Use Studio on your computer to browse the community catalog.')
+ dialog('Community catalog','<p>Templates, tools and skills people share. Studio shows what each one can do before you install it.</p>'+
+   '<div class="catalogKinds">'+[['all','All'],['template','Templates'],['tool','Tools'],['skill','Skills']].map(([k,label])=>'<button class="outline" data-kind="'+k+'" aria-pressed="'+(k===kind)+'">'+label+'</button>').join('')+'</div>'+
+   '<div id="catalogList" role="status">Loading…</div>'+
+   '<details class="otherKits"><summary>Catalog address</summary><p>Use another catalog, such as your team’s. Leave it empty for Studio’s own.</p><label class="field">Address<input id="catalogSource" placeholder="https://…/index.json" value="'+esc(workspace.catalogSource||'')+'"></label><button class="outline" id="catalogLoad">Use this catalog</button></details>')
+ let items=[],official=true
+ const box=$('catalogList')
+ const draw=()=>{
+   const shown=items.filter(i=>kind==='all'||i.kind===kind)
+   box.innerHTML=shown.length?'<div class="enterpriseGrid">'+shown.map(i=>'<button class="enterpriseCard" data-item="'+esc(i.id)+'"><span>'+icon(catalogKinds[i.kind][0],17)+catalogKinds[i.kind][1]+'</span><strong>'+esc(i.name)+'</strong><small>'+esc(i.description)+'</small><b>'+(i.reviewed?icon('ShieldCheck',14)+'<span>Reviewed</span>':'<span>Community</span>')+(i.author?'<span> · '+esc(i.author)+'</span>':'')+'</b></button>').join('')+'</div>'
+     :'<p>'+(items.length?'Nothing of this kind yet.':'This catalog is empty.')+'</p>'
+   if(!official)box.insertAdjacentHTML('afterbegin','<p class="hint">Items from this catalog are not reviewed by Studio.</p>')
+   box.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>installFromCatalog(items.find(i=>i.id===b.dataset.item)))
+ }
+ const load=async()=>{
+   box.textContent='Loading…'
+   try{({items,official}=await requestCatalog('list'));draw()}catch(e){box.textContent=e.message}
+ }
+ $('modal').querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{
+   kind=b.dataset.kind
+   $('modal').querySelectorAll('[data-kind]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
+   draw()
+ })
+ $('catalogLoad').onclick=()=>{workspace.catalogSource=$('catalogSource').value.trim();persistProjects();load()}
+ load()
+}
+// What an item can do, read from its own file: what it reaches, what it changes and what it needs.
+function catalogEffects(item,content){
+ if(item.kind==='skill')return [['Instructions only. An agent reads them when they fit the task; they cannot run anything themselves.']]
+ if(item.kind==='tool'){
+   const list=content?.sentinelToolPack===1?content.tools:Array.isArray(content)?content:[content]
+   if(!Array.isArray(list)||!list.length||list.length>100)throw Error('A tool file holds 1 to 100 tools.')
+   return list.map(raw=>{
+     const m=createWorkflow.toolManifest(raw),r=m.runs
+     const host=toolWhere(m).replace(/^API · /,'')
+     const where=r.kind==='steps'?m.name+': runs on this computer.':r.kind==='http'?m.name+': sends its inputs to '+host+(r.credential?' with your '+r.credential+' key.':'.'):r.kind==='mcp'?m.name+': uses your MCP server named '+r.server+'.':r.kind==='sql'?m.name+': uses your database named '+r.connection+'.':m.name+': uses your '+toolWhere(m)+' account.'
+     return [where,m.effects==='write'?'Can change data, so each call waits for the agent’s Approvals setting.':'Reads only.',...(r.kind==='http'?['Approve '+host+' in Keys & connections before first use.']:[])]
+   })
+ }
+ checkTemplate(content)
+ const out=[['Opens as a new project. Nothing runs until you press Send.']]
+ if(content.agent){
+   if(content.agent.tools?.length)out.push(['Uses '+content.agent.tools.join(', ')+'.'])
+   return out
+ }
+ const nodes=content.project.nodes||[]
+ for(const n of nodes.filter(n=>n.type==='agent'&&n.toolMode==='Autonomous'))
+   out.push([n.name+' works autonomously.',n.code===false?'':'It runs code in a sandbox.',n.extensions?.browser===true?'It uses a web browser.':'',n.extensions?.computer===true?'It uses the screen, mouse and keyboard once you allow it.':''].filter(Boolean))
+ const tools=[...new Set(nodes.filter(n=>n.type==='tool').map(n=>n.value==='Plugin'&&n.plugin?n.name+' ('+toolWhere(n.plugin)+')':n.name))]
+ if(tools.length)out.push(['Tools: '+tools.join(', ')+'.'])
+ const sends=nodes.filter(n=>n.type==='action').map(n=>n.name)
+ if(sends.length)out.push(['Sends results on: '+sends.join(', ')+'.'])
+ return out
+}
+async function installFromCatalog(item){
+ let content,effects
+ try{({content}=await requestCatalog('get',{id:item.id}));effects=catalogEffects(item,content)}catch(e){return toast(e.message)}
+ dialog('Install '+item.name,'<p>'+esc(item.description)+'</p><p><b>'+(item.reviewed?'Reviewed by Studio':'Community item, not reviewed by Studio')+'</b>'+(item.author?' · <span>'+esc(item.author)+'</span>':'')+'</p>'+
+   '<h3>What it can do</h3><ul>'+effects.map(parts=>'<li>'+parts.map(p=>'<span>'+esc(p)+'</span>').join(' ')+'</li>').join('')+'</ul>'+
+   (item.kind==='skill'?'<label class="field">Instructions<textarea rows="10" readonly id="catalogSkill"></textarea></label>':''),'Install',()=>{
+   try{
+     if(item.kind==='tool'){
+       const list=content.sentinelToolPack===1?content.tools:Array.isArray(content)?content:[content]
+       const added=installTools(list)
+       toast('Added '+added.map(m=>m.name).join(', ')+' to My tools')
+     }else if(item.kind==='skill'){
+       saveBlock({type:'skill',value:'Markdown instructions',name:item.name,description:item.description,guide:skillText(content)})
+     }else{
+       userTemplates('save',{template:content}).then(()=>{toast('Added '+content.name+' to your templates.');templates()},e=>toast(e.message))
+     }
+   }catch(e){toast(e.message);return false}
+ })
+ if(item.kind==='skill')$('catalogSkill').value=skillText(content)
+}
+// A SKILL.md without its front matter, as Import SKILL.md reads it.
+function skillText(text){
+ const body=String(text||'').replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'').trim()
+ if(!body||body.length>24000)throw Error('A skill holds up to 24,000 characters.')
+ return body
+}

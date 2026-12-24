@@ -759,6 +759,7 @@ body.running :is(#panel,#settings) #compose .example,body.running :is(#panel,#se
 .templateCard{position:relative;display:flex}.templateCard>.enterpriseCard{flex:1}
 .templateDelete{position:absolute;top:8px;right:8px;padding:5px;color:#8b97a8;background:transparent;border:0}.templateDelete:hover{color:#c5303a;background:#fdeeee}
 .templateActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid #e7ecf3}
+.catalogKinds{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}.catalogKinds [aria-pressed=true]{background:#eef3ff;border-color:#3265fa;color:#1d4ed8}
 #designPageOut{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px}
 #modal.wide{width:min(1060px,96vw);max-width:none}
 .pageDesign{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}

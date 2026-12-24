@@ -266,16 +266,17 @@ async function templates(){
  dialog('Explore templates','<div class="kitHeading">Ready to use</div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'"><span>'+icon(k,17)+area+'</span><strong>'+name+'</strong><small>'+h+'</small><b>'+origin+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'+
    (catalog.mine.length?'<div class="kitHeading">My templates</div>'+templateCards(catalog.mine,'mine'):'')+
    '<details class="otherKits"><summary>More examples</summary>'+(catalog.builtin.length?'<div class="kitHeading">Everyday agents</div>'+templateCards(catalog.builtin,'builtin'):'')+'<div class="kitHeading">Business workflows</div>'+kitCards()+'<div class="kitHeading">Starter examples</div>'+data.map(([k,name,h],i)=>`<button class="choice" data-t="${i}">${icon(k,21)}<span>${name}<small>${h}</small></span>${icon('ChevronRight',16)}</button>`).join('')+'</details>'+
-   (userTemplatesHere()?'<div class="templateActions">'+($('home').hidden?'<button class="outline" id="saveTemplate">'+icon('Download',15)+'Save this project as a template</button>':'')+'<button class="outline" id="importTemplate">'+icon('Upload',15)+'Import template…</button><input type="file" id="templateFile" accept=".json,application/json" hidden></div>':''))
+   (userTemplatesHere()?'<div class="templateActions">'+($('home').hidden?'<button class="outline" id="saveTemplate">'+icon('Download',15)+'Save this project as a template</button>':'')+'<button class="outline" id="importTemplate">'+icon('Upload',15)+'Import template…</button><button class="outline" id="browseCatalog">'+icon('Download',15)+'Community catalog</button><input type="file" id="templateFile" accept=".json,application/json" hidden></div>':''))
  $('modal').querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{const [kind,i]=b.dataset.template.split(':');openTemplate(catalog[kind][+i])})
  $('modal').querySelectorAll('[data-delete-template]').forEach(b=>b.onclick=async()=>{
    if(!confirm('Delete this template?'))return
    try{await userTemplates('delete',{file:b.dataset.deleteTemplate});templates()}catch(e){toast(e.message)}
  })
- if($('saveTemplate')){
-   $('saveTemplate').onclick=()=>{$('modal').close();saveAsTemplate()}
+ if($('saveTemplate'))$('saveTemplate').onclick=()=>{$('modal').close();saveAsTemplate()}
+ if($('importTemplate')){
    $('importTemplate').onclick=()=>$('templateFile').click()
    $('templateFile').onchange=e=>{const file=e.target.files[0];if(file)importTemplate(file)}
+   $('browseCatalog').onclick=()=>openCatalog('template')
  }
  $('modal').querySelectorAll('[data-ready]').forEach(b=>b.onclick=()=>{
    // General assistant opens its set-up: work autonomously (the default) or with chosen tools.
@@ -1052,7 +1053,7 @@ function importSkill(){
 }
 const menus={
  File:[['Sparkles','Create an agent…',()=>describeBuild()],['LayoutTemplate','New from template',templates],['Plus','Blank canvas',blankProject],'-',
-   ['FolderOpen','My projects',openHome],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','Import SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
+   ['FolderOpen','My projects',openHome],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','Import SKILL.md…',importSkill],['Download','Community catalog…',()=>openCatalog()],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
    ['Pencil','Rename',rename],['Copy','Duplicate',duplicateProject],['Download','Export…',saveAs],['Files','Compare with file…',compareWithFile],
    ...(!teamSession&&location.protocol==='http:'?['-',['Upload','Local deployments',()=>deploymentManager()]]:[])],
  Edit:[['Undo2','Undo',()=>restore(undo,redo)],['Redo2','Redo',()=>restore(redo,undo)],'-',['CircleCheck','Check workflow',()=>checkWorkflow()],['WandSparkles','Improve with AI…',()=>$('improveDesign').disabled?toast('Choose a model for an agent first.'):improveDesign()],['Layers','Group agents…',groupAgents],['Workflow','Auto arrange',arrange]],

@@ -57,7 +57,7 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 
 Start from an agent that already works: **General assistant**, **Deep research**, **Wiki article**, **Data analyst**, plus everyday agents for email, meeting notes, invoices and contracts. Each of the first four is modelled on a well-known open-source project and [benchmarked against it](benchmarks/templates/README.md).
 
-Import from Flowise, OpenAI Agent Builder or SKILL.md skills. [Add your own template](web/templates/README.md).
+Install more from the [community catalog](catalog/README.md) (**File → Community catalog…**), and share your own templates, tools and skills there. Studio shows what each item can do before it installs. You can also import from Flowise, OpenAI Agent Builder or SKILL.md files.
 
 ## Contributing
 

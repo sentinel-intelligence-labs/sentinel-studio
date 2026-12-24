@@ -1,0 +1,45 @@
+{
+ "studioCatalog": 1,
+ "items": [
+  {
+   "id": "studio.weekly-status-report",
+   "kind": "template",
+   "name": "Weekly status report",
+   "description": "Paste your notes from the week and get a short status report: done, next, risks and help needed.",
+   "author": "Sentinel Studio",
+   "url": "templates/weekly-status-report.json",
+   "sha256": "945d338e5bacd91528b3911e4e10a9506002482a5882ed9cf555efd01050cf24",
+   "reviewed": true
+  },
+  {
+   "id": "studio.public-data",
+   "kind": "tool",
+   "name": "Public holidays and Wikipedia",
+   "description": "Two keyless tools: a country's public holidays in a year, and the summary of a Wikipedia article.",
+   "author": "Sentinel Studio",
+   "url": "tools/public-data.json",
+   "sha256": "35b5fce33ff346965fef743e355e968b1ff0af4aebb5f8a9aefa221ee24b257d",
+   "reviewed": true
+  },
+  {
+   "id": "studio.tool-pack-example",
+   "kind": "tool",
+   "name": "Price with VAT and Book search",
+   "description": "The example tool pack: a VAT calculator that runs on your computer, and a search of Open Library.",
+   "author": "Sentinel Studio",
+   "url": "../examples/Tool-pack-example.json",
+   "sha256": "04bc0805096b97d523ba27c15c1b639e9a795b87f15068a7bcb366b4dbf6bd09",
+   "reviewed": true
+  },
+  {
+   "id": "studio.plain-language",
+   "kind": "skill",
+   "name": "Plain language",
+   "description": "Rewrite or write text so anyone can read it quickly: main point first, short sentences, common words.",
+   "author": "Sentinel Studio",
+   "url": "skills/plain-language.md",
+   "sha256": "55e57d373936aa64a29d4b95acb5da9fdb935a69de1d4ee83352facb758e1d15",
+   "reviewed": true
+  }
+ ]
+}

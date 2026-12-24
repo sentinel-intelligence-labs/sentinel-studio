@@ -545,6 +545,18 @@ Databases are STUDIO_DB_NAME_URL, the connection string, and STUDIO_DB_NAME_WRIT
 
 Account tools read these settings: Google is STUDIO_GOOGLE_CLIENT_ID, STUDIO_GOOGLE_CLIENT_SECRET and STUDIO_GOOGLE_REFRESH_TOKEN; Microsoft 365 is STUDIO_MICROSOFT_CLIENT_ID, STUDIO_MICROSOFT_REFRESH_TOKEN and optionally STUDIO_MICROSOFT_TENANT; Notion is STUDIO_NOTION_TOKEN; Jira and Confluence are STUDIO_ATLASSIAN_URL, STUDIO_ATLASSIAN_EMAIL and STUDIO_ATLASSIAN_TOKEN; GitHub is GITHUB_TOKEN. Copy server settings in Keys & connections gives the Google and Microsoft lines after you sign in. A deployed agent keeps the refresh token Microsoft renews in data/connector-tokens.json, until you set a new STUDIO_MICROSOFT_REFRESH_TOKEN.
 
+## Community catalog
+
+Install templates, tools and skills other people share: **File → Community catalog…**, **Community tools** in the Tools dialog, or **Community catalog** in **Explore templates**.
+
+- Choose an item to see what it can do before you install it: which websites it sends data to, whether it can change data, and which of your keys, databases or accounts it uses. Studio reads this from the file itself, not from the description.
+- Tools go to **My tools**, skills to **My blocks** and templates to **My templates**. Tools that change data wait for the agent's **Approvals** setting, and tools that call a website need that website approved in **Keys & connections**.
+- **Reviewed** items were checked by the Studio team. Everything else is labelled **Community**.
+- Every item is pinned to its file's SHA-256 hash, so Studio refuses an item whose file changed after it was listed.
+- To use another catalog, such as your team's, enter its https:// address under **Catalog address**.
+
+To share your own, see [catalog/README.md](../catalog/README.md).
+
 ## Connected workflows
 
 - For academic research, **Plan searches locally** adds a model call that proposes focused phrases for each specialist. It is optional and available with an installed local writer and a rules-based research lead. Search indexes receive those phrases. A failed index search gets one retry. An empty planned search also retries once with the original question. Reusing the last paper set skips planning and public lookup.

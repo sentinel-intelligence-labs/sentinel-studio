@@ -31,7 +31,7 @@ function toolInputsText(m){
 // The Tools dialog: Studio's tools, My tools and the two ways to bring in existing tools.
 function toolSources(){
  return '<div class="toolSources"><button id="apiWizard" class="outline full">Create a tool from OpenAPI</button><button id="importMcp" class="outline full">'+icon('Cable',16)+'Add tools from an MCP server</button>'+
-   '<button id="addDatabaseTools" class="outline full">'+icon('Database',16)+'Add database tools</button><button id="addAccountTools" class="outline full">'+icon('UserRound',16)+'Add account tools</button><button id="importToolFile" class="outline full">'+icon('Upload',16)+'Import a tool file</button><input type="file" id="toolFile" accept=".json,application/json" hidden></div>'+
+   '<button id="addDatabaseTools" class="outline full">'+icon('Database',16)+'Add database tools</button><button id="addAccountTools" class="outline full">'+icon('UserRound',16)+'Add account tools</button><button id="browseTools" class="outline full">'+icon('Download',16)+'Community tools</button><button id="importToolFile" class="outline full">'+icon('Upload',16)+'Import a tool file</button><input type="file" id="toolFile" accept=".json,application/json" hidden></div>'+
    (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':m.runs.kind==='sql'?'Database':m.runs.kind==='connector'?'UserRound':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join(''):'')+
    '<h3 class="toolHeading">Studio tools</h3>'
 }
@@ -41,6 +41,7 @@ function bindToolSources(){
  $('addDatabaseTools').onclick=()=>databaseTools()
  $('addAccountTools').onclick=()=>accountTools()
  $('importToolFile').onclick=()=>$('toolFile').click()
+ $('browseTools').onclick=()=>openCatalog('tool')
  $('toolFile').onchange=async e=>{
    const file=e.target.files[0]
    if(!file)return

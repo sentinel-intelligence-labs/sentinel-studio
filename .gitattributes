@@ -1,3 +1,6 @@
 # Launchers run on macOS and Linux: keep Unix line endings on every checkout.
 *.sh text eol=lf
 *.command text eol=lf
+# Catalog files are pinned by their SHA-256: store and check them out byte for byte.
+catalog/** -text
+examples/Tool-pack-example.json -text

@@ -479,6 +479,16 @@ function userTemplates({json,data,action}){
    return json(400,{error:'Unknown action.'})
  }catch(e){return json(400,{error:e.message})}
 }
+// The community catalog: lists shared templates, tool files and skills, and reads one checked against its hash.
+async function communityCatalog({json,data,action}){
+ const signal=AbortSignal.timeout(30000)
+ try{
+   const store=require('./backend/catalog').catalog()
+   if(action==='list')return json(200,await store.list(data.source,signal))
+   if(action==='get')return json(200,await store.get(data.source,String(data.id||''),signal))
+   return json(400,{error:'Unknown action.'})
+ }catch(e){return json(400,{error:signal.aborted?'The catalog took too long to answer.':e.message})}
+}
 // Whisper on this computer: install and status, from the Chat input settings.
 async function speechCommand({json,data,action}){
  try{return json(200,await require('./backend/speech').command(action,{id:data.id}))}
@@ -603,11 +613,11 @@ async function changeUpdates({json,action,teamOrigin}){
 }
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels,'/updates':changeUpdates}
 const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
- '/research':research,'/user-templates':userTemplates,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
+ '/research':research,'/user-templates':userTemplates,'/catalog':communityCatalog,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
 // Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.
 const windowsOnly={'/device':'Use Studio on your computer for on-device models.','/imagegen':'Use Studio on your computer to create images locally.',
- '/user-templates':'Use Studio on your computer to save templates.','/speech':'Use Studio on your computer for local speech to text.',
+ '/user-templates':'Use Studio on your computer to save templates.','/catalog':'Use Studio on your computer to browse the community catalog.','/speech':'Use Studio on your computer for local speech to text.',
  '/search':'Use Studio on your computer to search documents by meaning.'}
 // Request size limits. Autonomous runs and audio may carry attached files, and searches a project's documents, so
 // /agent, /transcribe and /search accept more.
