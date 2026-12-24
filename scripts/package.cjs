@@ -144,8 +144,8 @@ OpenRouter or a custom endpoint such as Ollama. Local models run on ${mac?'Apple
 Projects and remembered keys are saved in ${where} and stay there when you install a new version. Back up that
 folder to keep a copy. Keys are encrypted ${win?'for your Windows account':mac?'with a key kept in your Keychain':'with a key kept in your keyring, or in a file only your account can read'}.
 
-To keep Studio running without the launcher window, and start it when you sign in, choose Settings > Run in the
-background. To stop the app, finish saving, then press Ctrl+C in the launcher window, or choose Quit Studio there.
+Studio runs in the launcher window: closing that window stops it. To close the window and keep Studio running,
+or to start it when you sign in, choose Settings > Keep Studio running. Stop Studio there stops it completely.
 See Studio-guide.md for details. This package bundles Node.js ${NODE}; see runtime/LICENSE and web/vendor/ for the
 Lucide and PDF.js licenses.
 `

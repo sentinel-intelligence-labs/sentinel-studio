@@ -38,7 +38,7 @@ server.on('error',async e=>{
   process.exitCode=1
 })
 server.on('listening',()=>{
-  console.log('Sentinel Studio | '+({win32:'Windows',darwin:'macOS',linux:'Linux'}[process.platform]||process.platform)+(process.env.STUDIO_BACKGROUND==='1'?'\nRunning in the background.\n':'\nKeep this window open. Press Ctrl+C to stop Studio.\nTo keep Studio running without this window, choose Settings > Run in the background.\n'))
+  console.log('Sentinel Studio | '+({win32:'Windows',darwin:'macOS',linux:'Linux'}[process.platform]||process.platform)+(process.env.STUDIO_BACKGROUND==='1'?'\nRunning in the background.\n':'\nStudio is running in this window. Closing it, or pressing Ctrl+C, stops Studio.\nTo close this window and keep Studio running, choose Settings > Keep Studio running.\n'))
   open()
 })
 server.listen(port,'127.0.0.1')
