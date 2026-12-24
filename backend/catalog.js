@@ -100,18 +100,25 @@ function catalog({read=(url,limit,signal)=>require('../web/runtime/web-tools').r
  }
  // One item's file, checked against the hash in the index read now, never one the browser sends.
  async function get(source,id,signal){
-   const {items,official}=await list(source,signal,{quick:true})
-   const item=items.find(i=>i.id===id)
-   if(!item)throw Error('This item is no longer in the catalog.')
-   const named='files/'+item.sha256,matches=d=>d&&crypto.createHash('sha256').update(d).digest('hex')===item.sha256
-   let data=cached(named)
-   if(!matches(data)){
+   // The list may be up to 15 minutes old. When a file was updated since, the list is read again once, so an
+   // updated template opens at once rather than failing its hash check.
+   let item,data,named,official
+   for(const quick of [true,false]){
+     let items
+     ;({items,official}=await list(source,signal,{quick}))
+     item=items.find(i=>i.id===id)
+     if(!item)throw Error('This item is no longer in the catalog.')
+     named='files/'+item.sha256
+     const matches=d=>d&&crypto.createHash('sha256').update(d).digest('hex')===item.sha256
+     data=cached(named)
+     if(matches(data))break
      const copy=official?shipped(item.url):null
-     if(matches(copy))data=copy
-     else if(official&&local)throw Error(item.name+' is not in this Studio’s copy of the catalog.')
-     else data=await fetchFile(item.url,1e6,signal,item.name)
+     if(matches(copy)){data=copy;break}
+     if(official&&local)throw Error(item.name+' is not in this Studio’s copy of the catalog.')
+     data=await fetchFile(item.url,1e6,signal,item.name)
+     if(matches(data))break
+     if(!quick)throw Error(item.name+' changed after it was listed in the catalog, so Studio did not install it.')
    }
-   if(!matches(data))throw Error(item.name+' changed after it was listed in the catalog, so Studio did not install it.')
    keep(named,data)
    const body=data.toString('utf8')
    if(item.kind==='skill')return {item,content:body.replace(/^\uFEFF/,'')}

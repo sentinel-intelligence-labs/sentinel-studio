@@ -108,3 +108,17 @@ test('the template gallery reads Studio’s own catalog live, then its last copy
   assert.equal((await local.list('')).items[0].name,'Paper shipped')
   assert.equal(reads,0)
 })
+
+test('a template updated on GitHub opens in its new version even while Studio’s list is still fresh',async t=>{
+  const os=require('node:os'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-cat-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const file=v=>Buffer.from(JSON.stringify({studioTemplate:1,name:'Paper',agent:{instructions:'Version '+v}}))
+  let version=1
+  const index=()=>Buffer.from(JSON.stringify({studioCatalog:1,items:[{id:'studio.paper',kind:'template',name:'Paper',url:'templates/paper.json',sha256:sha(file(version))}]}))
+  const read=async url=>({data:url.endsWith('index.json')?index():file(version)})
+  const store=catalog({read,root:dir,cache:path.join(dir,'cache'),now:()=>0})
+  await store.list('')
+  version=2
+  assert.equal((await store.get('','studio.paper')).content.agent.instructions,'Version 2')
+  assert.equal((await store.list('',undefined,{quick:true})).items[0].sha256,sha(file(2)),'the list was read again')
+})
