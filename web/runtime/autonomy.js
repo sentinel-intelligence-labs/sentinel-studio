@@ -12,9 +12,10 @@ function runAutonomous(options){
  // window: the model's context window in tokens. The conversation budgets follow it, so a 16K local model and a
  // 1M cloud model both get as much as fits (about 2.4 characters per token, leaving room for tools and the reply).
  const window=Number(options.limits?.window)||0,room=window?Math.max(12000,Math.min(180000,Math.round(window*2.4))):180000
- const limits={turns:40,seconds:900,observation:Math.max(2000,Math.min(12000,Math.round(room/8))),context:room,working:Math.min(45000,room),...options.limits}
- // The working budget: below the model's window, so a run does not resend a window's worth on every step, which costs
- // more than compacting now and then even when the provider caches prompts, and far more on models without a cache.
+ const limits={turns:40,seconds:900,observation:Math.max(2000,Math.min(12000,Math.round(room/8))),context:room,working:Math.min(room,Math.max(45000,Math.round(room/2))),...options.limits}
+ // The working budget: half the room the window gives (at least 45,000 characters, at most the room), so a run does not
+ // resend a window's worth on every step, which costs more than compacting now and then even when the provider caches
+ // prompts. Each compaction breaks that cache once, so it cuts deep enough that the next one comes many steps later.
  const budget=Math.min(limits.context,limits.working||limits.context)
  const started=Date.now()
  // A provider error that means the request did not fit the model's context window.
@@ -171,22 +172,39 @@ function runAutonomous(options){
        // Whole lines up to the observation limit, and where to go on: a window says which part of the file it is.
        let shown='',to=from-1
        while(to<lines.length&&shown.length+lines[to].length+1<=limits.observation)shown+=(to>=from?'\n':'')+lines[to++]
-       if(to===from-1&&to<lines.length){shown=clip(lines[to]);to++}
+       if(to===from-1&&to<lines.length){shown=clip(lines[to])+'\n(Line '+from+' alone is '+lines[to].length+' characters. search_files shows the text around a match inside it.)';to++}
        return shown+(to<lines.length?'\n\n(Lines '+from+'–'+to+' of '+lines.length+'. Read on with start_line '+(to+1)+', or search the file with search_files.)':from>1?'':'\n\n('+lines.length+' lines)')
      })
-   add('search_files','Search the text files in your workspace for a word or regular expression. Returns matching lines with their file and line number.',
+   add('search_files','Search the text files in your workspace for a word or regular expression. Returns matching lines with their file and line number; in a very long line (such as saved HTML), the text around each match.',
      object({pattern:str('Text or regular expression to look for'),path:str('One workspace file, or "" for all files')}),
      i=>{
        const pattern=String(i.pattern||'');if(!pattern)throw Error('Give the text to look for.')
        let re;try{re=new RegExp(pattern,'i')}catch{re=new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i')}
        const names=String(i.path||'').trim()?[String(i.path).trim()]:caps.files.list().map(f=>f.name)
-       const hits=[]
+       // A long line shows the text around its first matches, not its start: saved HTML keeps whole tables on one line.
+       const every=new RegExp(re.source,'gi'),hits=[]
+       let total=0
+       const around=line=>{
+         const parts=[];let m,more=0
+         every.lastIndex=0
+         while((m=every.exec(line))){
+           if(!m[0].length){every.lastIndex++;continue}
+           if(parts.length>=3){more++;continue}
+           const from=Math.max(0,m.index-150),to=Math.min(line.length,m.index+m[0].length+250)
+           parts.push((from?'…':'')+line.slice(from,to)+(to<line.length?'…':'')+' [at character '+(m.index+1)+']')
+         }
+         return parts.join('\n    ')+(more?'\n    (and '+more+' more matches in this line)':'')
+       }
        for(const name of names){
          const {data}=caps.files.read(name)
          if(!textLike(data))continue
-         data.toString('utf8').split(/\r?\n/).forEach((line,n)=>{if(hits.length<100&&re.test(line))hits.push(name+':'+(n+1)+': '+line.slice(0,300))})
+         data.toString('utf8').split(/\r?\n/).forEach((line,n)=>{
+           if(!re.test(line))return
+           total++
+           if(hits.length<100)hits.push(name+':'+(n+1)+(line.length>300?' ('+line.length+' characters): '+around(line):': '+line))
+         })
        }
-       return hits.length?hits.join('\n')+(hits.length>=100?'\n(first 100 matches)':''):'No matches.'
+       return hits.length?hits.join('\n')+(total>hits.length?'\n('+hits.length+' of '+total+' matching lines shown; narrow the pattern to see the rest)':''):'No matches.'
      })
    add('edit_file','Change part of a text file in your workspace: old_text is replaced by new_text. old_text must match the file exactly once, so include a few surrounding lines. Use it to fix a script instead of writing the whole file again.',
      object({path:str('Workspace file name'),old_text:str('The exact text to replace'),new_text:str('The replacement text')}),
@@ -350,7 +368,7 @@ function runAutonomous(options){
    // Images go to the model with the round that opened them and the next one; after that the agent can look again.
    for(const m of conversation.filter(m=>m.role==='tool').slice(0,-2))for(const r of m.results)if(r.images){delete r.images;r.content+='\n(The image is no longer shown; use view_image again to see it.)'}
    if(!hard&&length()<=budget)return false
-   const goal=(hard?Math.min(budget,length()/2):budget)*0.5
+   const goal=(hard?Math.min(budget,length()/2):budget)*0.35
    // Finished steps before the last rounds of tools are summarised; each call and its result stay together.
    const rounds=conversation.map((m,i)=>i>taskAt&&m.role==='tool'?i:-1).filter(i=>i>=0)
    // The newest rounds that fit in the target stay whole (at least one), so one compaction leaves room for several more.

@@ -161,3 +161,17 @@ test('a server error is retried once, and a model that keeps failing mid-task en
  const {turn:dead}=scripted([()=>{throw err()},()=>{throw err()}])
  await assert.rejects(runAutonomous({task:'x',turn:dead,caps:{},limits:{review:false}}),/Failed to parse input/)
 })
+
+test('in a very long line, search_files shows the text around each match and read_file says how to find it',async()=>{
+ const html='<html>'+'<div class="nav">menu</div>'.repeat(400)+'<th>Capital</th><td>Oslo</td>'+'<span>x</span>'.repeat(300)+'<th>Population</th><td>5,633,770</td>'+'</html>'
+ const files=memoryFiles();files.write('norway.html','<!DOCTYPE html>\n'+html+'\n')
+ const {turn,seen}=scripted([
+   {text:'',calls:[call('search_files',{pattern:'Capital|Population',path:'norway.html'},'s')]},
+   {text:'',calls:[call('read_file',{path:'norway.html',start_line:2},'r')]},
+   {text:'Done.',calls:[]}
+ ])
+ await runAutonomous({task:'x',turn,caps:{files},limits:{review:false,window:8192}})
+ const [found,read]=results(seen)
+ assert.match(found.content,/^norway\.html:2 \(\d+ characters\): …[^\n]*<th>Capital<\/th><td>Oslo<\/td>[^\n]*\[at character \d+\]\n    …[^\n]*<th>Population<\/th><td>5,633,770<\/td>/)
+ assert.match(read.content,/Line 2 alone is \d+ characters\. search_files shows the text around a match inside it\./)
+})
