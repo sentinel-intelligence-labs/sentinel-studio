@@ -76,7 +76,7 @@ function deploymentSpec(source,depth=0){
    if(n.type==='tool'&&['Table lookup','Case check'].includes(n.value))item.table=String(n.table||'')
    if(Array.isArray(n.bindings))item.bindings=n.bindings.filter(r=>edges.some(([a,b])=>a===r.from&&b===n.id)).map(r=>({from:r.from,field:String(r.field),label:String(r.label||'')}))
    if(n.type==='agent'){
-     for(const key of ['behavior','reviewMode','reviewScope','caseType','paperCount','rounds','tasks','toolMode','calls','output','schema','parallel','observe','afterTools','autonomySteps'])if(n[key]!=null&&n[key]!=='')item[key]=String(n[key])
+     for(const key of ['behavior','reviewMode','reviewScope','caseType','paperCount','rounds','tasks','toolMode','calls','output','schema','parallel','observe','afterTools','autonomySteps','approvals'])if(n[key]!=null&&n[key]!=='')item[key]=String(n[key])
      for(const flag of ['noCloud','noOnline','noMemory','think','requireEvidence','expandEvidence','repairCitations','hideEvidence','allowDirect','allFirst','teamMemory'])if(n[flag])item[flag]=true
      for(const param of ['temperature','limit'])if(n[param]!=null&&n[param]!=='')item[param]=String(n[param])
      if(n.code===false)item.code=false
@@ -217,18 +217,21 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
          // A local model sees images when its model server has a vision file: Studio checks; a package is told in LOCAL_MODEL_VISION.
          vision:job.provider==='On device'?(typeof env.localVision==='function'?env.localVision:env.LOCAL_MODEL_VISION==='1'):undefined,
          workspaces:spec.workspaces,beforeTool:run.lookupStarted,tavily:env.TAVILY_API_KEY,github:env.GITHUB_TOKEN,hooks:state.hooks,signal:state.hooks.signal,fileUrl:spec.fileUrl,generateImage:(request,how,signal)=>generateImage(request,how,env,signal),emit,limits:spec.autonomyLimits,
-         // Whoever is chatting allows or denies each command; a run with nobody to ask (schedule, webhook, app) is refused.
-         shell:({cwd,emit,signal})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:request=>state.live?.approve?state.live.approve(n,request):'unattended'}),
+         // Whoever is chatting is asked (ask); a run with nobody to ask (schedule, webhook, app) gets 'unattended'. The
+         // agent's Approvals setting decides when to ask, through the approve it gives the shell and the browser.
+         ask:request=>state.live?.approve?state.live.approve(n,request):'unattended',
+         shell:({cwd,emit,signal,approve})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')}),
          // The browser on this server: the step that waits for Allow shows in the chat like a command.
-         browser:spec.browserProfile?({signal})=>(typeof createBrowser==='function'?createBrowser:require('./browser').createBrowser)({profile:spec.browserProfile,signal,
-           note:text=>state.hooks.code?.(n,{lang:'Browser',text}),approve:request=>state.live?.approve?state.live.approve(n,request):'unattended'}):undefined})
+         browser:spec.browserProfile?({signal,approve})=>(typeof createBrowser==='function'?createBrowser:require('./browser').createBrowser)({profile:spec.browserProfile,signal,
+           note:text=>state.hooks.code?.(n,{lang:'Browser',text}),approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')}):undefined})
      }
      // The engine copies its hooks when a run starts, so the per-request ones (this request's stream) are looked up live:
      // a run resumed after a review reports to the new request.
      const live=name=>(...args)=>state.live[name]?.(...args)
      // Search by meaning: Studio's own models for a deployment on this computer, otherwise the servers in the settings.
      const searchDocuments=typeof env.searchDocuments==='function'?env.searchDocuments:(passages,query,signal)=>knowledgeSearch(passages,query,spec.meaning??=meaningModels(env),{signal})
-     const hooks={autonomous,script,searchDocuments,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),database:(request,input,signal)=>databaseRequest(env,request,input,signal),connector:(request,input,signal)=>connectorRequest(env,request,input,signal,env.connectorStore||agentConnectorStore),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides,activity:live('activity'),step:live('step'),begin:live('begin'),finish:live('finish'),thinking:live('thinking'),code:live('code')}
+     // Tools that change data in workflow agents ask whoever is chatting, like commands (see createWorkflow.actionApproval).
+     const hooks={autonomous,script,searchDocuments,action:(n,text,signal)=>sendAction(env,n,text,signal),mcp:(name,input,signal)=>mcpRequest(env,name,input,signal),http:(tool,input,signal)=>httpTool(env,tool,input,signal),database:(request,input,signal)=>databaseRequest(env,request,input,signal),connector:(request,input,signal)=>connectorRequest(env,request,input,signal,env.connectorStore||agentConnectorStore),builtin:(name,input,tool,signal)=>builtinTool(name,input,signal),search:(q,s,focus,options)=>focus==='News search'?newsSearch(q,s):focus?paperSearch(q,focus,s):webResearch(q,env.TAVILY_API_KEY,s,options),...overrides,approve:(n,request)=>state.live?.approve?state.live.approve(n,request):'unattended',activity:live('activity'),step:live('step'),begin:live('begin'),finish:live('finish'),thinking:live('thinking'),code:live('code')}
      // Images and PDF files go to the models; other files go to autonomous agents' workspaces, or as text to other agents.
      const attached=checkAttachments(data.attachments,spec.project)
      const images=attached?.filter(a=>['images','pdf'].includes(attachmentKind(a.type))),files=attached?.filter(a=>attachmentKind(a.type)==='files')
@@ -849,7 +852,7 @@ function createAgentServer(env,folder){
    c.who='sso:'+user
  }
  // The deployment as Studio's Deploy panel shows it.
- const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:7,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
+ const deploymentStatus=()=>({service:'sentinel-agent-v1',workflowVersion:8,version:active.version,name:active.project.name,transcripts:log.enabled,public:origins.size>0,sso:!!sso.enabled,
    spending:{day:spent().day,total:Number(spent().total.toFixed(6)),budget,clientBudget},fallback:fallback?fallback.provider+'/'+fallback.model:null,
    configured:['STUDIO_MCP_URL','STUDIO_MCP_TOOLS','TAVILY_API_KEY','HF_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','DEEPSEEK_API_KEY','OPENROUTER_API_KEY','LOCAL_MODEL_URL','LOCAL_TRANSCRIBE_URL','LOCAL_IMAGE_URL','LOCAL_EMBED_URL','LOCAL_RERANK_URL',...Object.keys(env).filter(k=>/^CUSTOM_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),...[...new Set(Object.keys(env).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))].sort().map(n=>'STUDIO_MCP_SERVER_'+n+'_URL'),...Object.keys(env).filter(k=>/^STUDIO_DB_[A-Z0-9_]{1,40}_URL$/.test(k)).sort(),'GITHUB_TOKEN','STUDIO_GOOGLE_CLIENT_ID','STUDIO_GOOGLE_CLIENT_SECRET','STUDIO_GOOGLE_REFRESH_TOKEN','STUDIO_MICROSOFT_CLIENT_ID','STUDIO_MICROSOFT_REFRESH_TOKEN','STUDIO_NOTION_TOKEN','STUDIO_ATLASSIAN_URL','STUDIO_ATLASSIAN_EMAIL','STUDIO_ATLASSIAN_TOKEN'].filter(k=>settingPresent(env,k))})
  function transcripts({req,res,json}){

@@ -36,17 +36,17 @@ test('secrets compare in constant time and an empty secret never matches',()=>{
  assert.ok(!rules.sameSecret(undefined,undefined))
 })
 
-test('tools that change data need a person to approve them and fixed tool selection',()=>{
+test('tools that change data wait for the agent\'s Approvals setting, and Case check keeps fixed tool selection',()=>{
  assert.equal(rules.approvalNeeded({value:'Plugin',plugin:{effects:'write'}}),'can change data')
  assert.equal(rules.approvalNeeded({value:'HTTP API',method:'POST'}),'uses POST')
  for(const t of [{value:'Plugin',plugin:{effects:'read'}},{value:'HTTP API',method:'GET'},{value:'Weather'}])assert.equal(rules.approvalNeeded(t),'')
  assert.ok(rules.fixedSelection({value:'Case check'}))
  assert.ok(!rules.fixedSelection({value:'Calculator'}))
- // The engine applies the rule: a write tool in Automatic mode is refused before the run starts.
+ // A write tool in Automatic mode plans: each call waits for the Approvals setting instead.
  const createWorkflow=require('../web/runtime/engine')
  const plugin={sentinelTool:1,id:'test.refund-order',name:'Refund order',version:'1.0',description:'Refunds an order.',inputs:{type:'object',properties:{order_id:{type:'string'}},required:['order_id']},effects:'write',runs:{kind:'mcp',server:'SHOP',tool:'refund_order'}}
  const graph={nodes:[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Support',model:'claude:claude-sonnet-5-5',toolMode:'Automatic'},{id:'t',type:'tool',name:'Refund order',value:'Plugin',plugin},{id:'o',type:'output',name:'Out'}],edges:[['i','a'],['t','a'],['a','o']]}
- assert.throws(()=>createWorkflow(graph).plan(),/Refund order can change data\. Add a Human approval step/)
+ createWorkflow(graph).plan()
 })
 
 test('the Studio server answers only its own page, as JSON, and serves only files in web/',()=>{

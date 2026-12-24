@@ -101,7 +101,10 @@
   "{} could not be played. Attach MP3, M4A, WAV, OGG, FLAC or WebM audio.": "{} could not be played. Attach MP3, M4A, WAV, OGG, FLAC or WebM audio.",
   "{} is longer than ten minutes. Shorten it, or split it into parts.": "{} is longer than ten minutes. Shorten it, or split it into parts.",
   "images and PDF files": "images and PDF files",
-  "Review": "Review"
+  "Review": "Review",
+  "Allow this action?": "Allow this action?",
+  "Waiting for you to allow an action": "Waiting for you to allow an action",
+  "Action": "Action"
  },
  "studio": {
   "Sentinel": "Sentinel",
@@ -269,7 +272,7 @@
   "Let agents look up data in PostgreSQL, MySQL or MariaDB, SQL Server or SQLite. Connection strings stay encrypted on this computer and are never saved in projects. Agents only read, in a read-only transaction, unless you allow changes.": "Let agents look up data in PostgreSQL, MySQL or MariaDB, SQL Server or SQLite. Connection strings stay encrypted on this computer and are never saved in projects. Agents only read, in a read-only transaction, unless you allow changes.",
   "Add a database": "Add a database",
   "Connection string, or the full path of a SQLite file": "Connection string, or the full path of a SQLite file",
-  "Allow tools that change data · a person approves each change": "Allow tools that change data · a person approves each change",
+  "Allow tools that change data · each change waits for the agent's Approvals setting": "Allow tools that change data · each change waits for the agent's Approvals setting",
   "Save and test": "Save and test",
   "Add database tools": "Add database tools",
   "Deployment servers": "Deployment servers",
@@ -906,6 +909,14 @@
   "Preset applied": "Preset applied",
   "Harness settings saved": "Harness settings saved",
   "Added {} to My tools": "Added {} to My tools",
-  "Added {} to My tools and connected them": "Added {} to My tools and connected them"
+  "Added {} to My tools and connected them": "Added {} to My tools and connected them",
+  "Approvals": "Approvals",
+  "Ask for approval": "Ask for approval",
+  "Approve for me": "Approve for me",
+  "Full access": "Full access",
+  "Whoever is chatting allows each action that changes data, each command and each browser step that commits to something.": "Whoever is chatting allows each action that changes data, each command and each browser step that commits to something.",
+  "A reviewer model allows actions the request clearly asks for and asks the person about the rest.": "A reviewer model allows actions the request clearly asks for and asks the person about the rest.",
+  "Actions, commands and browser steps run without asking, also in scheduled and webhook runs.": "Actions, commands and browser steps run without asking, also in scheduled and webhook runs.",
+  "Allow this action?": "Allow this action?"
  }
 }

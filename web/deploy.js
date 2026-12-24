@@ -599,7 +599,7 @@ function deploy(standalone){
          action.onclick=()=>window.open(target.origin,'_blank','noopener,noreferrer')
          return
        }
-       if(!((data.workflowVersion||0)>=7)&&project.nodes.some(n=>n.type==='tool'&&n.value==='MCP tool'&&n.params)||!((data.workflowVersion||0)>=6)&&project.nodes.some(n=>n.type==='action')||!((data.workflowVersion||0)>=5)&&project.nodes.some(n=>n.behavior||n.toolMode||n.bindings||n.limit||n.temperature||n.noMemory||n.noOnline||n.noCloud||n.field||['approval','decision','tool'].includes(n.type))){
+       if(!((data.workflowVersion||0)>=8)&&project.nodes.some(n=>n.approvals)||!((data.workflowVersion||0)>=7)&&project.nodes.some(n=>n.type==='tool'&&n.value==='MCP tool'&&n.params)||!((data.workflowVersion||0)>=6)&&project.nodes.some(n=>n.type==='action')||!((data.workflowVersion||0)>=5)&&project.nodes.some(n=>n.behavior||n.toolMode||n.bindings||n.limit||n.temperature||n.noMemory||n.noOnline||n.noCloud||n.field||['approval','decision','tool'].includes(n.type))){
          status.textContent='This server needs the new workflow runtime. Install a fresh server ZIP first.';return
        }
        const missing=requirements.filter(k=>!data.configured.includes(k))

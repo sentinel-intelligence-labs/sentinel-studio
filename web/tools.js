@@ -114,7 +114,7 @@ function databaseManifests(name,engine,{tables=true,query=true,change=false}={})
      inputs:{type:'object',properties:{table:{type:'string',description:'Optional. Part of a table name, to show only matching tables. Leave empty to list every table.'}}},effects:'read',runs:{kind:'sql',connection:name,schema:true}},
    query&&{sentinelTool:1,id:'db.'+id+'.query',name:label+' query',description:'Runs one read-only SQL query on the '+label+' database'+(dialect?' ('+dialect+')':'')+' and returns up to 200 rows. Check the columns with '+label+' tables first. Prefer aggregates and filters to reading whole tables.',
      inputs:{type:'object',properties:{sql},required:['sql']},effects:'read',runs:{kind:'sql',connection:name}},
-   change&&{sentinelTool:1,id:'db.'+id+'.change',name:label+' change',description:'Runs one SQL statement that changes data in the '+label+' database'+(dialect?' ('+dialect+')':'')+', such as INSERT, UPDATE or DELETE. A person approves each statement before it runs.',
+   change&&{sentinelTool:1,id:'db.'+id+'.change',name:label+' change',description:'Runs one SQL statement that changes data in the '+label+' database'+(dialect?' ('+dialect+')':'')+', such as INSERT, UPDATE or DELETE. Each statement waits for the agent\'s Approvals setting before it runs.',
      inputs:{type:'object',properties:{sql},required:['sql']},effects:'write',runs:{kind:'sql',connection:name}}
  ].filter(Boolean)
 }
@@ -153,7 +153,7 @@ async function databaseTools(){
    const label=d.name.replace(/_/g,' ')
    box.innerHTML='<label class="check toolPick"><input type="checkbox" id="dbTables" checked><span><b>'+esc(label)+' tables</b><br><small>Lists tables and columns · reads data</small></span></label>'+
      '<label class="check toolPick"><input type="checkbox" id="dbQuery" checked><span><b>'+esc(label)+' query</b><br><small>Runs one read-only SQL query · reads data</small></span></label>'+
-     (d.write?'<label class="check toolPick"><input type="checkbox" id="dbChange"><span><b>'+esc(label)+' change</b><br><small>Runs INSERT, UPDATE or DELETE · can change data, so a person approves each run</small></span></label>':'<p class="hint">'+esc(label)+' is read-only for agents. Allow changes in Keys & connections to add a tool that changes data.</p>')+
+     (d.write?'<label class="check toolPick"><input type="checkbox" id="dbChange"><span><b>'+esc(label)+' change</b><br><small>Runs INSERT, UPDATE or DELETE · can change data, so it waits for the agent\'s Approvals setting</small></span></label>':'<p class="hint">'+esc(label)+' is read-only for agents. Allow changes in Keys & connections to add a tool that changes data.</p>')+
      (agent?'<label class="check"><input type="checkbox" id="dbAttach" checked> Connect the chosen tools to '+esc(agent.name)+'</label>':'')
  }
  select.onchange=choices
@@ -241,7 +241,7 @@ function pluginFields(n){
  let m
  try{m=createWorkflow.toolManifest(n.plugin)}catch(e){return '<p class="danger">'+esc(e.message)+'</p><p>Import the tool again or remove this block.</p>'}
  const props=Object.entries(m.inputs.properties)
- return '<div id="pluginSettings"><p><b>'+esc(m.name)+'</b> · version '+esc(m.version)+'<br><small>'+esc(toolWhere(m))+' · '+(m.effects==='write'?'can change data, so a person approves each run':'reads data')+'</small></p>'+
+ return '<div id="pluginSettings"><p><b>'+esc(m.name)+'</b> · version '+esc(m.version)+'<br><small>'+esc(toolWhere(m))+' · '+(m.effects==='write'?'can change data, so it waits for the agent\'s Approvals setting':'reads data')+'</small></p>'+
    '<p>'+esc(m.summary||m.description)+'</p>'+
    (m.summary?'<p class="hint">Agents see: '+esc(m.description)+'</p>':'')+
    '<details><summary>Try this tool</summary><p class="hint">Runs the tool once with these inputs. '+(m.runs.kind==='steps'?'Nothing leaves this computer.':'The inputs are sent to '+esc(toolWhere(m))+'.')+'</p>'+
@@ -358,8 +358,8 @@ function extensionFields(ext={}){
  return '<section class="extensions" id="extensions">'+
    '<label class="check"><input id="delegateTasks" type="checkbox" '+(+ext.specialists?'checked':'')+'><span><b>Delegate subtasks</b><small>For tasks with separate parts, such as several companies to research: temporary specialists work on them at the same time, sharing the model and call limits, each with its own files.</small></span></label>'+
    '<label class="check"><input id="useWeb" type="checkbox" '+(ext.web===false?'':'checked')+'><span><b>Search the web and open pages</b><small>Turn off for agents that work only on the files and documents they are given.</small></span></label>'+
-   '<label class="check"><input id="useShell" type="checkbox" '+(ext.shell===true?'checked':'')+'><span><b>Run PowerShell and Bash commands</b><small>On the computer or server the agent runs on, with its access, in the task\'s folder. Whoever is chatting allows or denies each command, in tests and once deployed. Runs started by a schedule, a webhook or another app can\'t run commands.</small></span></label>'+
-   '<label class="check"><input id="useBrowser" type="checkbox" '+(ext.browser===true?'checked':'')+'><span><b>Use a web browser</b><small>Chrome or Edge on the computer or server the agent runs on, with a profile of its own, never yours. It opens pages, clicks and fills in forms. Whoever is chatting allows each step that submits a form or buys, sends or deletes something, in tests and once deployed. Pages on that computer or its network are blocked.</small></span></label>'+
+   '<label class="check"><input id="useShell" type="checkbox" '+(ext.shell===true?'checked':'')+'><span><b>Run PowerShell and Bash commands</b><small>On the computer or server the agent runs on, with its access, in the task\'s folder. Each command waits for the agent\'s Approvals setting, in tests and once deployed: whoever is chatting allows it, a reviewer model allows clear requests, or it runs with Full access. Runs started by a schedule, a webhook or another app run commands only with Approve for me or Full access.</small></span></label>'+
+   '<label class="check"><input id="useBrowser" type="checkbox" '+(ext.browser===true?'checked':'')+'><span><b>Use a web browser</b><small>Chrome or Edge on the computer or server the agent runs on, with a profile of its own, never yours. It opens pages, clicks and fills in forms. Each step that submits a form or buys, sends or deletes something waits for the agent\'s Approvals setting, in tests and once deployed. Pages on that computer or its network are blocked.</small></span></label>'+
    '<details><summary>Specialist limits, Python packages and skills</summary>'+
    '<label class="field">Maximum specialists per task<input id="specialistLimit" type="number" min="1" max="8" value="'+esc(String(ext.specialists||3))+'"></label>'+
    '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Allow specialists to delegate one level further</label>'+

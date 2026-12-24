@@ -138,7 +138,7 @@ async function accountTools(preset){
    box.innerHTML=(k&&!k.configured?'<p class="hint">'+esc(s.name)+' is not connected yet. '+(local?'Connect it in Keys & connections, under Accounts.':'Ask the server administrator to set '+s.settings.join(', ')+'.')+' A deployed agent needs '+esc(s.settings.join(', '))+'.</p>'+(local?'<button class="outline" id="acctConnect">Open Keys & connections</button>':''):'')+
      Object.entries(s.operations).map(([op,o])=>{
        const missing=allowed&&o.scope&&!allowed.includes(o.scope)
-       return '<label class="check toolPick"><input type="checkbox" data-op="'+op+'"'+(o.effects==='write'||missing?'':' checked')+'><span><b>'+esc(o.name)+'</b><br><small>'+esc(o.description)+(o.effects==='write'?' · can change data, so a person approves each run':'')+(missing?' · sign in again and allow this first':'')+'</small></span></label>'
+       return '<label class="check toolPick"><input type="checkbox" data-op="'+op+'"'+(o.effects==='write'||missing?'':' checked')+'><span><b>'+esc(o.name)+'</b><br><small>'+esc(o.description)+(o.effects==='write'?' · can change data, so it waits for the agent\'s Approvals setting':'')+(missing?' · sign in again and allow this first':'')+'</small></span></label>'
      }).join('')+
      (agent?'<label class="check"><input type="checkbox" id="acctAttach" checked> Connect the chosen tools to '+esc(agent.name)+'</label>':'')
    if($('acctConnect'))$('acctConnect').onclick=()=>connections(null,'accounts')

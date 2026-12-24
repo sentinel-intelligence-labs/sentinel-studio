@@ -380,8 +380,8 @@ function add(type,p,source,action,definition){
  show(n.id);if(!p||type==='agent'||type==='function')fit()
 }
 // An agent with an AI model and several tools lets the model choose among them (Behavior → Lookup tools → Automatic).
-// Running every tool on every message suits a single tool or a fixed pipeline. Tools that change data,
-// POST requests and Case check need fixed selection, and a choice the person made is kept.
+// Running every tool on every message suits a single tool or a fixed pipeline. Case check needs fixed selection,
+// and a choice the person made is kept. Tools that change data wait for the agent's Approvals setting.
 function preferAutomatic(a){
  const tools=attached(a.id).filter(m=>m.type==='tool')
  if(a.toolMode!==undefined||provider(modelFor(a))==='Local'||tools.length<2)return false
@@ -851,7 +851,7 @@ function workflowFields(n){
  if(n.type==='tool'||n.type==='skill')return field('value','Action',n.value,actions)+(n.value==='Markdown instructions'?'<p>Paste or import SKILL.md instructions. Scripts and linked files are not loaded.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Recent Google News headlines for a topic. No key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Uses Tavily if connected, otherwise DuckDuckGo. No key needed.</p><p>Without a Tavily key, searches are rate limited.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search · 1 to 10<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page · 200 to 20,000<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
  '<label class="field">Method<select data-key="method">'+['GET','POST'].map(m=>'<option '+((n.method||'GET')===m?'selected':'')+'>'+m+'</option>').join('')+'</select></label>'+
  '<label class="field">Address · {{input}} is replaced by the incoming text<input data-key="url" maxlength="2000" placeholder="https://api.example.com/orders?q={{input}}" value="'+esc(n.url||'')+'"></label>'+
- (n.method==='POST'?'<label class="field">JSON body<textarea data-key="body" rows="4" maxlength="4000" placeholder="{&quot;query&quot;:&quot;{{input}}&quot;}">'+esc(n.body||'')+'</textarea></label><p>POST can change data. Studio requires a Human approval step before this agent and fixed tool selection.</p>':'')+
+ (n.method==='POST'?'<label class="field">JSON body<textarea data-key="body" rows="4" maxlength="4000" placeholder="{&quot;query&quot;:&quot;{{input}}&quot;}">'+esc(n.body||'')+'</textarea></label><p>POST can change data, so each call waits for the agent\'s Approvals setting.</p>':'')+
  '<label class="field">Response field · optional, such as data.status<input data-key="field" maxlength="200" value="'+esc(n.field||'')+'"></label>'+
  '<label class="field">Credential name · optional<input data-key="credential" maxlength="40" placeholder="CRM" value="'+esc(n.credential||'')+'"></label>'+
  '<label class="field">Parameters · optional, one “name: description” per line. Use {{name}} in the address or body.<textarea data-key="params" rows="3" maxlength="2000" placeholder="city: City name&#10;day: Day of the week">'+esc(n.params||'')+'</textarea></label>'+
@@ -1241,6 +1241,11 @@ function recipeEditor(type,point,n){
 function concealed(n){
  return $('compactView').getAttribute('aria-pressed')==='true'&&mode==='edit'&&config(n)&&n.id!==selected&&graph.edges.some(([id])=>id===n.id)
 }
+// Whether an agent can change things: tools that write, or working autonomously with a shell or browser.
+const acting=(n,links=attached(n.id))=>n.toolMode==='Autonomous'&&modelFor(n)!==models[0]||links.some(t=>t.type==='tool'&&studioSecurity().approvalNeeded(t))
+const approvalHelp={'Ask for approval':'Whoever is chatting allows each action that changes data, each command and each browser step that commits to something.',
+ 'Approve for me':'A reviewer model allows actions the request clearly asks for and asks the person about the rest.',
+ 'Full access':'Actions, commands and browser steps run without asking, also in scheduled and webhook runs.'}
 function resourcePanel(n){
  const links=attached(n.id)
  const canChoose=modelFor(n)!==models[0]&&n.behavior!=='Supervisor'&&!links.filter(t=>t.type==='tool').some(studioSecurity().fixedSelection)
@@ -1249,6 +1254,7 @@ function resourcePanel(n){
  return '<section class="agentResources"><div><h3>Resources</h3><button id="browseResources">Browse library</button></div>'+
  (canAct?'<label class="check autonomy"><input type="checkbox" id="autonomyToggle" '+(n.toolMode==='Autonomous'?'checked':'')+'><span><b>Work autonomously</b><small>Plans, searches the web, downloads data, runs code in a sandbox and creates files such as Excel reports.</small></span></label>':'')+
  (canAct&&n.toolMode==='Autonomous'?'<button class="outline full" id="editExtensions">Specialists, packages &amp; skills</button>':'')+
+ (acting(n,links)?'<label class="field">Approvals<select id="approvalMode">'+createWorkflow.approvalModes.filter(m=>m!=='Approve for me'||modelFor(n)!==models[0]||n.approvals===m).map(m=>'<option'+((n.approvals||'Ask for approval')===m?' selected':'')+'>'+m+'</option>').join('')+'</select><small>'+approvalHelp[n.approvals||'Ask for approval']+'</small></label>':'')+
  (canChoose&&n.toolMode!=='Autonomous'?'<button class="outline full" id="chooseCapabilities">'+icon('Wrench',15)+(n.toolMode==='Automatic'?'Automatic tools &middot; Add more':'Set up automatic tools')+'</button>':'')+
  Object.entries(label).map(([type,name])=>{
    const items=links.filter(m=>m.type===type)
@@ -1260,6 +1266,11 @@ function resourcePanel(n){
 function bindResources(n,p){
  if($('chooseCapabilities'))$('chooseCapabilities').onclick=()=>chooseCapabilities(n)
  if($('editExtensions'))$('editExtensions').onclick=()=>extensionDialog(n)
+ if($('approvalMode'))$('approvalMode').onchange=e=>{
+   checkpoint()
+   if(e.target.value==='Ask for approval')delete n.approvals;else n.approvals=e.target.value
+   save();show(n.id)
+ }
  if($('autonomyToggle'))$('autonomyToggle').onchange=e=>{
    checkpoint()
    n.toolMode=e.target.checked?'Autonomous':attached(n.id).some(t=>t.type==='tool')?'Automatic':undefined

@@ -99,7 +99,7 @@ Studio's security checks are in two files. Change a rule there, and every place 
 | `hostList`, `hostApproved`, `hostPattern` | Approved API hosts: exact names or `*.example.com`, from server settings only | HTTP tools, Keys & connections |
 | `privateAddress`, `internalName` | Addresses on this computer or a private network, also written as IPv6 | Read web page, checked again after each redirect |
 | `sameSecret` | Constant-time comparison of tokens and share codes | Deployed agent access keys, network share links |
-| `approvalNeeded`, `fixedSelection` | Tools that change data need a Human approval step and fixed tool selection | Project checks in the engine; the switch to Automatic tool use |
+| `approvalNeeded`, `fixedSelection` | Tools that change data wait for the agent's Approvals setting (`createWorkflow.actionApproval`: Ask for approval, Approve for me, Full access); Case check keeps fixed tool selection | Each tool call in the engine and in autonomous runs; the switch to Automatic tool use |
 
 **[backend/security.js](../backend/security.js)** holds the Studio server's own guards, and re-exports the shared rules:
 

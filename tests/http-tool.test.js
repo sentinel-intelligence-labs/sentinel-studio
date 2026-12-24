@@ -59,17 +59,22 @@ function project(method){
   const nodes=[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Agent'},{id:'t',type:'tool',name:'Orders',value:'HTTP API',url:base+'/orders?q={{input}}',field:'data.status',credential:'crm',method},{id:'o',type:'output',name:'Out'}]
   return {name:'API',nodes,edges:[['i','a'],['t','a'],['a','o']]}
 }
-test('POST needs a human approval step first; GET deploys with its server settings',async()=>{
-  assert.throws(()=>createWorkflow(project('POST')).plan(),/Human approval/)
-  const reviewed=project('POST')
-  reviewed.nodes.push({id:'r',type:'approval',name:'Review'})
-  reviewed.edges=[['i','r'],['r','a'],['t','a'],['a','o']]
-  assert.doesNotThrow(()=>createWorkflow(reviewed).plan())
-  assert.throws(()=>createWorkflow({...reviewed,nodes:reviewed.nodes.map(n=>n.id==='a'?{...n,toolMode:'Automatic',model:'gpt-x'}:n)}).plan(),/fixed tool selection/)
+test('POST waits for the agent\'s Approvals setting; GET deploys with its server settings',async()=>{
+  assert.doesNotThrow(()=>createWorkflow(project('POST')).plan())
+  // Deployed with nobody in the chat to allow it, a POST is not sent; with Full access it is.
+  const post=deploymentSpec(project('POST'))
+  last=null
+  let reply=await runConversation({...post,threads:new Map(),pending:new Map()},{message:'order 7'},signal(),async()=>'unused',env)
+  assert.equal(last,null)
+  assert.match(reply.answer,/^Orders was not run: it changes data, and nobody was there to allow it\./)
+  const open=project('POST');open.nodes.find(n=>n.id==='a').approvals='Full access'
+  reply=await runConversation({...deploymentSpec(open),threads:new Map(),pending:new Map()},{message:'order 7'},signal(),async()=>'unused',env)
+  assert.equal(last.method,'POST')
+  assert.equal(reply.answer,'Shipped')
   const spec=deploymentSpec(project('GET'))
   assert.deepEqual(spec.requirements.sort(),['STUDIO_HTTP_HOSTS','STUDIO_HTTP_KEY_CRM'])
   assert.equal(spec.project.nodes.find(n=>n.id==='t').url,base+'/orders?q={{input}}')
-  const reply=await runConversation({...spec,threads:new Map(),pending:new Map()},{message:'order 42'},signal(),async()=>'unused',env)
+  reply=await runConversation({...spec,threads:new Map(),pending:new Map()},{message:'order 42'},signal(),async()=>'unused',env)
   assert.equal(reply.answer,'Shipped')
   assert.equal(last.url,'/orders?q=order%2042')
   assert.throws(()=>createWorkflow({...project('GET'),offline:true}).plan(),/Local-only/)

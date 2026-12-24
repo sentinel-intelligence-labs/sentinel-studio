@@ -129,10 +129,10 @@ test('without a model, a one-input plugin gets the message; several inputs need 
   assert.throws(()=>createWorkflow(project(two,{model:''})).plan(),/several inputs\. Choose an AI model/)
 })
 
-test('plugins that can change data need a person to approve, and local-only mode blocks network tools',()=>{
+test('plugins that can change data plan without a Human approval step, and local-only mode blocks network tools',()=>{
   const write={...orders,id:'acme.refund',name:'Refund',effects:'write',runs:{kind:'mcp',server:'shop',tool:'refund'}}
-  assert.throws(()=>createWorkflow(project(write)).plan(),/can change data\. Add a Human approval step/)
-  assert.throws(()=>createWorkflow(project(write,{toolMode:'Automatic'},[{id:'r',type:'approval',name:'Review'}])).plan(),/keep fixed tool selection/)
+  createWorkflow(project(write)).plan()
+  createWorkflow(project(write,{toolMode:'Automatic'})).plan()
   createWorkflow(project(write,{},[{id:'r',type:'approval',name:'Review'}])).plan()
   assert.throws(()=>createWorkflow({...project(orders,{model:''}),offline:true}).plan(),/Local-only mode blocks Order lookup/)
   assert.throws(()=>createWorkflow(project(orders,{noOnline:true})).plan(),/blocks online tools/)

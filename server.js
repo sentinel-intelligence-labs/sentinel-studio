@@ -264,15 +264,15 @@ function askPerson(signal,line){
    line({event:{type:'approval',id,status:'waiting',...request}})
  })
 }
-// PowerShell and Bash on this computer, in desktop Studio only.
+// PowerShell and Bash on this computer, in desktop Studio only. approve, from the agent, applies its Approvals setting.
 function approvedShell(signal,line){
- const approve=askPerson(signal,line)
- return ({cwd,emit,signal:taskSignal})=>require('./web/runtime/shell').createShell({cwd,emit,signal:taskSignal,approve})
+ const ask=askPerson(signal,line)
+ return ({cwd,emit,signal:taskSignal,approve})=>require('./web/runtime/shell').createShell({cwd,emit,signal:taskSignal,approve:approve||ask})
 }
 // A web browser on this computer, in desktop Studio only, with its own profile in the Studio data folder.
 function approvedBrowser(signal,line){
- const approve=askPerson(signal,line)
- return ({signal:taskSignal})=>require('./web/runtime/browser').createBrowser({profile:require('node:path').join(dataDir,'browser'),signal:taskSignal,approve})
+ const ask=askPerson(signal,line)
+ return ({signal:taskSignal,approve})=>require('./web/runtime/browser').createBrowser({profile:require('node:path').join(dataDir,'browser'),signal:taskSignal,approve:approve||ask})
 }
 async function runAgent(c){
  const {res,json,data:b,action,teamOrigin,provider,key,instructions,history,limit,temperature,saved,secret}=c
@@ -328,7 +328,7 @@ async function runAgent(c){
      {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,
      // Images the agent creates, with the engine the project's Chat output names: the keys in Studio, or Z-Image here.
      generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
-     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
+     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,ask:askPerson(signal,line),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
    const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
    line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,...(tokens?{usage:tokens}:{})})
  }catch(e){

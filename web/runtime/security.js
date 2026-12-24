@@ -36,15 +36,15 @@ function studioSecurity(){
    const crypto=require('node:crypto'),digest=s=>crypto.createHash('sha256').update(String(s)).digest()
    return !!expected&&crypto.timingSafeEqual(digest(given||''),digest(expected))
  }
- // Tools that change data run only after a person has seen what they send: a Human approval step before the
- // agent, and fixed tool selection, so a model cannot pick them on its own. Returns the reason, or ''.
+ // Tools that change data: each call waits for the agent's Approvals setting (Ask for approval, Approve for me or
+ // Full access, see createWorkflow.actionApproval). Returns the reason, or ''.
  function approvalNeeded(tool){
    if(tool.value==='Plugin'&&tool.plugin?.effects==='write')return 'can change data'
    if(tool.value==='HTTP API'&&tool.method==='POST')return 'uses POST'
    return ''
  }
  // Tools that need fixed selection. Agents with these never switch to Automatic tool use.
- const fixedSelection=tool=>!!approvalNeeded(tool)||tool.value==='Case check'
+ const fixedSelection=tool=>tool.value==='Case check'
  return {loopbackHosts,isLoopback,checkAddress,hostPattern,hostList,hostApproved,privateAddress,internalName,sameSecret,approvalNeeded,fixedSelection}
 }
 // The rules from anywhere: the global function in the browser and in a deployed agent, this file in Node.

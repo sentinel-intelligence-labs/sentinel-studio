@@ -24,7 +24,7 @@ Draw a workflow, give an agent a model and tools, test it, and share it with a l
 - **Local first.** Install an open model such as Gemma 4 or Qwen in one click and run agents on your own GPU. Cloud models (Claude, Gemini, OpenAI, DeepSeek, OpenRouter) are one key away when you want them.
 - **Agents that finish the job.** An autonomous agent plans, searches, downloads data, writes and runs Python in a sandbox, fixes its own errors and hands you the files. It can also use a web browser for pages that need clicks and forms, and asks you before it submits or buys anything. It can split a task among specialists that work in parallel.
 - **What you test is what you ship.** The Test panel and every deployment use the same settings, the same tools and the same limits. No surprises after you publish.
-- **You stay in control.** Every shell command asks first. Add a human approval step before anything is sent. Set call budgets, write test cases and step through a run block by block.
+- **You stay in control.** Choose per agent how actions that change something are approved: **Ask for approval**, **Approve for me** (a reviewer model allows what you clearly asked for) or **Full access**. Add a human approval step before anything is sent. Set call budgets, write test cases and step through a run block by block.
 - **Share in seconds.** Publish to your computer and open the agent from your phone with a private link, or download a server package with a chat page, an API and an MCP endpoint.
 
 ## What you can build
@@ -33,7 +33,7 @@ Draw a workflow, give an agent a model and tools, test it, and share it with a l
 |---|---|
 | 🧠 **Any model** | Local models through llama.cpp with Vulkan, Claude, Gemini, OpenAI, DeepSeek and OpenRouter, or any OpenAI-compatible server (Ollama, LM Studio, vLLM, Azure OpenAI, Mistral, Groq or your own gateway). |
 | 🛠️ **Built-in tools** | Web research, web pages, news, papers, weather, currency, calculator, Python and JavaScript, shell, files, SQL databases (PostgreSQL, MySQL, SQL Server, SQLite), HTTP APIs and MCP servers. |
-| 🔑 **Your accounts** | Google Drive and Gmail, OneDrive, SharePoint and Outlook, Notion, Jira and Confluence, and GitHub: sign in once, and agents search and read them. Drafts, issues and comments wait for a person's approval. |
+| 🔑 **Your accounts** | Google Drive and Gmail, OneDrive, SharePoint and Outlook, Notion, Jira and Confluence, and GitHub: sign in once, and agents search and read them. Drafts, issues and comments wait for the agent's Approvals setting. |
 | 📎 **Rich input** | Text, images, PDF files (scans read with OCR on your computer), CSV, Excel, Word, PowerPoint and HTML files, and voice messages transcribed by Whisper on your computer or by OpenAI. You choose what each agent accepts. |
 | 🌐 **Your language** | Studio and the chat pages it publishes in English or 简体中文, or following the browser. Adding a language is one JSON file. |
 | 🖼️ **Rich output** | Answers with tables and charts, downloadable files such as Excel reports, images from Z-Image Turbo on your GPU, OpenAI or Gemini, and answers read aloud with the device's voice or OpenAI speech. |

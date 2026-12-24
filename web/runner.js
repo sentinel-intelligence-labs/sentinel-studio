@@ -52,8 +52,8 @@ function codeBlock(t,k){
  const lines=(text,most)=>{const all=String(text).replace(/\s+$/,'').split('\n');return esc(all.slice(0,most).join('\n'))+(all.length>most?'\n'+esc('… '+(all.length-most)+' more lines'):'')}
  const out=t.result!=null?String(t.result).replace(/^(Finished|Failed) in [\d.]+ s \(exit code -?\d+\)\.\s*(Output:\s*)?/,'').replace(/^Started in the background as job \d+\..*$/s,''):''
  return '<div class="actRow actCode '+state+'" data-k="'+k+'"><div class="codeHead">'+icon(state==='running'||state==='background'?'LoaderCircle':state==='failed'||state==='denied'?'CircleX':state==='waiting'?'CircleDot':'CircleCheck',13)+'<b>'+esc(t.code.lang)+'</b>'+(t.branch?'<small>'+esc(t.branch)+'</small>':'')+'<small>'+esc(label)+'</small></div>'+
-   '<div class="codeIO"><span>IN</span><pre>'+lines(t.code.text,t.code.lang==='Browser'?24:8)+'</pre></div>'+
-   (state==='waiting'?'<div class="codeAsk"><span>'+(t.code.lang==='Browser'?'Allow this in the agent\'s browser?':'Run this on your computer?')+'</span><button class="primary" data-approve="'+esc(a.id)+'" data-allow="1">Allow</button><button class="outline" data-approve="'+esc(a.id)+'">Deny</button></div>':'')+
+   '<div class="codeIO"><span>IN</span><pre>'+lines(t.code.text,t.code.lang==='Browser'||t.code.lang==='Action'?24:8)+'</pre></div>'+
+   (state==='waiting'?'<div class="codeAsk"><span>'+(t.code.lang==='Action'?'Allow this action?':t.code.lang==='Browser'?'Allow this in the agent\'s browser?':'Run this on your computer?')+'</span><button class="primary" data-approve="'+esc(a.id)+'" data-allow="1">Allow</button><button class="outline" data-approve="'+esc(a.id)+'">Deny</button></div>':'')+
    (out.trim()||t.backgroundOutput?'<div class="codeIO"><span>OUT</span><pre>'+lines(out.trim()?out:t.backgroundOutput,14)+'</pre></div>':'')+
    (t.background==='done'?'<p class="codeNote">Background job finished'+(t.exit!=null?' with exit code '+t.exit:'')+'.</p>':'')+'</div>'
 }
@@ -85,6 +85,8 @@ function fillActivity(row,trace){
    body.innerHTML='<b>Input</b><pre>'+esc(JSON.stringify(t.input??{},null,2))+'</pre>'+(t.result!=null?'<b>'+(t.status==='failed'?'Problem':'Result')+'</b><pre>'+esc(t.result.slice(0,20000))+'</pre>':'<p>Still running…</p>')
  }
 }
+// Actions a workflow step in this page waits on, by the id its Allow and Deny buttons carry.
+const pageAsks=new Map()
 function bindActivity(chat,log){
  chat._log=log
  if(chat._bound)return
@@ -101,6 +103,9 @@ function bindActivity(chat,log){
    if(ask){
      const item=(chat._log.flatMap(([,t])=>t?.feed||[])).find(i=>i.tool?.approval?.id===ask.dataset.approve)?.tool
      if(item)item.approval.status=ask.dataset.allow?'allowed':'denied'
+     // An action a workflow step waits on in this page is answered here; the rest go to the server's run.
+     const local=pageAsks.get(ask.dataset.approve)
+     if(local){pageAsks.delete(ask.dataset.approve);local(!!ask.dataset.allow);refreshActivity();return}
      fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'approve',id:ask.dataset.approve,allow:!!ask.dataset.allow})}).catch(()=>{})
      refreshActivity()
      return
@@ -529,8 +534,8 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      if(['tool','result','note','plan','file','specialist'].includes(e.type))thinking(null)
      if(e.type==='approval'){
        // A browser step that commits to something: shown as its own block with Allow and Deny.
-       if(e.shell==='browser'&&e.status==='waiting'){
-         browserAsk={name:'Browser',detail:'',status:'running',code:{lang:'Browser',text:String(e.command||'')},approval:{id:e.id,status:'waiting'}}
+       if((e.shell==='browser'||e.shell==='tool')&&e.status==='waiting'){
+         browserAsk={name:e.shell==='tool'?'Action':'Browser',detail:'',status:'running',code:{lang:e.shell==='tool'?'Action':'Browser',text:String(e.command||'')},approval:{id:e.id,status:'waiting'}}
          toolCall?.(browserAsk);continue
        }
        if(browserAsk?.approval.id===e.id){browserAsk.approval.status=e.status;browserAsk.status=e.status==='allowed'?'done':'failed';browserAsk=null;toolCall?.(null);continue}
@@ -972,6 +977,18 @@ async function execute(levels,q,project,log,memory,cache,permission){
      return generateAnswer(request,event,signal,!event?.requireEvidence,spend).finally(updateCounts)
    },
    lookupStarted(){counts.tools++;updateCounts()},
+   // A tool that changes something waits for Allow or Deny in the run's activity.
+   approve(n,request,stop){
+     const id='page'+Math.random().toString(36).slice(2)
+     if(!trace)return Promise.resolve(confirm('Allow this action?\n\n'+String(request.command||'').slice(0,600)))
+     const item={name:n.name,detail:'',status:'running',code:{lang:'Action',text:String(request.command||'')},approval:{id,status:'waiting'}}
+     toolCall(item)
+     return new Promise(resolve=>{
+       const done=allow=>{item.approval.status=allow?'allowed':'denied';item.status=allow?'done':'failed';refreshActivity();resolve(allow)}
+       pageAsks.set(id,done)
+       ;(stop||signal).addEventListener('abort',()=>{if(pageAsks.delete(id))done(false)},{once:true})
+     })
+   },
    async autonomous(n,payload,event,run){
      await gate()
      return requestAutonomous(n,payload,signal,{activity,spend,counts,updateCounts,run,toolCall,thinking})

@@ -400,16 +400,18 @@ function botTurn(){
   // A command the agent wants to run on the computer it runs on waits here for Allow or Deny.
   ask:function(e){
    var step=steps[e.id];if(!step)return
-   var items=step.li.querySelectorAll('li.code'),li=items[items.length-1];if(!li)return
+   var tool=e.shell==='tool',items=step.li.querySelectorAll('li.code'),li=items[items.length-1]
+   // An action on a tool (a write, a message, a change) shows what it would do in its own row.
+   if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});step.li.querySelector('ul').append(li)}
    var box=document.createElement('div');box.className='ask';box.dataset.ask=e.ask
    box.innerHTML='<span></span><button class="allow">Allow</button><button>Deny</button>'
-   box.firstChild.textContent=e.shell==='browser'?'Allow this in the agent\'s browser?':e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
+   box.firstChild.textContent=tool?'Allow this action?':e.shell==='browser'?'Allow this in the agent\'s browser?':e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
    box.querySelectorAll('button').forEach(function(b,i){b.onclick=function(){
      box.querySelectorAll('button').forEach(function(x){x.disabled=true})
      fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:i===0})}).catch(function(){})
    }})
    if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
-   li.append(box);label(e.shell==='browser'?'Waiting for you to allow a step':'Waiting for you to allow a command','');follow()
+   li.append(box);label(tool?'Waiting for you to allow an action':e.shell==='browser'?'Waiting for you to allow a step':'Waiting for you to allow a command','');follow()
   },
   asked:function(e){
    var box=document.querySelector('.ask[data-ask="'+String(e.ask).replace(/[^a-f0-9]/g,'')+'"]');if(!box)return
@@ -418,7 +420,9 @@ function botTurn(){
   },
   out:function(e){
    var step=steps[e.id];if(!step)return
-   var items=step.li.querySelectorAll('li.code'),li=items[items.length-1];if(!li)return
+   var tool=e.shell==='tool',items=step.li.querySelectorAll('li.code'),li=items[items.length-1]
+   // An action on a tool (a write, a message, a change) shows what it would do in its own row.
+   if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});step.li.querySelector('ul').append(li)}
    var saved=step.saved.lines.filter(function(x){return typeof x==='object'}).pop();if(saved){saved.out=String(e.text);saved.error=!!e.error}
    li.append(ioBlock('OUT',e.text,e.error));follow()
   },
