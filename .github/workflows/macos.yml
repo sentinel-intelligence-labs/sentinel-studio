@@ -1,0 +1,27 @@
+name: macOS
+# The test suite on macOS, apart from Tests: GitHub's macOS runners are often short of capacity, and a job no
+# runner picks up should not mark a commit's tests as failed. A real test failure here still fails this run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test.tap
+      - name: Report failing tests
+        if: failure()
+        shell: bash
+        run: node -e "const t=require('fs').readFileSync('test.tap','utf8');for(const b of t.split(/(?=^ *not ok )/m).filter(b=>/^ *not ok /.test(b)).slice(0,10))console.log('::error title=Failing test::'+b.split('\\n').slice(0,30).join('\\n').replace(/%/g,'%25').replace(/\\r/g,'').replace(/\\n/g,'%0A').slice(0,4000))"
+      - name: Check every script parses
+        shell: bash
+        run: for f in server.js backend/*.js backend/*.cjs web/*.js web/runtime/*.js; do node --check "$f"; done
