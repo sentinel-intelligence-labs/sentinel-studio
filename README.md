@@ -63,4 +63,4 @@ Issues and pull requests are welcome. Templates are the easiest place to start. 
 
 ## License
 
-Open source under the [Apache License 2.0](LICENSE). Team features are a separate paid add-on; see [Editions](docs/Editions.md).
+Open source under the [Apache License 2.0](LICENSE). Team features are a separate paid add-on; see [Editions](https://sentinel-intelligence.ai/en/studio/#editions).

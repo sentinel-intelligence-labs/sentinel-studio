@@ -20,7 +20,7 @@ const targets={
  'Linux-x64':{node:'linux-x64.tar.gz',sha:'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'},
  'Linux-arm64':{node:'linux-arm64.tar.gz',sha:'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'}
 }
-const common=['package.json','server.js','scripts/studio-cli.cjs','README.md','docs/Studio-guide.md','docs/Template-review.md','docs/Product-review.md','docs/Customer-review.md','examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE','docs/Editions.md']
+const common=['package.json','server.js','scripts/studio-cli.cjs','README.md','docs/Studio-guide.md','docs/Template-review.md','docs/Product-review.md','docs/Customer-review.md','examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE']
 const sha256=buf=>crypto.createHash('sha256').update(buf).digest('hex')
 
 // ---- archives ----
@@ -101,7 +101,7 @@ function appFiles(team){
 }
 // Where each file goes in the package: guides beside the README, the launcher and START HERE at the top.
 function placed(file){
- if(/^docs\/(Studio-guide|Template-review|Product-review|Customer-review|Editions)\.md$/.test(file)||file==='examples/Studio-Guide.json')return path.basename(file)
+ if(/^docs\/(Studio-guide|Template-review|Product-review|Customer-review)\.md$/.test(file)||file==='examples/Studio-Guide.json')return path.basename(file)
  return file
 }
 async function build(edition){

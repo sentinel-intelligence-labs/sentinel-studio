@@ -50,7 +50,7 @@ backend/                  Node only
   sources.js              Connected folders and web pages (desktop)
   functions.cjs           Optional Python and JavaScript steps
   sandbox.js              Installs the desktop code sandbox for autonomous agents and opens their workspaces
-pro/                      Not in this repository: Sentinel Studio Pro, the commercial team edition (see Editions.md)
+pro/                      Not in this repository: Sentinel Studio Pro, the commercial team edition (see Paid editions below)
 web/                      Browser editor, plain scripts that share one global scope
   index.html              Loads the scripts below, in order
   home.js                 My projects
@@ -116,10 +116,19 @@ Studio's security checks are in two files. Change a rule there, and every place 
 Three protections stay with the code they protect:
 - **Key encryption**, in [backend/keys.js](../backend/keys.js), uses Windows DPAPI, or AES-256-GCM with a key in the macOS Keychain or the Linux Secret Service (a 0600 key file where there is none).
 - **Platforms**, in [backend/platform.js](../backend/platform.js): the per-platform pins in local-models.json (`runtimes` keyed like `linux-x64`), unpacking zip and tar archives (a built-in unzip on Linux) and finding programs such as Homebrew's whisper-server.
-- **Team sign-in** is in Sentinel Studio Pro, which wraps `server.js` (see [Editions](Editions.md)).
+- **Team sign-in** is in Sentinel Studio Pro, which wraps `server.js` (see [Paid editions](#paid-editions)).
 - **The deployed agent's access tokens and single sign-on** are in `createAgentServer` in [agent-server.js](../web/runtime/agent-server.js). Token checks use `sameSecret`.
 
 The "Allow online requests?" prompt, which also covers MCP and API tools, is product behaviour in `runner.js`, not a rule in these files.
+
+## Paid editions
+
+This repository is Apache 2.0. Team and Enterprise features are Sentinel Studio Pro, a separate private package under a commercial license; the editions are compared on the [website](https://sentinel-intelligence.ai/en/studio/#editions).
+
+- **The pro folder.** Pro installs into a `pro` folder next to `server.js`, which this repository ignores. The team edition starts with `node pro/start-team.cjs`. Without the folder, Studio runs as the desktop edition, with nothing missing and no reminders.
+- **Sign-in** comes from Pro wrapping the requests `server.js` handles, so the open code needs no team code.
+- **The license check** is in Pro: a signed license file checked on the server, without internet. The open code has no license check.
+- **Basic safety** (approvals, allowed tools and websites, the code sandbox, encrypted keys) stays in the open code.
 
 ## Add a built-in tool
 

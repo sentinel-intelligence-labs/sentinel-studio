@@ -4,7 +4,7 @@
 
 **Docker:** Build the image from the repository (`docker build -t sentinel-studio .`) and run it with `docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio`. Open the link with `?access=…` that the container prints; it sets a cookie, so later visits need no link. Set STUDIO_ACCESS_TOKEN (at least 24 characters) to choose the token. Keep the `127.0.0.1:` prefix and the same port on both sides: this is Studio for one person, with that person's keys and shell, not a team server. Local models run on the processor unless you pass a graphics card to the container.
 
-**Hosted teams:** The team edition is part of Sentinel Studio Pro, a paid add-on (see [Editions](Editions.md)). Follow pro/TEAM.md in the team server package. Projects are personal to each sign-in. The team edition uses browser search and hosted AI models. This edition does not use the customer's GPU.
+**Hosted teams:** The team edition is part of Sentinel Studio Pro, a paid add-on (see [Editions](https://sentinel-intelligence.ai/en/studio/#editions)). Follow pro/TEAM.md in the team server package. Projects are personal to each sign-in. The team edition uses browser search and hosted AI models. This edition does not use the customer's GPU.
 
 **Self-hosted agents:** Use **Test & deploy → Deploy → New server** for a single workflow. The server archive has its own SETUP.md.
 
