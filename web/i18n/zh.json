@@ -1648,6 +1648,14 @@
   "{}. Can change data, so it waits for the agent's Approvals setting.": "{}。可能更改数据，因此会按智能体的审批设置等待。",
   "Enter a model ID, or leave it empty for the newest.": "输入模型 ID，或留空以使用最新模型。",
   "Notes": "笔记",
-  "Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.": "例如他们的名字、职位或喜欢的回答方式。每个人都可以在对话页面中查看和编辑这份列表。"
+  "Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.": "例如他们的名字、职位或喜欢的回答方式。每个人都可以在对话页面中查看和编辑这份列表。",
+  "Draft": "草稿",
+  "Edit it if needed.": "需要时可以修改。",
+  "Declining sends nothing and stops the run.": "拒绝后不会发送，运行会停止。",
+  "none": "无",
+  "Confirm before sending": "发送前确认",
+  "Don’t send and stop": "不发送并停止",
+  "Review before continuing": "继续前审核",
+  "Decline and stop": "拒绝并停止"
  }
 }

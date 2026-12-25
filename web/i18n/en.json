@@ -1648,6 +1648,14 @@
   "{}. Can change data, so it waits for the agent's Approvals setting.": "{}. Can change data, so it waits for the agent's Approvals setting.",
   "Enter a model ID, or leave it empty for the newest.": "Enter a model ID, or leave it empty for the newest.",
   "Notes": "Notes",
-  "Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.": "Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page."
+  "Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.": "Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.",
+  "Draft": "Draft",
+  "Edit it if needed.": "Edit it if needed.",
+  "Declining sends nothing and stops the run.": "Declining sends nothing and stops the run.",
+  "none": "none",
+  "Confirm before sending": "Confirm before sending",
+  "Don’t send and stop": "Don’t send and stop",
+  "Review before continuing": "Review before continuing",
+  "Decline and stop": "Decline and stop"
  }
 }

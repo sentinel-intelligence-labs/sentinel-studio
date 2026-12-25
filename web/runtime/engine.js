@@ -152,7 +152,7 @@ function validateAction(n){
  }
 }
 function actionPrompt(n){
- return 'Send this '+(n.value==='Email'?'email to '+n.to:n.value==='Webhook'?'to '+n.credential:n.value.replace(' message',''))+'? Edit it first if needed. Declining sends nothing and stops the run.'
+ return 'Send this '+(n.value==='Email'?'email to '+n.to:n.value==='Webhook'?'to '+n.credential:n.value.replace(' message',''))+'?'
 }
 function plan(){
  for(const k of ['models','tools'])if(graph.budget?.[k]!=null&&(!Number.isInteger(graph.budget[k])||graph.budget[k]<0||graph.budget[k]>500))throw Error('Harness limits must be whole numbers from 0 to 500.')
