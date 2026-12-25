@@ -1,6 +1,6 @@
 {
   "name": "sentinel-studio",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "private": true,
   "description": "Visual editor for building, testing and deploying AI agents.",
   "license": "Apache-2.0",
