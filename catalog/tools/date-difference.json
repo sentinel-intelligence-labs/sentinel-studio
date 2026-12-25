@@ -1,40 +1,10 @@
 {
  "sentinelToolPack": 1,
- "name": "Text statistics and Date difference",
- "description": "Two code tools that run in Studio’s sandbox: words and reading time of a text, and calendar and working days between two dates.",
+ "name": "Date difference",
+ "description": "Counts the calendar days and the working days (Monday to Friday) between two dates. Use it for deadlines, notice periods and project plans.",
  "author": "Sentinel Studio",
+ "category": "Data",
  "tools": [
-  {
-   "sentinelTool": 1,
-   "id": "community.text-statistics",
-   "name": "Text statistics",
-   "version": "1.0",
-   "description": "Counts the words, sentences and characters of a text and estimates its reading time. Use it when the user asks how long a text is or how long it takes to read.",
-   "summary": "Python code that runs in Studio's sandbox on this computer, without internet or access to your files.",
-   "inputs": {
-    "type": "object",
-    "properties": {
-     "text": {
-      "type": "string",
-      "description": "The text to measure"
-     }
-    },
-    "required": [
-     "text"
-    ]
-   },
-   "fields": [
-    "words",
-    "sentences",
-    "characters",
-    "minutes"
-   ],
-   "runs": {
-    "kind": "code",
-    "language": "Python",
-    "source": "import json, re, math\ntext = json.loads(text)['text']\nwords = len(re.findall(r\"\\w+(?:['-]\\w+)*\", text))\nsentences = len([s for s in re.split(r'[.!?]+(?:\\s|$)', text) if s.strip()])\nprint(json.dumps({'words': words, 'sentences': sentences, 'characters': len(text), 'minutes': max(1, math.ceil(words / 230)) if words else 0}))"
-   }
-  },
   {
    "sentinelTool": 1,
    "id": "community.date-difference",

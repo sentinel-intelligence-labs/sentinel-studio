@@ -1,0 +1,38 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Wikipedia summary",
+ "description": "Gives the opening summary of an English Wikipedia article. Use it for a quick, sourced overview of a person, place, thing or idea.",
+ "author": "Sentinel Studio",
+ "category": "Research",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.wikipedia-summary",
+   "name": "Wikipedia summary",
+   "version": "1.0",
+   "description": "Gives the opening summary of an English Wikipedia article. Use it for a quick, sourced overview of a person, place, thing or idea.",
+   "summary": "Reads Wikipedia. Approve en.wikipedia.org in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "description": "The article title, such as Ada Lovelace"
+     }
+    },
+    "required": [
+     "title"
+    ]
+   },
+   "fields": [
+    "title",
+    "extract"
+   ],
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://en.wikipedia.org/api/rest_v1/page/summary/{{title}}"
+   }
+  }
+ ]
+}

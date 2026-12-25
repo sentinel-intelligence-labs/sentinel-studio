@@ -31,9 +31,11 @@ function toolInputsText(m){
 }
 // The Tools dialog: Studio's tools, My tools and the two ways to bring in existing tools.
 function toolSources(){
- return '<div class="toolSources"><button id="apiWizard" class="outline full">Create a tool from OpenAPI</button><button id="importMcp" class="outline full">'+icon('Cable',16)+'Add tools from an MCP server</button>'+
-   '<button id="addDatabaseTools" class="outline full">'+icon('Database',16)+'Add database tools</button><button id="addAccountTools" class="outline full">'+icon('UserRound',16)+'Add account tools</button><button id="browseTools" class="outline full">'+icon('Download',16)+'Community tools</button><button id="importToolFile" class="outline full">'+icon('Upload',16)+'Import a tool file</button><input type="file" id="toolFile" accept=".json,application/json" hidden></div>'+
-   (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':m.runs.kind==='sql'?'Database':m.runs.kind==='connector'?'UserRound':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join(''):'')+
+ const tile=(id,k,label)=>'<button id="'+id+'" class="outline">'+icon(k,16)+'<span>'+label+'</span></button>'
+ return '<button id="browseTools" class="primary full">'+icon('Library',16)+'Tools in the library</button>'+
+   '<h3 class="toolHeading">Make or connect a tool</h3><div class="toolStarts">'+tile('newBlock','Plus','Custom tool')+tile('apiWizard','Braces','From OpenAPI')+tile('importMcp','Cable','From an MCP server')+
+   tile('addDatabaseTools','Database','From a database')+tile('addAccountTools','UserRound','From an account')+tile('importToolFile','Upload','Import a file')+'</div><input type="file" id="toolFile" accept=".json,application/json" hidden>'+
+   (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>[m,i]).slice(-sideBlocks).reverse().map(([m,i])=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':m.runs.kind==='sql'?'Database':m.runs.kind==='connector'?'UserRound':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join('')+(myTools().length>sideBlocks?'<button class="savedMore" id="allMyTools">'+'All my tools ({})…'.replace('{}',myTools().length)+'</button>':''):'')+
    '<h3 class="toolHeading">Studio tools</h3>'
 }
 function bindToolSources(){
@@ -42,7 +44,8 @@ function bindToolSources(){
  $('addDatabaseTools').onclick=()=>databaseTools()
  $('addAccountTools').onclick=()=>accountTools()
  $('importToolFile').onclick=()=>$('toolFile').click()
- $('browseTools').onclick=()=>openCatalog('tool')
+ $('browseTools').onclick=()=>openLibrary('tool')
+ if($('allMyTools'))$('allMyTools').onclick=()=>openLibrary('mine')
  $('toolFile').onchange=async e=>{
    const file=e.target.files[0]
    if(!file)return
@@ -79,7 +82,7 @@ async function importMcpTools(){
  try{
    const {servers}=await requestMcp({servers:true},null,AbortSignal.timeout(10000))
    if(!servers.length){
-     select.innerHTML='<option>No MCP servers yet</option>'
+     select.closest('.field').hidden=true;$('confirm').closest('.actions').hidden=true
      box.innerHTML='<p>'+(diskSession&&!teamSession?'Add an MCP server in Keys & connections first.':'Ask the server administrator to set STUDIO_MCP_SERVER_NAME_URL or _COMMAND for each server.')+'</p>'+(diskSession&&!teamSession?'<button class="outline" id="mcpConnect">Open Keys & connections</button>':'')
      if($('mcpConnect'))$('mcpConnect').onclick=()=>connections(null,'mcp')
      return
@@ -98,7 +101,7 @@ async function importMcpTools(){
      const agent=node(selected)?.type==='agent'?node(selected):null
      box.innerHTML='<p>'+esc(listed.host)+' · '+found.length+' tool'+(found.length===1?'':'s')+'</p>'+(found.length?found.map((f,i)=>f.manifest?
        '<label class="check toolPick"><input type="checkbox" data-i="'+i+'"><span><b>'+esc(f.manifest.name)+'</b>'+(have.has(f.manifest.id)?' · in My tools':'')+'<br><small>'+esc(f.manifest.description.slice(0,200))+'</small><br><small>'+(f.manifest.effects==='write'?'Can change data':'Reads data')+' · '+esc(toolInputsText(f.manifest))+'</small></span></label>':
-       '<p class="toolPick muted"><b>'+esc(f.t.name)+'</b><br><small>Not supported · '+esc(f.error)+'</small></p>').join(''):'<p>This server lists no tools.</p>')+
+       '<p class="toolPick muted"><b>'+esc(f.t.name)+'</b><small>Not supported · '+esc(f.error)+'</small></p>').join(''):'<p>This server lists no tools.</p>')+
        (agent?'<label class="check"><input type="checkbox" id="mcpAttach" checked> Connect the chosen tools to '+esc(agent.name)+'</label>':'')
    }catch(e){if(select.value===server)box.textContent=e.message}
  }
@@ -142,7 +145,7 @@ async function databaseTools(){
    found=data.databases
  }catch(e){box.textContent=e.message;return}
  if(!found.length){
-   select.innerHTML='<option>No databases yet</option>'
+   select.closest('.field').hidden=true;$('confirm').closest('.actions').hidden=true
    box.innerHTML='<p>'+(diskSession&&!teamSession?'Add a database in Keys & connections first.':'Ask the server administrator to set STUDIO_DB_NAME_URL for each database.')+'</p>'+(diskSession&&!teamSession?'<button class="outline" id="dbConnect">Open Keys & connections</button>':'')
    if($('dbConnect'))$('dbConnect').onclick=()=>connections(null,'databases')
    return
@@ -153,9 +156,9 @@ async function databaseTools(){
  function choices(){
    const d=found.find(x=>x.name===select.value)
    const label=d.name.replace(/_/g,' ')
-   box.innerHTML='<label class="check toolPick"><input type="checkbox" id="dbTables" checked><span><b>'+esc(label)+' tables</b><br><small>Lists tables and columns · reads data</small></span></label>'+
-     '<label class="check toolPick"><input type="checkbox" id="dbQuery" checked><span><b>'+esc(label)+' query</b><br><small>Runs one read-only SQL query · reads data</small></span></label>'+
-     (d.write?'<label class="check toolPick"><input type="checkbox" id="dbChange"><span><b>'+esc(label)+' change</b><br><small>Runs INSERT, UPDATE or DELETE · can change data, so it waits for the agent\'s Approvals setting</small></span></label>':'<p class="hint">'+esc(label)+' is read-only for agents. Allow changes in Keys & connections to add a tool that changes data.</p>')+
+   box.innerHTML='<label class="check toolPick"><input type="checkbox" id="dbTables" checked><span><b>'+esc(label)+' tables</b><small>Lists tables and columns.</small></span></label>'+
+     '<label class="check toolPick"><input type="checkbox" id="dbQuery" checked><span><b>'+esc(label)+' query</b><small>Runs one read-only SQL query.</small></span></label>'+
+     (d.write?'<label class="check toolPick"><input type="checkbox" id="dbChange"><span><b>'+esc(label)+' change</b><small>Runs INSERT, UPDATE or DELETE. Waits for the agent\'s Approvals setting.</small></span></label>':'<p class="hint">'+esc(label)+' is read-only for agents. Allow changes in Keys & connections to add a tool that changes data.</p>')+
      (agent?'<label class="check"><input type="checkbox" id="dbAttach" checked> Connect the chosen tools to '+esc(agent.name)+'</label>':'')
  }
  select.onchange=choices
@@ -243,7 +246,7 @@ function pluginFields(n){
  let m
  try{m=createWorkflow.toolManifest(n.plugin)}catch(e){return '<p class="danger">'+esc(e.message)+'</p><p>Import the tool again or remove this block.</p>'}
  const props=Object.entries(m.inputs.properties)
- return '<div id="pluginSettings"><p><b>'+esc(m.name)+'</b> · version '+esc(m.version)+'<br><small>'+esc(toolWhere(m))+' · '+(m.effects==='write'?'can change data, so it waits for the agent\'s Approvals setting':'reads data')+'</small></p>'+
+ return '<div id="pluginSettings"><p><b>'+esc(m.name)+'</b> · version '+esc(m.version)+'<br><small>'+esc(toolWhere(m))+'. '+(m.effects==='write'?'Can change data, so it waits for the agent\'s Approvals setting.':'Reads data.')+'</small></p>'+
    '<p>'+esc(m.summary||m.description)+'</p>'+
    (m.summary?'<p class="hint">Agents see: '+esc(m.description)+'</p>':'')+
    '<details><summary>Try this tool</summary><p class="hint">Runs the tool once with these inputs. '+(['steps','code'].includes(m.runs.kind)?'Nothing leaves this computer.':'The inputs are sent to '+esc(toolWhere(m))+'.')+'</p>'+
@@ -318,7 +321,7 @@ async function chooseCapabilities(agent){
  const local=list(false),online=restricted?'':list(true)
  const installed=myTools().filter(m=>m.effects==='read'&&(!restricted||['steps','code'].includes(m.runs.kind))&&!existing.some(t=>t.plugin?.id===m.id))
  const choice='<div id="capabilities"><p>'+esc(modelLabel(model))+' &middot; The model can answer directly, choose a tool or combine several results.</p>'+
-   (!agent?'<label class="check autonomy"><input type="checkbox" id="startAutonomous" checked><span><b>Work autonomously</b><small>The assistant plans, searches the web, downloads data, writes and runs code in a sandbox and creates files such as Excel reports. It finds Studio\'s tools by itself when it needs them, and each step appears on the canvas as it works. Works best with Claude, Gemini or another strong model.</small></span></label>':'')+
+   (!agent?'<label class="check autonomy"><input type="checkbox" id="startAutonomous" checked><span><b>Work autonomously</b><small>Plans, searches the web, runs code and creates files such as Excel reports. Works best with a strong model such as Claude or Gemini.</small></span></label>':'')+
    (!agent?extensionFields({specialists:3}):'')+
    '<div id="toolChoices">'+(agent?'<p>Keep the current connections and add selected tools. This sets tool selection to Automatic.</p>':'<p>Start with the suggested tools or adjust them below. The assistant remembers four turns in this chat.</p>')+
    (local?'<h3>Offline tools</h3>'+local:'')+
@@ -355,47 +358,52 @@ async function chooseCapabilities(agent){
 }
 
 // Shared by the starter and the settings for existing autonomous agents.
-function extensionFields(ext={}){
- const packages=ext.packages||''
- return '<section class="extensions" id="extensions">'+
-   '<label class="check"><input id="delegateTasks" type="checkbox" '+(+ext.specialists?'checked':'')+'><span><b>Delegate subtasks</b><small>For tasks with separate parts, such as several companies to research: temporary specialists work on them at the same time, sharing the model and call limits, each with its own files.</small></span></label>'+
-   '<label class="check"><input id="useWeb" type="checkbox" '+(ext.web===false?'':'checked')+'><span><b>Search the web and open pages</b><small>Turn off for agents that work only on the files and documents they are given.</small></span></label>'+
-   '<label class="check"><input id="useShell" type="checkbox" '+(ext.shell===true?'checked':'')+'><span><b>Run PowerShell and Bash commands</b><small>On the computer or server the agent runs on, with its access, in the task\'s folder. Each command waits for the agent\'s Approvals setting, in tests and once deployed: whoever is chatting allows it, a reviewer model allows clear requests, or it runs with Full access. Runs started by a schedule, a webhook or another app run commands only with Approve for me or Full access.</small></span></label>'+
-   '<label class="check"><input id="useBrowser" type="checkbox" '+(ext.browser===true?'checked':'')+'><span><b>Use a web browser</b><small>Chrome or Edge on the computer or server the agent runs on, with a profile of its own, never yours. It opens pages, clicks and fills in forms. Each step that submits a form or buys, sends or deletes something waits for the agent\'s Approvals setting, in tests and once deployed. Pages on that computer or its network are blocked.</small></span></label>'+
-   '<label class="check"><input id="useComputer" type="checkbox" '+(ext.computer===true?'checked':'')+'><span><b>Use this computer</b><small>The screen, mouse and keyboard of the computer the agent runs on, for desktop programs other tools cannot reach. Needs a model that sees images and a desktop session. The first step of each task waits for whoever is chatting to allow it, even with Approve for me; moving the mouse takes over.</small></span></label>'+
-   '<details><summary>Specialist limits, Python packages and skills</summary>'+
-   '<label class="field">Maximum specialists per task<input id="specialistLimit" type="number" min="1" max="8" value="'+esc(String(ext.specialists||3))+'"></label>'+
-   '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Allow specialists to delegate one level further</label>'+
-   '<label class="field">Temporary Python packages<select id="wheelMode"><option value="">Built-in only</option><option value="list" '+(packages&&packages!=='*'?'selected':'')+'>Only packages I list</option><option value="any" '+(packages==='*'?'selected':'')+'>Any compatible PyPI wheel</option></select></label>'+
-   '<label class="field" id="packageNames">Allowed packages<textarea id="allowedWheels" rows="2" maxlength="1500" placeholder="humanize==4.12.3, tabulate">'+esc(packages==='*'?'':packages)+'</textarea></label>'+
-   '<p>Pure Python packages from PyPI, installed in the sandbox.</p>'+
-   '<label class="field">Trusted skills and registries (optional)<textarea id="skillUrls" rows="3" maxlength="5000" placeholder="Name | https://example.org/SKILL.md&#10;Team skills | https://github.com/org/skills">'+esc(ext.sources||'')+'</textarea></label>'+
-   '<p>One HTTPS address per line: a SKILL.md file, a GitHub folder of skills or a JSON index.</p>'+
-   '<label class="check"><input type="checkbox" id="fetchGithub" '+(ext.github?'checked':'')+'>Also allow public SKILL.md files found on GitHub</label>'+
-   '<p>External instructions may be unreliable. Linked scripts are not installed. Review skills before saving them.</p></details>'+
-   '<p role="alert" id="extensionIssue" class="danger"></p></section>'
+// What an autonomous agent may use. The agent's Capabilities window (o.agent) also sets code, the step limit,
+// Python packages and skills from the web; a new General assistant shows only what it can do.
+function extensionFields(ext={},o={}){
+ const packages=ext.packages||'',a=o.agent
+ const box=(id,on,title,hint,extra='')=>'<label class="check"><input id="'+id+'" type="checkbox" '+(on?'checked':'')+'><span><b>'+title+'</b><small>'+hint+'</small>'+extra+'</span></label>'
+ const group=(title,body)=>'<section class="advGroup"><h3>'+title+'</h3>'+body+'</section>'
+ return '<div class="extensions" id="extensions">'+
+   group('It can',
+     (a?box('useCode',a.code!==false,'Write and run code','Python in a sandbox without internet.','<span id="sandboxState"></span>'):'')+
+     box('useWeb',ext.web!==false,'Search the web','Search and open web pages.')+
+     box('delegateTasks',+ext.specialists,'Delegate subtasks','Specialists work on separate parts at the same time.')+
+     '<div id="delegateLimits" class="subOptions"><label class="field">Most specialists per task<input id="specialistLimit" type="number" min="1" max="8" value="'+esc(String(ext.specialists||3))+'"></label>'+
+     '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Specialists can delegate once more</label></div>'+
+     box('useShell',ext.shell===true,'Run commands','PowerShell and Bash in the task’s folder.')+
+     box('useBrowser',ext.browser===true,'Use a web browser','Its own Chrome or Edge profile, never yours.')+
+     box('useComputer',ext.computer===true,'Use this computer','Screen, mouse and keyboard. Needs a model that sees images.')+
+     '<p class="hint">Commands, form submissions and desktop control follow the agent’s Approvals setting.</p>')+
+   (a?group('Limit','<label class="field">Most steps per task<input type="number" id="autonomySteps" min="1" max="60" value="'+esc(String(a.autonomySteps||40))+'"><small>Up to 60.</small></label>')+
+     group('Python packages','<label class="field">Extra packages in the sandbox<select id="wheelMode"><option value="">None</option><option value="list" '+(packages&&packages!=='*'?'selected':'')+'>Only packages I list</option><option value="any" '+(packages==='*'?'selected':'')+'>Any package from PyPI</option></select></label>'+
+       '<label class="field" id="packageNames">Packages<textarea id="allowedWheels" rows="2" maxlength="1500" placeholder="humanize==4.12.3, tabulate">'+esc(packages==='*'?'':packages)+'</textarea></label>')+
+     group('Skills from the web','<label class="field">Skill links<textarea id="skillUrls" rows="3" maxlength="5000" placeholder="Name | https://example.org/SKILL.md&#10;Team skills | https://github.com/org/skills">'+esc(ext.sources||'')+'</textarea><small>One per line.</small></label>'+
+       '<label class="check"><input type="checkbox" id="fetchGithub" '+(ext.github?'checked':'')+'>Also use public skills found on GitHub</label>'+
+       '<p class="hint">The agent reads them as instructions; Studio never runs their scripts.</p>'):'')+
+   '<p role="alert" id="extensionIssue" class="danger"></p></div>'
 }
 function bindExtensions(){
  const update=()=>{
    $('extensions').hidden=!!$('startAutonomous')&&!$('startAutonomous').checked
    if($('toolChoices'))$('toolChoices').hidden=!!$('startAutonomous')?.checked
-   $('packageNames').hidden=$('wheelMode').value!=='list'
-   $('specialistLimit').disabled=$('nestedTasks').disabled=!$('delegateTasks').checked
+   if($('packageNames'))$('packageNames').hidden=$('wheelMode').value!=='list'
+   $('delegateLimits').hidden=!$('delegateTasks').checked
  }
  for(const key of ['delegateTasks','wheelMode','startAutonomous'])if($(key))$(key).onchange=update
  update()
 }
 function readExtensions(){
- const fail=message=>{$('extensionIssue').textContent=message;$('extensions').querySelector('details').open=true;return null}
+ const fail=message=>{$('extensionIssue').textContent=message;return null}
  const specialists=$('delegateTasks').checked?Number($('specialistLimit').value):0
  if($('delegateTasks').checked&&(!Number.isInteger(specialists)||specialists<1||specialists>8))return fail('Select 1 to 8 specialists.')
- const mode=$('wheelMode').value
+ const mode=$('wheelMode')?.value||''
  const packages=mode==='list'?$('allowedWheels').value.trim():mode==='any'?'*':''
  if(mode==='list'){
    const entries=packages.split(/[\s,]+/).filter(Boolean)
    if(!entries.length||entries.length>32||entries.some(p=>!/^[a-z0-9][a-z0-9_.-]{0,69}(?:==[a-z0-9][a-z0-9.+_-]{0,49})?$/i.test(p)))return fail('List up to 32 package names, optionally with ==version.')
  }
- const sources=$('skillUrls').value.trim()
+ const sources=$('skillUrls')?.value.trim()||''
  const lines=sources.split(/\r?\n/).filter(v=>v.trim())
  if(lines.length>20)return fail('Use up to 20 skill files.')
  for(const line of lines){
@@ -404,13 +412,26 @@ function readExtensions(){
      if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error()
    }catch{return fail('Use a direct public HTTPS link without credentials, parameters or fragments.')}
  }
- return {specialists,depth:$('nestedTasks').checked?2:1,packages,sources,github:$('fetchGithub').checked,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{}),...($('useComputer').checked?{computer:true}:{})}
+ return {specialists,depth:$('nestedTasks').checked?2:1,packages,sources,github:!!$('fetchGithub')?.checked,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{}),...($('useComputer').checked?{computer:true}:{})}
 }
+// Changes save as they are made, like every other setting; a value that is not valid yet says why and is not saved.
 function extensionDialog(n){
- dialog('Autonomous capabilities',extensionFields(n.extensions),'Save capabilities',()=>{
-   const ext=readExtensions()
-   if(!ext)return false
-   checkpoint();n.extensions=ext;show(n.id)
- })
+ dialog('Autonomous capabilities',extensionFields(n.extensions,{agent:n}))
  bindExtensions()
+ sandboxSettings($('sandboxState'))
+ let first=true
+ const keep=()=>{
+   $('extensionIssue').textContent=''
+   const ext=readExtensions()
+   if(!ext)return
+   const v=Number($('autonomySteps').value)
+   if(!Number.isInteger(v)||v<1||v>60){$('extensionIssue').textContent='Choose 1 to 60 steps.';return}
+   if(first){checkpoint();first=false}
+   n.extensions=ext
+   if($('useCode').checked)delete n.code;else n.code=false
+   if(v===40)delete n.autonomySteps;else n.autonomySteps=String(v)
+   save()
+ }
+ for(const type of ['input','change'])$('extensions').addEventListener(type,keep)
+ $('modal').addEventListener('close',()=>{if(selected===n.id&&node(n.id))show(n.id)},{once:true})
 }

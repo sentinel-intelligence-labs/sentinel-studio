@@ -1,6 +1,13 @@
 // Shared by the browser preview and the standalone server. No DOM or provider credentials.
 if(typeof connectorServices!=='object'&&typeof require==='function')var {connectorServices}=require('./connectors')
 if(typeof keywordSearch!=='function')var {searchWords,knowledgePassages,keywordSearch,searchesByMeaning}=require('./search')
+// An agent's instructions to the model: role, instructions and skills, then its rules, which every reply must meet.
+// The Preview combined instructions window shows the same text.
+function agentPrompt(n,guides=[],autonomous=false){
+ const rules=String(n.systemPrompt||'').trim()
+ const role=n.role&&n.role!=='Custom'?(autonomous?'Role: ':'')+n.role:''
+ return [role,n.instructions||'',...guides,rules?'\nMandatory rules for every reply:\n'+rules+'\nCheck the answer against these rules, including its exact format, before sending.':''].filter(Boolean).join('\n')
+}
 function createWorkflow(graph){
  const models=['Local search']
  const node=id=>graph.nodes.find(n=>n.id===id), config=n=>!['agent','input','output','note','decision','approval','function','action'].includes(n.type)
@@ -340,7 +347,7 @@ function prepare(n,input,event,historyTurns,toolResult,values,found){
  if(grounded&&!matches.length)return 'No matching passages. Try different words or add more notes.'
  const guides=list.filter(s=>s.type==='skill'&&s.value==='Markdown instructions')
  if(event)for(const g of guides)(event.skills??=[]).push({name:g.name,action:g.value,result:'Applied to model instructions'})
- const instructions=[n.role,n.instructions,...guides.map(g=>g.guide),...(n.systemPrompt?[n.systemPrompt]:[])].join('\n')
+ const instructions=agentPrompt(n,guides.map(g=>g.guide))
  const history=remembers(n)?historyTurns.get(n.id)||[]:[]
  const request={provider:provider(model),model:modelId(model),input:text,instructions,passages,history}
  if(n.temperature!=null&&n.temperature!=='')request.temperature=Number(n.temperature)
@@ -1544,7 +1551,7 @@ async function* execute(question,history,hooks){
        }
        const rules=n.systemPrompt?.trim()
        const result=await hooks.autonomous(n,{task:text,...(sees(text)?{images}:{}),...(attachedFiles&&String(text||'').includes(String(question).trim())?{files:attachedFiles}:{}),...(textOnly?{share:false}:{}),...(draw?{draw}:{}),...(film?{film}:{}),hasRules:!!rules,history:remembers(n)?history.get(n.id)||[]:[],
-         instructions:[n.role&&n.role!=='Custom'?'Role: '+n.role:'',n.instructions||'',rules?'\nMandatory agent rules for every response:\n'+rules+'\nCheck the final answer against these rules, including its exact format, before sending.' : ''].filter(Boolean).join('\n')+(keepsFacts(n)?factsNote(facts):''),
+         instructions:agentPrompt(n,[],true)+(keepsFacts(n)?factsNote(facts):''),
          skills:list.filter(s=>s.type==='skill'&&s.value==='Markdown instructions'&&s.guide?.trim()).map(s=>({name:s.name,description:s.description||'',guide:s.guide})),
          blocks:list.filter(t=>t.type==='tool'),
          documents:list.filter(k=>k.type==='knowledge'&&String(k.value||'').trim()).map(k=>({name:k.name,text:String(k.value)})),

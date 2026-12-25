@@ -1,6 +1,7 @@
 ---
 name: Plain language
 description: Rewrite or write text so anyone can read it quickly. Use it when the user asks for something clearer, simpler or shorter.
+category: Writing
 ---
 Write so a busy reader understands on the first read.
 

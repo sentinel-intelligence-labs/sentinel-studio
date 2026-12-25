@@ -247,7 +247,48 @@ function generalAssistant(){
  return {graph:g,model}
 }
 async function templates(){
- const catalog=await templateCatalog()
+ const catalog={mine:await templateCatalog()}
+ // Ready-to-use agents rebuild the design of a leading open-source project, so they do the same job out of the box.
+ const ready=[['Bot','Assistant','General assistant','Give it any task. It searches the web, downloads files, writes and runs Python to check its work and makes files such as Excel reports.','Based on smolagents',generalAssistant],
+   ['Layers','Research','Deep research','Shows you a research plan to edit, then searches, reads the top pages in parallel and writes a long report with numbered sources and charts.','Based on GPT Researcher',deepResearch],
+   ['BookOpen','Writing','Wiki article','Researches a topic through the questions of several editors, outlines it and writes a cited encyclopedia article.','Based on Stanford STORM',wikiArticle],
+   ['Database','Data','Data analyst','Attach CSV or Excel files and ask about them. It writes and runs pandas code, fixes its own errors and answers with exact figures and charts.','Based on PandasAI',dataAnalyst]]
+ dialog('Explore templates','<div class="kitHeading">Ready to use</div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'"><span>'+icon(k,17)+area+'</span><strong>'+name+'</strong><small>'+h+'</small><b>'+origin+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'+
+   '<button class="libraryBanner" id="libraryTemplates"><span class="bannerIcon">'+icon('Library',20)+'</span><span><strong>More templates</strong><small id="moreTemplates">Ready-made agents for everyday work</small></span>'+icon('ChevronRight',16)+'</button>'+
+   (catalog.mine.length?'<div class="kitHeading">My templates</div>'+templateRows(catalog.mine):'')+
+   (userTemplatesHere()?'<div class="templateActions">'+($('home').hidden?'<button class="outline" id="saveTemplate">'+icon('Download',15)+'Save this project as a template</button>':'')+'<button class="outline" id="importTemplate">'+icon('Upload',15)+'Import template…</button><input type="file" id="templateFile" accept=".json,application/json" hidden></div>':''))
+ $('libraryTemplates').onclick=()=>openLibrary('template')
+ // Names the catalog's templates, so the row says what is there.
+ requestCatalog('list',{quick:true}).then(({items})=>{
+   const lang=(document.documentElement.lang||'en').toLowerCase()
+   const names=items.filter(i=>i.kind==='template').map(i=>i.translations?.[lang]?.name||i.translations?.[lang.split('-')[0]]?.name||i.name)
+   const line=$('moreTemplates')
+   if(!line||!names.length)return
+   line.textContent=names.length>3?'{} and {} more'.replace('{}',names.slice(0,3).join(', ')).replace('{}',names.length-3):names.join(', ')
+ }).catch(()=>{})
+ $('modal').querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{const [kind,i]=b.dataset.template.split(':');openTemplate(catalog[kind][+i])})
+ $('modal').querySelectorAll('[data-delete-template]').forEach(b=>b.onclick=async()=>{
+   if(!confirm('Delete this template?'))return
+   try{await userTemplates('delete',{file:b.dataset.deleteTemplate});templates()}catch(e){toast(e.message)}
+ })
+ if($('saveTemplate'))$('saveTemplate').onclick=()=>{$('modal').close();saveAsTemplate()}
+ if($('importTemplate')){
+   $('importTemplate').onclick=()=>$('templateFile').click()
+   $('templateFile').onchange=e=>{const file=e.target.files[0];if(file)importTemplate(file)}
+ }
+ $('modal').querySelectorAll('[data-ready]').forEach(b=>b.onclick=()=>{
+   // General assistant opens its set-up: work autonomously (the default) or with chosen tools.
+   if(ready[+b.dataset.ready][5]===generalAssistant){$('modal').close();return chooseCapabilities()}
+   const {graph:g,model}=ready[+b.dataset.ready][5]()
+   $('modal').close()
+   newProject(g);arrange(false);fit();run();$('query').value=g.sample
+   toast('Created '+g.name+' · '+modelLabel(model)+(g.name==='Data analyst'?' · sample sales data attached':' · '+(hasKey('Tavily')?'Tavily':'open web')+' search'))
+ })
+}
+
+// Examples built into Studio: the business workflows and the starter examples. The Library lists them with the
+// catalog's templates; each opens as a new project.
+function builtinTemplates(){
  const data=[
  ['BookOpen','Research Assistant','Ask questions about your own notes.'],
  ['Workflow','Museum team','Two agents search in parallel. A third combines their answers.'],
@@ -258,41 +299,16 @@ async function templates(){
  data.push(['ListFilter','Smart museum','Route questions by topic, then review the answer.'],['Wrench','City weather','Get current weather from Open-Meteo using a city name.'])
  data.push(['ListFilter','CSV quality check','Profile missing values, duplicates and numeric ranges locally.'])
  data.push(...starterKits.map(k=>['BookOpen',k.name,k.goal]))
- // Ready-to-use agents rebuild the design of a leading open-source project, so they do the same job out of the box.
- const ready=[['Bot','Assistant','General assistant','Give it any task. It searches the web, downloads files, writes and runs Python to check its work and makes files such as Excel reports.','Based on smolagents',generalAssistant],
-   ['Layers','Research','Deep research','Shows you a research plan to edit, then searches, reads the top pages in parallel and writes a long report with numbered sources and charts.','Based on GPT Researcher',deepResearch],
-   ['BookOpen','Writing','Wiki article','Researches a topic through the questions of several editors, outlines it and writes a cited encyclopedia article.','Based on Stanford STORM',wikiArticle],
-   ['Database','Data','Data analyst','Attach CSV or Excel files and ask about them. It writes and runs pandas code, fixes its own errors and answers with exact figures and charts.','Based on PandasAI',dataAnalyst]]
- dialog('Explore templates','<div class="kitHeading">Ready to use</div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'"><span>'+icon(k,17)+area+'</span><strong>'+name+'</strong><small>'+h+'</small><b>'+origin+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'+
-   (catalog.mine.length?'<div class="kitHeading">My templates</div>'+templateCards(catalog.mine,'mine'):'')+
-   '<details class="otherKits"><summary>More examples</summary>'+(catalog.builtin.length?'<div class="kitHeading">Everyday agents</div>'+templateCards(catalog.builtin,'builtin'):'')+'<div class="kitHeading">Business workflows</div>'+kitCards()+'<div class="kitHeading">Starter examples</div>'+data.map(([k,name,h],i)=>`<button class="choice" data-t="${i}">${icon(k,21)}<span>${name}<small>${h}</small></span>${icon('ChevronRight',16)}</button>`).join('')+'</details>'+
-   (userTemplatesHere()?'<div class="templateActions">'+($('home').hidden?'<button class="outline" id="saveTemplate">'+icon('Download',15)+'Save this project as a template</button>':'')+'<button class="outline" id="importTemplate">'+icon('Upload',15)+'Import template…</button><button class="outline" id="browseCatalog">'+icon('Download',15)+'Community catalog</button><input type="file" id="templateFile" accept=".json,application/json" hidden></div>':''))
- $('modal').querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{const [kind,i]=b.dataset.template.split(':');openTemplate(catalog[kind][+i])})
- $('modal').querySelectorAll('[data-delete-template]').forEach(b=>b.onclick=async()=>{
-   if(!confirm('Delete this template?'))return
-   try{await userTemplates('delete',{file:b.dataset.deleteTemplate});templates()}catch(e){toast(e.message)}
- })
- if($('saveTemplate'))$('saveTemplate').onclick=()=>{$('modal').close();saveAsTemplate()}
- if($('importTemplate')){
-   $('importTemplate').onclick=()=>$('templateFile').click()
-   $('templateFile').onchange=e=>{const file=e.target.files[0];if(file)importTemplate(file)}
-   $('browseCatalog').onclick=()=>openCatalog('template')
- }
- $('modal').querySelectorAll('[data-ready]').forEach(b=>b.onclick=()=>{
-   // General assistant opens its set-up: work autonomously (the default) or with chosen tools.
-   if(ready[+b.dataset.ready][5]===generalAssistant){$('modal').close();return chooseCapabilities()}
-   const {graph:g,model}=ready[+b.dataset.ready][5]()
-   $('modal').close()
-   newProject(g);arrange(false);fit();run();$('query').value=g.sample
-   toast('Created '+g.name+' · '+modelLabel(model)+(g.name==='Data analyst'?' · sample sales data attached':' · '+(hasKey('Tavily')?'Tavily':'open web')+' search'))
- })
- $('modal').querySelectorAll('[data-industry]').forEach(b=>b.onclick=()=>openKit(+b.dataset.industry))
- $('modal').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
-   let t=+b.dataset.t,g=data[t][1]==='On-device assistant'?localAssistant():t===1?team():starter()
-   const kit=starterKits.find(k=>k.name===data[t][1])
+ return [
+   ...enterpriseKits.map((k,i)=>({id:'builtin:kit:'+i,name:k.name,description:k.description,icon:k.icon,category:k.area,open:()=>openKit(i)})),
+   ...data.map(([k,name,h])=>({id:'builtin:start:'+name,name,description:h,icon:k,category:'Examples',open:()=>openStarter(name)}))]
+}
+function openStarter(name){
+   let g=name==='On-device assistant'?localAssistant():name==='Museum team'?team():starter()
+   const kit=starterKits.find(k=>k.name===name)
    if(kit)return previewBuild(proposeBuild(kit.goal,kit))
-   if(data[t][1]==='Smart museum')g=smartMuseum()
-   if(data[t][1]==='CSV quality check'){
+   if(name==='Smart museum')g=smartMuseum()
+   if(name==='CSV quality check'){
      g.name='CSV quality check'
      g.offline=true
      g.sample='Batch,Line,Units,Rejected\nA1,North,140,2\nA2,South,110,\nA3,North,130,4\nA3,North,130,4'
@@ -303,26 +319,26 @@ async function templates(){
      $('modal').close();newProject(g);run();$('query').value=g.sample
      return
    }
-   if(data[t][1]==='City weather'){
+   if(name==='City weather'){
      g.name='City weather';g.sample='London'
      Object.assign(g.nodes[0],{name:'Weather guide',role:'Weather reporter'})
      Object.assign(g.nodes[3],{type:'tool',name:'Weather',value:'Weather'})
    }
-   if(data[t][1]==='Text tools'){
+   if(name==='Text tools'){
      g.name='Text tools';g.nodes.length=3;g.edges.length=2;g.sample='Count the words in this sentence.'
      Object.assign(g.nodes[0],{systemPrompt:'',name:'Text assistant',role:roles[3],instructions:''})
      g.nodes[1].value='Enter text to count words'
      const s=make('skill',253,430);g.nodes.push(s);g.edges.push([s.id,g.nodes[0].id])
    }
    $('modal').close();newProject(g)
- })
 }
 function guide(){
- dialog('Your first agent',`<button class="choice" id="describeTask">${icon('Sparkles',20)}<span>Describe a task<small>Preview a flow, choose steps and try a message.</small></span></button>
- <button class="choice" id="demo">${badge('agent')}<span>1. Start from a template<small>Open a ready-made agent, such as Data analyst, and press Send.</small></span></button>
- <button class="choice" id="learnModel">${badge('model')}<span>2. Choose an AI model<small>Use a model on this computer, or connect Claude, Gemini, OpenAI, DeepSeek or OpenRouter.</small></span></button>
- <button class="choice" id="learn">${badge('knowledge')}<span>3. Give it knowledge<small>Add documents the agent can search and cite.</small></span></button>
- <button class="choice" id="demoTeam">${badge('role')}<span>4. Test and publish<small>Open Test &amp; deploy to chat with it, then publish a chat page others can use.</small></span></button>`)
+ const tile=(k,c,bg)=>'<span class="ic" style="--c:'+c+';--bg:'+bg+'">'+icon(k,18)+'</span>'
+ dialog('Your first agent',`<button class="choice" id="describeTask">${tile('Sparkles','#3265fa','#eef3ff')}<span>Describe a task<small>Preview a flow, choose steps and try a message.</small></span></button>
+ <button class="choice" id="demo">${tile('LayoutTemplate','#3265fa','#eef3ff')}<span>Start from a template<small>Open a ready-made agent, such as Data analyst, and press Send.</small></span></button>
+ <button class="choice" id="learnModel">${badge('model')}<span>Choose an AI model<small>Use a model on this computer, or connect Claude, Gemini, OpenAI, DeepSeek or OpenRouter.</small></span></button>
+ <button class="choice" id="learn">${badge('knowledge')}<span>Give it knowledge<small>Add documents the agent can search and cite.</small></span></button>
+ <button class="choice" id="demoTeam">${tile('Play','#0f8a5f','#e7f6ee')}<span>Test and publish<small>Open Test &amp; deploy to chat with it, then publish a chat page others can use.</small></span></button>`)
  for(const [id,fn] of Object.entries({
    describeTask:()=>describeBuild(),demo:()=>templates(),
    learn:()=>{if(!graph.nodes.some(n=>n.type==='knowledge'))newProject(starter());show(graph.nodes.find(n=>n.type==='knowledge').id)},
@@ -1062,8 +1078,8 @@ function importSkill(){
  }
 }
 const menus={
- File:[['Sparkles','Create an agent…',()=>describeBuild()],['LayoutTemplate','New from template',templates],['Plus','Blank canvas',blankProject],'-',
-   ['FolderOpen','My projects',openHome],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','Import SKILL.md…',importSkill],['Download','Community catalog…',()=>openCatalog()],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
+ File:[['Sparkles','Create an agent…',()=>describeBuild()],['LayoutTemplate','New from template',templates],['Library','Library…',()=>openLibrary()],['Plus','Blank canvas',blankProject],'-',
+   ['FolderOpen','My projects',openHome],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','New agent from SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
    ['Pencil','Rename',rename],['Copy','Duplicate',duplicateProject],['Download','Export…',saveAs],['Files','Compare with file…',compareWithFile],
    ...(!teamSession&&location.protocol==='http:'?['-',['Upload','Local deployments',()=>deploymentManager()]]:[])],
  Edit:[['Undo2','Undo',()=>restore(undo,redo)],['Redo2','Redo',()=>restore(redo,undo)],'-',['CircleCheck','Check workflow',()=>checkWorkflow()],['WandSparkles','Improve with AI…',()=>$('improveDesign').disabled?toast('Choose a model for an agent first.'):improveDesign()],['Layers','Group agents…',groupAgents],['Workflow','Auto arrange',arrange]],
@@ -1071,10 +1087,10 @@ const menus={
    ['Search','Find a block',findBlock],[()=>$('compactView').getAttribute('aria-pressed')==='true'?'Check':'Layers','Hide resources attached to agents',()=>$('compactView').click()],
    [()=>$('codeView').getAttribute('aria-pressed')==='true'?'Check':'Braces','Project as code',()=>$('codeView').click()],[()=>$('library').hidden?'PanelLeft':'Check','Components panel',toggleLibrary],'-',
    ['ChevronRight','Next tab',()=>activate((workspace.index+1)%sessions.length)],['X','Close tab',()=>closeTab(workspace.index)]],
- Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],['ShieldCheck','Permissions',security],'-',['CircleCheck','Tests & limits',openHarness],['BookOpen','Resource library',()=>{if(!busy)resourceBrowser(node(selected))}],['Folder','Storage & exports',storageInfo]],
+ Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],['ShieldCheck','Permissions',security],'-',['CircleCheck','Tests & limits',openHarness],['BookOpen','Project resources',()=>{if(!busy)resourceBrowser(node(selected))}],['Folder','Storage & exports',storageInfo]],
  Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips]]
 }
-menus.Settings.push('-',['Settings2','Language',languageSettings])
+menus.Settings.push('-',['Settings2','Language',languageSettings],['Moon','Appearance',appearanceSettings])
 if(!teamSession&&location.protocol==='http:')menus.Help.push('-',['Download','Updates',studioUpdates])
 if(!teamSession&&location.protocol==='http:')menus.Settings.push(['Power','Keep Studio running',backgroundSettings])
 // Settings → Keep Studio running. Studio is a program on this computer; this page only shows it. The program runs
@@ -1184,6 +1200,16 @@ if(!teamSession&&location.protocol==='http:')setTimeout(async()=>{
  }catch{}
 },20000)
 // Studio's language, kept in this browser. Studio reloads to draw everything in the new language.
+// Light, dark or the system's choice. It applies at once and is kept in this browser.
+function appearanceSettings(){
+ const now=studioTheme.choice()
+ dialog('Appearance','<div class="segments" role="radiogroup" aria-label="Appearance">'+[['','System'],['light','Light'],['dark','Dark']].map(([v,l])=>'<button type="button" role="radio" data-theme="'+v+'" class="'+(now===v?'on':'')+'" aria-checked="'+(now===v)+'">'+l+'</button>').join('')+'</div>'+
+   '<p class="hint">System follows your device. When the device has no preference, Studio is dark.</p>')
+ for(const b of document.querySelectorAll('[data-theme]'))b.onclick=()=>{
+   studioTheme.set(b.dataset.theme)
+   for(const x of document.querySelectorAll('[data-theme]')){x.classList.toggle('on',x===b);x.setAttribute('aria-checked',String(x===b))}
+ }
+}
 function languageSettings(){
  const auto=uiLanguages[pickLanguage('')]
  dialog('Language','<label class="field">Studio’s language<select id="uiLanguage"><option value="">Automatic · follows the browser</option>'+
@@ -1239,16 +1265,6 @@ function initWorkspace(){
 function profileValues(agent){
  return {model:modelFor(agent),temperature:agent.temperature??'',limit:agent.limit??''}
 }
-function saveProfile(agent){
- dialog('Save model preset','<p>'+esc(modelLabel(agent.model))+' · Includes temperature and output settings. No credentials are saved.</p><label class="field">Preset name<input id="profileName" maxlength="60" value="'+esc(modelLabel(agent.model))+'"></label><p class="danger" id="profileError"></p>','Save preset',()=>{
-   const name=$('profileName').value.trim()
-   const list=workspace.presets??=[]
-   if(!name||list.some(p=>p.name===name)){$('profileError').textContent='Choose a unique preset name.';return false}
-   if(!/^[\w./:-]{1,160}$/.test(agent.model)||/^(hf_|sk-)/.test(modelId(agent.model))){$('profileError').textContent='Check the model ID.';return false}
-   list.push({name,...profileValues(agent)})
-   save();toast('Saved to model library')
- })
-}
 function modelLibrary(target=node(selected)){
  const agents=graph.nodes.filter(n=>n.type==='agent'||n.type==='decision')
  const list=workspace.presets||[]
@@ -1289,7 +1305,7 @@ async function openHarness(fromDeploy=false){
  const budget=graph.budget||{}
  dialog('Tests & limits · '+esc(graph.name),'<div id="harness"><div class="segments" role="tablist"><button type="button" role="tab" data-pane="tests" class="on" aria-selected="true">Tests</button><button type="button" role="tab" data-pane="limits" aria-selected="false">Limits</button></div><div data-pane-box="limits" hidden><p>Limits apply to every run, in tests and after deployment.</p>'+
    '<div class="hLimits">'+['models','tools'].map(k=>'<label class="field">'+(k==='models'?'Model calls':'Tool calls')+' per run<input type="number" min="0" max="500" id="cap'+k+'" value="'+esc(budget[k])+'" placeholder="No additional limit"></label>').join('')+'</div>'+
-   '<small>Leave blank for the defaults; 0 blocks calls.</small><details class="hAdvanced"><summary>Context, recovery and evaluation</summary><div class="hLimits"><label class="field">Context limit per call (characters)<input id="capcontext" type="number" min="100" max="75000" placeholder="Model default" value="'+esc(budget.context)+'"></label><label class="field">Additional model attempts<select id="capretries">'+[0,1,2].map(i=>'<option '+(budget.retries===i?'selected':'')+'>'+i+'</option>').join('')+'</select></label><label class="field">Target duration per test (seconds)<input id="timeGoal" type="number" min="1" max="600" value="'+esc(graph.evaluation?.seconds)+'" placeholder="No target"></label><label class="field">Cost per call for models without a known price ($)<input id="callPrice" type="number" min="0" step="any" value="'+esc(graph.evaluation?.price)+'" placeholder="Optional"></label></div><p>Calls over the context limit stop. Retries count toward the budget.</p></details></div><div data-pane-box="tests" id="testsPane"><p class="hint">Each test starts with fresh memory. Up to 200 cases; AI judge asks a model whether the answer meets the expectation.</p><div id="testRows"></div><div class="rowActions"><button class="outline" id="moreTests">+ Add case</button> <button class="outline" id="importChats" title="Import transcripts.jsonl downloaded from a deployed agent">Import chats</button><input type="file" id="chatFile" accept=".jsonl,.json,.txt" hidden> <button class="outline" id="importCsv" title="Columns: input, expected, check">Import CSV</button><input type="file" id="csvFile" accept=".csv,.txt" hidden> <button class="outline" id="exportCsv">Export CSV</button></div><label class="field">Compare pass rate, time and cost with<select id="compareModel"><option value="">No comparison</option>'+(baseline?'<option selected value="@original">Original workflow &middot; '+esc(baseline.name)+'</option>':'')+planningModels().filter(m=>!modelsUsed.includes(m)).map(m=>'<option value="'+esc(m)+'">'+esc(modelLabel(m))+'</option>').join('')+'</select></label><label class="field">AI judge model · small models often misjudge<select id="judgeModel"><option value="">Default model, or this project’s first AI model</option>'+[...new Set([...modelsUsed,...planningModels()])].map(m=>'<option value="'+esc(m)+'" '+(graph.evaluation?.judge===m?'selected':'')+'>'+esc(modelLabel(m))+'</option>').join('')+'</select></label>'+
+   '<small>Leave blank for the defaults; 0 blocks calls.</small><details class="hAdvanced"><summary>Context, recovery and evaluation</summary><div class="hLimits"><label class="field">Context limit per call (characters)<input id="capcontext" type="number" min="100" max="75000" placeholder="Model default" value="'+esc(budget.context)+'"></label><label class="field">Additional model attempts<select id="capretries">'+[0,1,2].map(i=>'<option '+(budget.retries===i?'selected':'')+'>'+i+'</option>').join('')+'</select></label><label class="field">Target duration per test (seconds)<input id="timeGoal" type="number" min="1" max="600" value="'+esc(graph.evaluation?.seconds)+'" placeholder="No target"></label><label class="field">Cost per call for models without a known price ($)<input id="callPrice" type="number" min="0" step="any" value="'+esc(graph.evaluation?.price)+'" placeholder="Optional"></label></div><p>Calls over the context limit stop. Retries count toward the budget.</p></details></div><div data-pane-box="tests" id="testsPane"><p class="hint">Each test starts with fresh memory. Up to 200 cases; AI judge asks a model whether the answer meets the expectation.</p><div id="testRows"></div><div class="rowActions"><button class="outline" id="moreTests">+ Add case</button> <button class="outline" id="importChats" title="Import transcripts.jsonl downloaded from a deployed agent">Import chats</button><input type="file" id="chatFile" accept=".jsonl,.json,.txt" hidden> <button class="outline" id="importCsv" title="Columns: input, expected, check">Import CSV</button><input type="file" id="csvFile" accept=".csv,.txt" hidden> <button class="outline" id="exportCsv">Export CSV</button></div><label class="field">Compare pass rate, time and cost with<select id="compareModel"><option value="">No comparison</option>'+(baseline?'<option selected value="@original">Original workflow &middot; '+esc(baseline.name)+'</option>':'')+planningModels().filter(m=>!modelsUsed.includes(m)).map(m=>'<option value="'+esc(m)+'">'+esc(modelLabel(m))+'</option>').join('')+'</select></label><label class="field">AI judge model<select id="judgeModel"><option value="">Default model, or this project’s first AI model</option>'+[...new Set([...modelsUsed,...planningModels()])].map(m=>'<option value="'+esc(m)+'" '+(graph.evaluation?.judge===m?'selected':'')+'>'+esc(modelLabel(m))+'</option>').join('')+'</select><small>Small models often misjudge.</small></label>'+
    '<p>Saving includes test inputs and expectations in project files. Results stay in this dialog unless downloaded.</p>'+
    (external.length?'<label class="check"><input type="checkbox" id="agreeTests"> Allow online calls for this batch to '+esc(external.join(', '))+'. Inputs, model instructions, documents and results may be shared. Charges may apply.</label>':'')+
    '</div><p id="testStatus" role="status"></p><div id="testResults"></div><button hidden id="downloadTests" class="outline">Download results</button></div>',fromDeploy===true?'Save and return to Deploy':'Save settings',()=>{

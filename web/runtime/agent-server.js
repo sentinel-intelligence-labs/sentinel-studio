@@ -416,11 +416,10 @@ function pageDesign(page){
  const text=(v,max)=>typeof v==='string'&&v.trim()?v.trim().slice(0,max):undefined
  const design={
    title:text(page.title,60),greeting:text(page.greeting,80),intro:text(page.intro,240),
-   color:typeof page.color==='string'&&/^#[0-9a-f]{6}$/i.test(page.color)?page.color.toLowerCase():undefined,
    logo:typeof page.logo==='string'&&page.logo.length<=400000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(page.logo)?page.logo:undefined,
    theme:['light','dark'].includes(page.theme)?page.theme:undefined,
    language:typeof page.language==='string'&&/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(page.language)?page.language:undefined,
-   starters:Array.isArray(page.starters)?page.starters.map(s=>text(s,200)).filter(Boolean).slice(0,3):undefined
+   starters:Array.isArray(page.starters)?page.starters.map(s=>text(s,200)).filter(Boolean).slice(0,1):undefined
  }
  if(!design.starters?.length)delete design.starters
  for(const k of Object.keys(design))if(design[k]===undefined)delete design[k]
@@ -1189,9 +1188,6 @@ function traceExporter(env,fetcher=fetch){
 // Script for an approved website: <script src="https://agent.example.com/widget.js" data-title="Ask us" defer></script>
 // The chat page design's colour and title carry over to the widget; a data-title on the script tag still wins.
 function chatWidget(design){
- const color=/^#[0-9a-f]{6}$/i.test(design?.color||'')?design.color:'#3267ef'
- const [r,g,b]=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4)
- const ink=.2126*r+.7152*g+.0722*b>.45?'#1f2328':'#fff'
  const title=typeof design?.title==='string'&&design.title.trim()?design.title.trim().slice(0,60):'Chat with us'
  const code=`(()=>{
 const script=document.currentScript,base=new URL(script.src).origin,title=script.dataset.title||'Chat with us'
@@ -1229,7 +1225,7 @@ $('form').onsubmit=async e=>{
  finally{send.disabled=false;entry.focus()}
 }
 })()`
- return code.replaceAll('#3267ef;color:#fff',color+';color:'+ink).replace("script.dataset.title||'Chat with us'",()=>'script.dataset.title||'+JSON.stringify(title))
+ return code.replace("script.dataset.title||'Chat with us'",()=>'script.dataset.title||'+JSON.stringify(title))
 }
 
 if(typeof module!=='undefined')module.exports={localServices,deploymentSpec,runFailure,chatStream,runConversation,agentRunSpace,createAgent,pageDesign,generateForServer,conversationLog,webhookMessage,mcpTool,mcpAnswer,serverSettings,spendingLedger,readBody,createAgentServer,singleSignOn,traceExporter,chatWidget}

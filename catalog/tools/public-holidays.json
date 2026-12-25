@@ -1,0 +1,39 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Public holidays",
+ "description": "Lists the public holidays of a country in a year, with dates and names. Use it when the user asks about holidays or days off in a country.",
+ "author": "Sentinel Studio",
+ "category": "Data",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.public-holidays",
+   "name": "Public holidays",
+   "version": "1.0",
+   "description": "Lists the public holidays of a country in a year, with dates and names. Use it when the user asks about holidays or days off in a country.",
+   "summary": "Reads Nager.Date. Approve date.nager.at in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "year": {
+      "type": "string",
+      "description": "The year, such as 2027"
+     },
+     "country": {
+      "type": "string",
+      "description": "The two-letter country code, such as NL, DE or US"
+     }
+    },
+    "required": [
+     "year",
+     "country"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://date.nager.at/api/v3/PublicHolidays/{{year}}/{{country}}"
+   }
+  }
+ ]
+}

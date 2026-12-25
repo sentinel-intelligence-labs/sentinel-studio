@@ -1,0 +1,40 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Text statistics",
+ "description": "Counts the words, sentences and characters of a text and estimates its reading time. Use it when the user asks how long a text is or how long it takes to read.",
+ "author": "Sentinel Studio",
+ "category": "Writing",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.text-statistics",
+   "name": "Text statistics",
+   "version": "1.0",
+   "description": "Counts the words, sentences and characters of a text and estimates its reading time. Use it when the user asks how long a text is or how long it takes to read.",
+   "summary": "Python code that runs in Studio's sandbox on this computer, without internet or access to your files.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "description": "The text to measure"
+     }
+    },
+    "required": [
+     "text"
+    ]
+   },
+   "fields": [
+    "words",
+    "sentences",
+    "characters",
+    "minutes"
+   ],
+   "runs": {
+    "kind": "code",
+    "language": "Python",
+    "source": "import json, re, math\ntext = json.loads(text)['text']\nwords = len(re.findall(r\"\\w+(?:['-]\\w+)*\", text))\nsentences = len([s for s in re.split(r'[.!?]+(?:\\s|$)', text) if s.strip()])\nprint(json.dumps({'words': words, 'sentences': sentences, 'characters': len(text), 'minutes': max(1, math.ceil(words / 230)) if words else 0}))"
+   }
+  }
+ ]
+}

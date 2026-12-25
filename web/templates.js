@@ -8,22 +8,10 @@
 //   agent.hideEvidence  leave tool results out of the answer, for drafts people send on
 //   agent.tests      test cases for Test → Run tests; match is Contains, Excludes, Equals, In order or Valid JSON
 const userTemplatesHere=()=>!teamSession&&location.protocol==='http:'
-// The catalog's templates as gallery cards. Each is read, checked against its hash, when it is opened.
+// The templates people saved or imported, for Explore templates. The catalog's are in the Library (library.js).
 async function templateCatalog(){
- let builtin=[]
- if(location.protocol!=='file:')try{
-   const r=await fetch('/catalog',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'list',source:'',quick:true})})
-   if(r.ok){
-     const lang=(document.documentElement.lang||'en').toLowerCase()
-     builtin=(await r.json()).items.filter(i=>i.kind==='template').map(i=>{
-       const own=i.translations?.[lang]||i.translations?.[lang.split('-')[0]]
-       return {catalogId:i.id,name:i.name,description:i.description,category:i.category,icon:i.icon,author:i.author,own}
-     })
-   }
- }catch{}
- let mine=[]
- if(userTemplatesHere())try{mine=(await userTemplates('list')).templates||[]}catch{}
- return {builtin,mine}
+ if(!userTemplatesHere())return []
+ try{return (await userTemplates('list')).templates||[]}catch{return []}
 }
 async function userTemplates(action,extra={}){
  const response=await fetch('/user-templates',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,...extra})})
@@ -76,9 +64,6 @@ function templateGraph(template,model){
    testCases:(t.tests||[]).map(c=>({...c}))}
 }
 async function openTemplate(t){
- if(t.catalogId){
-   try{t=(await requestCatalog('get',{id:t.catalogId,source:''})).content;checkTemplate(t)}catch(e){return toast(e.message)}
- }
  const previous=graph,model=t.agent?await everydayModel():null
  if(busy||graph!==previous)return
  let g
@@ -107,14 +92,14 @@ async function importTemplate(file){
    templates()
  }catch(e){toast(/JSON|Unexpected/.test(e.message)?'Choose a template JSON file.':e.message)}
 }
-function templateCards(list,kind){
+function templateRows(list){
  const known=k=>typeof icons!=='undefined'&&Object.hasOwn(icons,k)?k:'LayoutTemplate'
- return '<div class="enterpriseGrid">'+list.map((t,i)=>'<div class="templateCard"><button class="enterpriseCard" data-template="'+kind+':'+i+'"><span'+(t.own?.category?' translate="no"':'')+'>'+icon(known(t.icon),17)+esc(t.own?.category||t.category||'Template')+'</span><strong'+(t.own?.name?' translate="no"':'')+'>'+esc(t.own?.name||t.name)+'</strong><small'+(t.own?.description?' translate="no"':'')+'>'+esc(t.own?.description||t.description||'')+'</small><b>'+esc(t.catalogId?(t.author&&t.author!=='Sentinel Studio'?'By '+t.author:''):t.agent?(t.agent.tools||[]).concat(t.agent.notes?[t.agent.notes.name]:[]).join(' · ')||(t.agent.fields?'Structured fields':'Writing'):(t.project.nodes.filter(n=>n.type==='agent').length+' agent'+(t.project.nodes.filter(n=>n.type==='agent').length===1?'':'s')))+'</b></button>'+
-   (kind==='mine'?'<button class="templateDelete iconOnly" data-delete-template="'+esc(t.file)+'" title="Delete '+esc(t.name)+'" aria-label="Delete '+esc(t.name)+'">'+icon('Trash2',14)+'</button>':'')+'</div>').join('')+'</div>'
+ return '<div class="templateRows">'+list.map((t,i)=>'<div class="templateRow"><button class="choice" data-template="mine:'+i+'">'+icon(known(t.icon),18)+'<span>'+esc(t.name)+(t.description?'<small>'+esc(t.description)+'</small>':'')+'</span></button>'+
+   '<button class="templateDelete iconOnly" data-delete-template="'+esc(t.file)+'" title="Delete '+esc(t.name)+'" aria-label="Delete '+esc(t.name)+'">'+icon('Trash2',14)+'</button></div>').join('')+'</div>'
 }
-// The community catalog: templates, tool files and skills people share, listed in a JSON index (see catalog/README.md).
-// Studio shows what each item can do, read from the file itself, before anything is installed. Installed items
-// follow the agent's Approvals setting like everything else.
+// Studio's catalog and others: templates, tool files and skills, listed in a JSON index (see catalog/README.md)
+// and shown in the Library. Studio shows what each item can do, read from the file itself, before it is used.
+// Installed items follow the agent's Approvals setting like everything else.
 async function requestCatalog(action,extra={}){
  const response=await fetch('/catalog',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,source:workspace.catalogSource||'',...extra})})
  const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
@@ -122,37 +107,6 @@ async function requestCatalog(action,extra={}){
  return data
 }
 const catalogKinds={template:['LayoutTemplate','Template'],tool:['Wrench','Tool'],skill:['BookOpen','Skill']}
-async function openCatalog(kind='all'){
- if(!userTemplatesHere())return toast('Use Studio on your computer to browse the community catalog.')
- dialog('Community catalog','<p>Templates, tools and skills people share. Studio shows what each one can do before you install it.</p>'+
-   '<div class="catalogKinds">'+[['all','All'],['template','Templates'],['tool','Tools'],['skill','Skills']].map(([k,label])=>'<button class="outline" data-kind="'+k+'" aria-pressed="'+(k===kind)+'">'+label+'</button>').join('')+'</div>'+
-   '<label class="field">Search<input id="catalogSearch" type="search" placeholder="Name, description or author"></label>'+
-   '<div id="catalogList" role="status">Loading…</div>'+
-   '<details class="otherKits"><summary>Catalog address</summary><p>Use another catalog, such as your team’s. Leave it empty for Studio’s own.</p><label class="field">Address<input id="catalogSource" placeholder="https://…/index.json" value="'+esc(workspace.catalogSource||'')+'"></label><button class="outline" id="catalogLoad">Use this catalog</button></details>')
- let items=[],official=true
- const box=$('catalogList')
- const draw=()=>{
-   const words=$('catalogSearch').value.trim().toLowerCase().split(/\s+/).filter(Boolean)
-   const shown=items.filter(i=>(kind==='all'||i.kind===kind)&&words.every(w=>(i.name+' '+i.description+' '+i.author).toLowerCase().includes(w)))
-   const state={installed:'<span class="catalogState">Installed</span>',update:'<span class="catalogState update">Update available</span>'}
-   box.innerHTML=shown.length?'<div class="enterpriseGrid">'+shown.map(i=>'<button class="enterpriseCard" data-item="'+esc(i.id)+'"><span>'+icon(catalogKinds[i.kind][0],17)+catalogKinds[i.kind][1]+'</span><strong>'+esc(i.name)+'</strong><small>'+esc(i.description)+'</small><b>'+(i.reviewed?icon('ShieldCheck',14)+'<span>Reviewed</span>':'<span>Community</span>')+(i.author?'<span> · '+esc(i.author)+'</span>':'')+(state[catalogState(i)]||'')+'</b></button>').join('')+'</div>'
-     :'<p>'+(!items.length?'This catalog is empty.':words.length?'Nothing matches your search.':'Nothing of this kind yet.')+'</p>'
-   if(!official)box.insertAdjacentHTML('afterbegin','<p class="hint">Items from this catalog are not reviewed by Studio.</p>')
-   box.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>installFromCatalog(items.find(i=>i.id===b.dataset.item),()=>openCatalog(kind)))
- }
- $('catalogSearch').oninput=draw
- const load=async()=>{
-   box.textContent='Loading…'
-   try{({items,official}=await requestCatalog('list'));draw()}catch(e){box.textContent=e.message}
- }
- $('modal').querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{
-   kind=b.dataset.kind
-   $('modal').querySelectorAll('[data-kind]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))
-   draw()
- })
- $('catalogLoad').onclick=()=>{workspace.catalogSource=$('catalogSource').value.trim();persistProjects();load()}
- load()
-}
 // What an item can do, read from its own file: what it reaches, what it changes and what it needs.
 function catalogEffects(item,content){
  if(item.kind==='skill')return [['Instructions only. An agent reads them when they fit the task; they cannot run anything themselves.']]
@@ -203,41 +157,6 @@ async function removeFromCatalog(item){
  delete catalogInstalled()[item.id]
  persistProjects()
  toast('Removed '+item.name)
-}
-async function installFromCatalog(item,back){
- let content,effects
- try{({content}=await requestCatalog('get',{id:item.id}));effects=catalogEffects(item,content)}catch(e){return toast(e.message)}
- const state=catalogState(item)
- const remember=extra=>{catalogInstalled()[item.id]={kind:item.kind,sha256:item.sha256,...extra};persistProjects()}
- dialog((state==='update'?'Update ':'Install ')+item.name,'<p>'+esc(item.description)+'</p><p><b>'+(item.reviewed?'Reviewed by Studio':'Community item, not reviewed by Studio')+'</b>'+(item.author?' · <span>'+esc(item.author)+'</span>':'')+'</p>'+
-   '<h3>What it can do</h3><ul>'+effects.map(parts=>'<li>'+parts.map(p=>'<span>'+esc(p)+'</span>').join(' ')+'</li>').join('')+'</ul>'+
-   (item.kind==='skill'?'<label class="field">Instructions<textarea rows="10" readonly id="catalogSkill"></textarea></label>':'')+
-   (state==='none'?'':'<p class="hint">'+(state==='update'?'You have an older version. Updating replaces it.':'This is installed.')+'</p><button class="outline full" id="catalogRemove">Remove</button>'),state==='update'?'Update':state==='installed'?'Install again':'Install',()=>{
-   try{
-     if(item.kind==='tool'){
-       const list=content.sentinelToolPack===1?content.tools:Array.isArray(content)?content:[content]
-       const added=installTools(list)
-       remember({tools:added.map(m=>m.id)})
-       toast('Added '+added.map(m=>m.name).join(', ')+' to My tools')
-     }else if(item.kind==='skill'){
-       const guide=skillText(content),same=(workspace.blocks||[]).find(b=>b.type==='skill'&&b.name===item.name)
-       // An update replaces the installed skill's instructions in place.
-       if(same&&state!=='none'){Object.assign(same,{description:item.description,guide,version:(same.version||1)+1});persistProjects();library();toast('Updated '+item.name)}
-       else saveBlock({type:'skill',value:'Markdown instructions',name:item.name,description:item.description,guide})
-       remember({name:item.name})
-     }else{
-       const old=catalogInstalled()[item.id]?.file
-       userTemplates('save',{template:content}).then(async({file})=>{
-         if(old&&old!==file)await userTemplates('delete',{file:old}).catch(()=>{})
-         remember({file});toast('Added '+content.name+' to your templates.');templates()
-       },e=>toast(e.message))
-     }
-   }catch(e){toast(e.message);return false}
- })
- if(item.kind==='skill')$('catalogSkill').value=skillText(content)
- if(state!=='none')$('catalogRemove').onclick=async()=>{
-   try{await removeFromCatalog(item);$('modal').close();back?.()}catch(e){toast(e.message)}
- }
 }
 // A SKILL.md without its front matter, as Import SKILL.md reads it.
 function skillText(text){

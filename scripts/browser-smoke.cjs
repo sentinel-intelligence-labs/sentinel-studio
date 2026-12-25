@@ -44,22 +44,23 @@ if(await p.locator('#library').isVisible()||!await p.locator('#settings').isVisi
 await c('#settings .back')
 if(!await p.locator('#library').isVisible()||await p.locator('#settings').isVisible())throw Error('Back should return to the components')
 for(const id of ['#models','#security','#templates','#help'])await modal(id)
-await menu('Settings','Resource library');await c('#modal .close')
+await menu('Settings','Project resources');await c('#modal .close')
 await c('#inspect')
 // Repeat and failures: the settings change the agent and show their extra fields.
 {
  const agentValues=()=>p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');return [a.each,a.retries,a.onError]})
  await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='agent').id))
- await c('#settings .repeatSettings summary')
+ await c('#openAdvanced')
  await p.check('#eachToggle')
- assert.ok(await p.isVisible('#settings [data-repeat=eachLimit]'))
- await p.selectOption('#settings [data-repeat=retries]','2')
- await p.selectOption('#settings [data-repeat=onError]','Continue')
+ assert.ok(await p.isVisible('#modal [data-repeat=eachLimit]'))
+ await p.selectOption('#modal [data-repeat=retries]','2')
+ await p.selectOption('#modal [data-repeat=onError]','Continue')
  assert.deepEqual(await agentValues(),[true,2,'Continue'])
  await p.uncheck('#eachToggle')
- await p.selectOption('#settings [data-repeat=retries]','0')
- await p.selectOption('#settings [data-repeat=onError]','Stop')
+ await p.selectOption('#modal [data-repeat=retries]','0')
+ await p.selectOption('#modal [data-repeat=onError]','Stop')
  assert.deepEqual(await agentValues(),[undefined,undefined,undefined])
+ await c('#modal .close')
 }
 for(const id of ['#browseResources','#setModel'])await modal(id)
 // Exercise layout and editing in a disposable tab without running the model.
@@ -110,9 +111,11 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  await menu('View','Find a block');await f('#blockSearch','9B');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
  assert.equal(await width('#panel'),original+164)
- await c('#tryAgent')
+ // One agent with only its own resources is the whole workflow here, so the Test panel offers no choice.
+ assert.equal(await p.locator('#testScope').count(),0)
+ await p.evaluate(()=>run(graph.nodes.find(n=>n.type==='agent')))
  assert.equal(await p.inputValue('#query'),'')
- await f('#query','Agent only');await c('#fullTest')
+ await f('#query','Agent only');await p.evaluate(()=>run())
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
  await p.setViewportSize({width:840,height:640})
  await p.waitForSelector('#library',{state:'hidden'})
@@ -125,8 +128,8 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  assert.equal(await width('#panel'),original)
  console.log('Panel resizing, prompt editing and test drafts OK')
 }
-await c('#tryAgent');await c('#panel .close')
-await c('#newTab');await c('#startAgent');await c('#tabs .tab:first-child button:last-child');assert.ok(await p.isVisible('#tryAgent'))
+assert.equal(await p.locator('#tryAgent').count(),0)
+await c('#newTab');await c('#startAgent');await c('#tabs .tab:first-child button:last-child');assert.ok(await p.isVisible('#duplicateNode'))
 await menu('File','Duplicate');await menu('View','Next tab');await menu('View','Close tab');await menu('File','Blank canvas');assert.equal(await p.isVisible('#modal'),false)
 await c('#startAgent');await c('#collapse');await c('#openLibrary')
 for(const id of ['#plus','#minus','#scale','#layout','#fit','#note','#undo','#redo'])await c(id)
@@ -143,9 +146,18 @@ await c('#pluginSettings summary');await f('[data-try="net"]','15');await c('#tr
 await p.waitForFunction(()=>/including/.test(document.querySelector('#tryResult')?.textContent||''))
 assert.equal(await txt('#tryResult'),'18.00 including 20% VAT')
 console.log('blocks OK')
-for(const [name,items] of Object.entries({File:['Rename','Import SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Tests','Models','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
+for(const [name,items] of Object.entries({File:['Rename','New agent from SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Tests','Models','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
  for(const item of items){await menu(name,item);await c('#modal .close')}
 }
+// The chat page design saves as you type: one suggested question, no colour and no Save button.
+await p.evaluate(()=>designChatPage())
+await p.waitForSelector('#modal[open] #pgStarter')
+assert.equal(await p.locator('#modal #confirm,#modal .sw,#modal input[type=color]').count(),0)
+await p.fill('#pgTitle','Help desk');await p.fill('#pgStarter','Where is my order?')
+assert.deepEqual(await p.evaluate(()=>graph.page),{title:'Help desk',starters:['Where is my order?']})
+await p.fill('#pgTitle','');await p.fill('#pgStarter','')
+assert.equal(await p.evaluate(()=>graph.page),undefined)
+await c('#modal .close')
 if(await p.evaluate(()=>$('improveDesign').disabled)){await menu('Edit','Improve with AI');assert.match(await txt('#toast'),/Choose a model/)}else{await menu('Edit','Improve with AI');await c('#modal .close')}
 // New local templates respect the workspace preference without rewriting existing agents.
 assert.ok(await p.evaluate(()=>{
@@ -217,26 +229,59 @@ for(let i=0;i<4;i++){await c('#templates');await c('[data-ready="'+i+'"]');if(i=
  if(i===0||i===3)assert.ok(await p.isVisible('#attachData'))
  if(await p.isVisible('#panel .close'))await c('#panel .close')}
 console.log('ready templates OK')
-for(let i=0;i<6;i++){await c('#templates');await c('.otherKits summary');await c('[data-industry="'+i+'"]')
+// Studio's built-in examples open from the Library, reached from Explore templates.
+const openBuiltin=async id=>{await c('#templates');await c('#libraryTemplates');await c('[data-entry="'+id+'"]');await c('#libraryMain')}
+for(let i=0;i<6;i++){await openBuiltin('builtin:kit:'+i)
  // The research desk (0) opens as a full-screen chat that covers its agents until Edit workflow.
  await p.waitForSelector(i===0?'#query':'.node.agent');// Deploy opens in the run panel; the research desk has its own Deploy button.
  if(i===0)await c('#deskDeploy');else{await c('#run');await c('.panelTabs button:has-text("Deploy")')}
  await p.waitForSelector('#deploySetup');await c('#panel .close')
  if(i===0){await c('#run');await c('#editDesk');await p.waitForSelector('.node.agent')}}
 console.log('business OK',errors)
-await c('#templates');await c('.otherKits summary');const everyday=await p.locator('[data-template^="builtin:"]').count()
+// The catalog's templates open from the Library, reached from Explore templates.
+const openTemplates=async()=>{await c('#templates');await c('#libraryTemplates');await p.waitForSelector('[data-entry^="catalog:"]')}
+await openTemplates();const everyday=await p.locator('[data-entry^="catalog:"]').count()
 assert.ok(everyday>=9)
 for(let i=0;i<everyday;i++){
- if(i){await c('#templates');await c('.otherKits summary')}
- await c('[data-template="builtin:'+i+'"]')
+ if(i)await openTemplates()
+ await p.locator('[data-entry^="catalog:"]').nth(i).click()
+ await p.waitForSelector('#libraryMain');await c('#libraryMain')
  await p.waitForSelector('.node.agent')
  if(await p.isVisible('#panel .close'))await c('#panel .close')
 }
 console.log('everyday agents OK',everyday,errors)
-await c('#templates');const count=await p.locator('[data-t]').count()
-for(let i=0;i<count;i++){
- if(i)await c('#templates')
- await c('.otherKits summary');await c('[data-t="'+i+'"]')
+// A catalog tool and skill go on the canvas from the Library and connect to the selected agent; they then count as installed.
+{
+ await p.locator('.node.agent').first().click()
+ const before=await p.locator('.node').count()
+ await c('#libraryLink');await c('[data-kind="tool"]');await p.waitForSelector('[data-entry^="catalog:"]')
+ await p.locator('[data-entry="catalog:studio.text-statistics"]').click()
+ await c('#libraryMain')
+ await p.waitForFunction(n=>document.querySelectorAll('.node').length>n,before)
+ await c('#libraryLink');await c('[data-kind="skill"]');await p.waitForSelector('[data-entry^="catalog:"]')
+ assert.ok(await p.isVisible('[data-entry="catalog:studio.text-statistics"]')===false)
+ await p.locator('[data-entry="catalog:studio.plain-language"]').click()
+ await c('#libraryMain');await p.waitForFunction(n=>document.querySelectorAll('.node').length>n+1,before)
+ await c('#libraryLink');await c('[data-kind="tool"]');await p.waitForSelector('[data-entry="catalog:studio.text-statistics"] .catalogState')
+ await c('[data-kind="mine"]');await p.waitForSelector('[data-entry^="block:"]')
+ // Remove takes both out of My tools and My blocks again.
+ for(const [kind,id] of [['tool','text-statistics'],['skill','plain-language']]){
+  await c('[data-kind="'+kind+'"]');await p.locator('[data-entry="catalog:studio.'+id+'"]').click();await c('#libraryRemove')
+  await p.waitForSelector('#libraryList [data-entry="catalog:studio.'+id+'"]')
+ }
+ await c('[data-kind="mine"]');await p.waitForSelector('#libraryList :is(p,.enterpriseGrid)')
+ assert.equal(await p.locator('#libraryList [data-entry]:has-text("Plain language"), #libraryList [data-entry]:has-text("Text statistics")').count(),0)
+ await c('#modal .close')
+ // Import SKILL.md in the Skills dialog makes one skill block named from its front matter.
+ await p.evaluate(()=>add('skill'));await p.waitForSelector('#browseSkills')
+ await p.setInputFiles('#skillFile',{name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from('---\nname: Short answers\ndescription: Keep replies brief.\n---\nAnswer in two sentences at most.\n')})
+ await p.waitForSelector('.node:has-text("Short answers")')
+ console.log('library OK',errors)
+}
+const starters=await p.evaluate(()=>builtinTemplates().filter(t=>t.id.startsWith('builtin:start:')).map(t=>t.id)),count=starters.length
+assert.ok(count>=10)
+for(const id of starters){
+ await openBuiltin(id)
  if(await p.isVisible('#builder'))await c('#confirm')
  await p.waitForSelector('.node.agent')
  if(await p.isVisible('#panel .close'))await c('#panel .close')
@@ -244,7 +289,7 @@ for(let i=0;i<count;i++){
 console.log('starter templates OK',count)
 await menu('File','Blank canvas');await c('#startAgent')
 await c('#run');await c('#back')
-await f('#detailRole','Customer success');await c('#setModel');await c('[data-mode="API"]')
+await c('#openAdvanced');await f('#modal #detailRole','Customer success');await c('#modal .close');await c('#setModel');await c('[data-mode="API"]')
 assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','Local models','API'])
 assert.deepEqual(await p.locator('#apiProvider option').evaluateAll(options=>options.map(o=>o.value)),['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Custom'])
 await p.selectOption('#apiProvider','Gemini')
@@ -263,8 +308,10 @@ await c('[data-mode="API"]')
 assert.equal(await p.inputValue('#apiProvider'),'OpenAI')
 await c('#modal .close')
 await f('[data-key="instructions"]','Use only verified sources.')
-await c('.promptSettings summary');await f('[data-key="systemPrompt"]','Be concise.')
-await c('details.advanced:has(#promptPreview) summary');await f('[data-key="temperature"]','0.3');await modal('#promptPreview')
+await c('#openAdvanced');await f('#modal [data-key="systemPrompt"]','Be concise.')
+await f('#modal [data-key="temperature"]','0.3');assert.ok(await p.isHidden('#modal #namedFields'));await c('#modal #promptPreview')
+assert.ok((await txt('#modal #promptText')).includes('Mandatory rules for every reply:\nBe concise.'))
+await f('#modal [data-key="systemPrompt"]','Be brief.');assert.ok((await txt('#modal #promptText')).includes('Be brief.'));await c('#modal .close')
 await c('[data-create="knowledge"]');await f('[data-key="value"]','Refunds within 30 days.');await c('#saveBlock');await c('#settings .linked');await c('#duplicateNode');assert.equal(await p.locator('.node.knowledge').count(),2)
 await c('#undo');assert.equal(await p.locator('.node.knowledge').count(),1)
 await f('#filter','Wikipedia');assert.ok(await p.isVisible('[data-type=tool]'));await f('#filter','')
@@ -403,12 +450,9 @@ await p.waitForSelector('#apiPreview')
 assert.match(await txt('#apiPreview'),/products\/\{\{code\}\}/)
 await p.uncheck('#placeApi');await c('#confirm')
 await c('#templates');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
-await c('#extensions summary')
 // Running commands on the computer is a setting of its own, off until chosen.
 assert.equal(await p.isChecked('#useShell'),false)
-await p.selectOption('#wheelMode','list')
-await f('#allowedWheels','humanize==4.12.3')
-await f('#skillUrls','Guide | https://example.org/SKILL.md')
+assert.ok(await p.isVisible('#specialistLimit'));await p.uncheck('#delegateTasks');assert.ok(await p.isHidden('#specialistLimit'));await p.check('#delegateTasks')
 // Working autonomously, the assistant starts without tool blocks and finds tools itself.
 assert.ok(await p.locator('#toolChoices').isHidden())
 await p.uncheck('#startAutonomous');assert.ok(await p.locator('#toolChoices').isVisible());await p.check('#startAutonomous')
@@ -418,6 +462,16 @@ console.log('OpenAPI to general assistant OK')
 
 // The general assistant works autonomously by default. A scripted agent stream shows its steps, a download and a skill offer.
 assert.equal(await p.evaluate(()=>graph.nodes.find(n=>n.type==='agent').toolMode),'Autonomous')
+// Approvals and the autonomous capabilities sit with Work autonomously in the panel.
+await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='agent').id))
+assert.ok(await p.isVisible('#settings .autonomyBox #approvalMode'))
+await c('#editExtensions');await f('#autonomySteps','12');await p.uncheck('#useCode')
+await p.selectOption('#wheelMode','list');await f('#allowedWheels','humanize==4.12.3');await f('#skillUrls','Guide | https://example.org/SKILL.md')
+// The window saves as you go: no Save button, and an invalid value says why without being saved.
+assert.equal(await p.locator('#modal #confirm').count(),0)
+await f('#autonomySteps','99');assert.match(await txt('#extensionIssue'),/1 to 60/);await f('#autonomySteps','12');await c('#modal .close')
+assert.deepEqual(await p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');return [a.autonomySteps,a.code,a.extensions.packages,a.extensions.sources]}),['12',false,'humanize==4.12.3','Guide | https://example.org/SKILL.md'])
+await c('#editExtensions');await f('#autonomySteps','40');await p.check('#useCode');await c('#modal .close')
 // Videos: tick them on the Chat output, choose Veo and pin a model, then untick them again.
 await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='output').id))
 await p.check('#settings [data-return="videos"]');await p.selectOption('#settings [data-film]','Gemini')
@@ -505,7 +559,7 @@ await p.evaluate(()=>{
  newProject({name:'Team',nodes:[i,m,w,o],edges:[[i.id,m.id],[m.id,w.id],[w.id,o.id]]})
  show(m.id)
 })
-await p.check('[data-block="teamMemory"]');await c('#rememberTeam')
+await c('#openAdvanced');await p.check('#modal [data-block="teamMemory"]');await c('#rememberTeam');await c('#modal .close')
 await c('#run')
 async function ask(q){
 await f('#query',q);await c('#send');await p.waitForFunction(()=>!busy,null,{timeout:50000});console.log(await txt('#chat'))
@@ -517,9 +571,36 @@ await c('#run');await ask('What was the project codename?')
 assert.match(await txt('#chat'),/Juniper/i)
 
 await p.evaluate(()=>show(graph.nodes.find(n=>n.behavior==='Supervisor').id))
-await c('#rememberTeam')
+await c('#openAdvanced');await c('#rememberTeam');await c('#modal .close')
 assert.equal(await p.evaluate(()=>localStorage.getItem(teamKey(graph,graph.nodes.find(n=>n.behavior==='Supervisor')))),null)
 console.log('Team history saved, restored and forgotten')
+// With two agents in a row, the Test panel can run either one alone or the whole workflow.
+await p.evaluate(()=>{newProject({name:'Two agents',nodes:[make('input',0,0),make('agent',260,0,{name:'Writer'}),make('agent',520,0,{name:'Editor'}),make('output',780,0)],edges:[]});const [i,a,b,o]=graph.nodes;graph.edges=[[i.id,a.id],[a.id,b.id],[b.id,o.id]];draw();run()})
+await p.waitForSelector('#testScope')
+assert.deepEqual(await p.locator('#testScope option').allTextContents(),['Whole workflow','Writer only','Editor only'])
+await p.selectOption('#testScope',{label:'Editor only'})
+assert.match(await txt('#panel .heading'),/Test agent/)
+assert.equal(await p.inputValue('#testScope'),await p.evaluate(()=>graph.nodes[2].id))
+await p.selectOption('#testScope','');assert.match(await txt('#panel .heading'),/Test workflow/)
+console.log('Test one agent or the whole workflow')
+// Appearance: Dark recolours Studio, Light restores the original colours, System follows the device (light here).
+const surface=()=>p.evaluate(()=>[document.documentElement.classList.contains('dark'),getComputedStyle(document.body).backgroundColor,getComputedStyle(document.querySelector('#side')).backgroundColor])
+const light=await surface()
+assert.equal(light[0],false)
+await p.evaluate(()=>appearanceSettings())
+await c('#modal [data-theme="dark"]')
+const dark=await surface()
+assert.equal(dark[0],true)
+assert.notDeepEqual(dark.slice(1),light.slice(1))
+const lum=s=>{const [r,g,b]=s.match(/[\d.]+/g).map(Number);return (r+g+b)/3}
+assert.ok(lum(dark[2])<90,'dark sidebar: '+dark[2])
+await c('#modal [data-theme="light"]')
+assert.deepEqual(await surface(),light)
+await c('#modal [data-theme=""]')
+assert.deepEqual(await surface(),light)
+assert.equal(await p.evaluate(()=>localStorage.getItem('studio.theme')),null)
+await c('#modal .close')
+console.log('Appearance switches between dark and light')
 if(errors.length)console.log("PAGE ERRORS",JSON.stringify(errors))
 assert.deepEqual(errors,[])
  console.log('All Studio browser checks passed.')

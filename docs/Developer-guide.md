@@ -58,8 +58,9 @@ web/                      Browser editor, plain scripts that share one global sc
   tools.js                Tool plugins: My tools, MCP and tool-file import
   accounts.js             Keys & connections → Accounts, and Add account tools
   workspace.js            Tabs, saving, model and on-device setup dialogs
-  templates.js            Templates: the gallery (from the catalog) and saved templates, and makes a project from one
-  templates/              Built-in templates, one JSON file each, listed in index.json
+  templates.js            Saved templates and Explore templates, and makes a project from a template
+  library.js              The Library: catalog templates, tools and skills (read live from GitHub) beside your own
+  theme.js                Appearance: System, Light or Dark; recolours the stylesheets for dark (loaded in <head>)
   navigation.js, sources.js, enterprise.js, runner.js (test runs and traces), deploy.js (packages)
   i18n/                   Interface languages, one JSON file each: en.json lists every text (see below)
   i18n-start.js           Loads Studio's language before the page is drawn
@@ -196,7 +197,7 @@ Each language is one file in [web/i18n](../web/i18n), named with its language co
 
 The page is translated as it is drawn ([runtime/i18n.js](../web/runtime/i18n.js)): text, placeholders, titles and screen reader labels whose English matches a key. Elements marked `translate="no"` keep their words: answers, messages, project and block names, and anything a person typed. Mark new places that show such content the same way. An option without a `value` keeps its English text as its value, so code that reads `select.value` is unaffected; compare shown text with `studioLanguage.english(text)`.
 
-When Studio's English changes, `node scripts/i18n-harvest.cjs` opens its main screens in Chrome (after `npm install`) and lists texts en.json lacks; `--add` adds them. Replace names and numbers in what it added with `{}`, then run `node scripts/i18n.cjs update` to add the new texts to every language file and drop ones Studio no longer uses.
+When Studio's English changes, `node scripts/i18n-harvest.cjs` opens its main screens in Chrome (after `npm install`) and lists texts en.json lacks; `--add` adds them, and `--unused` lists en.json texts that neither appeared nor occur in the code. Replace names and numbers in what it added with `{}`, then run `node scripts/i18n.cjs update` to add the new texts to every language file and drop ones Studio no longer uses.
 
 ## Add an on-device model
 

@@ -1,5 +1,6 @@
 // Lists Studio texts that web/i18n/en.json does not have yet, so they can be added and translated.
 //   npm install, then: node scripts/i18n-harvest.cjs        list them
+//                      node scripts/i18n-harvest.cjs --unused  also list texts in en.json nothing shows any more
 //                      node scripts/i18n-harvest.cjs --add  also add them to en.json, then run node scripts/i18n.cjs update
 // It starts Studio with an empty data folder, opens its main screens in Chrome and collects every text, placeholder,
 // title and label it draws, and the fixed texts of toast('…') messages in web/*.js. Review what --add wrote: replace names and numbers with {} ("Close Sales tab" → "Close {} tab")
@@ -61,6 +62,7 @@ async function main(){
    const [line]=await Promise.race([once(server.stdout,'data'),stopped.then(()=>{throw Error('Studio failed to start')})])
    const found=new Set([...await walk(String(line).trim().split(' ').pop()),...toastTexts()])
    const english=JSON.parse(fs.readFileSync(enFile,'utf8')),known=textTranslator({...english.studio,...english.chat})
+   if(process.argv.includes('--unused'))unused(english,found)
    const fresh=[...found].filter(s=>known(s)==null).sort()
    if(!fresh.length)return console.log('en.json has every text Studio showed.')
    console.log(fresh.length+' texts are not in en.json:\n'+fresh.join('\n'))
@@ -73,5 +75,14 @@ async function main(){
    server.kill();await stopped
    fs.rmSync(dir,{recursive:true,force:true,maxRetries:5})
  }
+}
+// --unused lists Studio texts in en.json that no screen showed and no web file contains, so they can be reviewed and
+// removed. Texts with {} are left out: they are filled in at run time.
+function unused(english,found){
+ const code=[],walkDir=d=>{for(const f of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,f.name);if(f.isDirectory()){if(!['i18n','vendor'].includes(f.name))walkDir(p)}else if(/\.(js|html)$/.test(f.name))code.push(fs.readFileSync(p,'utf8'))}}
+ walkDir(path.join(__dirname,'..','web'))
+ const all=code.join('\n'),shown=[...found].join('\n')
+ const list=Object.keys(english.studio).filter(k=>!k.includes('{}')&&!all.includes(k)&&!all.includes(k.replace(/'/g,"\\'"))&&!shown.includes(k)).sort()
+ console.log(list.length?list.length+' texts in en.json were not shown and are not in the code:\n'+list.join('\n')+'\n':'Every text in en.json is shown or in the code.\n')
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

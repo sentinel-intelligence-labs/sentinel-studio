@@ -2,10 +2,9 @@
 
 Templates, tools and skills for Sentinel Studio. Studio reads this folder from GitHub, so anything merged here shows up in every Studio without a new release:
 
-- **Templates** appear under **Explore templates → More examples**.
-- **Tools and skills** appear in **File → Community catalog…** and in the Tools dialog.
+- Everything appears in the **Library** (**File → Library…**). Templates also appear under **Explore templates → More templates**, tools and skills in the Tools and Skills dialogs.
 
-Before installing a tool or skill, Studio shows what it can do, read from the file itself. Studio keeps the last copy it read, and the download includes a copy too, so the gallery also works offline.
+Before installing a tool or skill, Studio shows what it can do, read from the file itself. Studio keeps the last copy it read, and the download includes a copy too, so the Library also works offline.
 
 ## Add yours
 
