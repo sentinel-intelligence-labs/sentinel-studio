@@ -904,7 +904,7 @@ async function generateAnswer(request,event,signal,stream=false,meter){
 function reviewDraft(review,signal){
  return new Promise(resolve=>{
    const modal=$('modal')
-   dialog(review.action?'Confirm before sending':'Review before continuing','<p>'+esc(review.prompt)+'</p><label class="field">'+(review.action?'Message':'Draft')+' · edit if needed<textarea id="draft" rows="9" maxlength="250000">'+esc(review.draft)+'</textarea></label><p id="draftError" role="alert"></p>',review.action?'Send':'Approve and continue',()=>{
+   dialog(review.action?'Confirm before sending':'Review before continuing','<p>'+esc(review.prompt)+'</p>'+(review.action?'<p class="hint">Declining sends nothing and stops the run.</p>':'')+'<label class="field">'+(review.action?'Message':'Draft')+'<small>Edit it if needed.</small><textarea id="draft" rows="9" maxlength="250000">'+esc(review.draft)+'</textarea></label><p id="draftError" role="alert"></p>',review.action?'Send':'Approve and continue',()=>{
      const text=$('draft').value.trim()
      if(!text){$('draftError').textContent='Enter a draft or decline.';return false}
      finish({approved:true,text})
