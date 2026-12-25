@@ -706,7 +706,7 @@ const containerAccess=!hosted&&process.env.STUDIO_CONTAINER==='1'?(()=>{
 module.exports=handle
 if(require.main===module){
  // The team edition is Sentinel Studio Pro, a separate commercial package installed in the pro folder.
- if(hosted&&!fs.existsSync(require('node:path').join(__dirname,'pro','team.js'))){console.error('The team edition needs Sentinel Studio Pro in the pro folder. See docs/Editions.md.');process.exit(1)}
+ if(hosted&&!fs.existsSync(require('node:path').join(__dirname,'pro','team.js'))){console.error('The team edition needs Sentinel Studio Pro in the pro folder. See https://sentinel-intelligence.ai/en/studio/#editions.');process.exit(1)}
  const handler=hosted?require('./pro/team').teamHandler(handle,process.env.STUDIO_URL):handle
  const bind=process.env.STUDIO_CONTAINER==='1'?'0.0.0.0':'127.0.0.1'
  const server=http.createServer(handler)
