@@ -95,9 +95,6 @@ function enterpriseGraph(kit,web=false){
  })
  return {...(!research&&kitIndex>0?{reviewKit:kitIndex}:{}),name:kit.name+(web?' · Web':' · Demo'),sample:web?'Compare published approaches to industrial quality inspection':kit.cases[0],examples:web?[]:kit.cases,nodes,edges}
 }
-function kitCards(){
- return '<div class="enterpriseGrid">'+enterpriseKits.map((k,i)=>'<button class="enterpriseCard" data-industry="'+i+'"><span>'+icon(k.icon,17)+k.area+'</span><strong>'+esc(k.name)+'</strong><small>'+esc(k.description)+'</small><b>3 specialists · '+(i?'Human review':'Ask a question')+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'
-}
 function paperDesk(){
  const project=enterpriseGraph(enterpriseKits[0],true)
  project.name='Deep research desk · Papers'
@@ -169,7 +166,7 @@ function researchDialog(){
      return
    }
    const options=[...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(g=>g.nodes.map(n=>n.model)),'gpt-4.1-mini','hf:Qwen/Qwen3.5-9B',...(!teamSession?['device:Qwen/Qwen3.5-2B']:[])].filter(m=>m&&m!=='Local search'))]
-   info.innerHTML='<p>Uses your configured AI model and Tavily to generate a report. Up to 6 tasks, 12 searches and 21 model calls. Provider charges may apply.</p><label class="field">Team model<select id="researchModel">'+options.map(m=>'<option value="'+esc(m)+'">'+esc(modelLabel(m))+'</option>').join('')+'</select></label><label class="field">Tavily key · session only<input type="password" id="tavily" autocomplete="off" placeholder="Use session or server key"></label>'
+   info.innerHTML='<p>Uses your configured AI model and Tavily to generate a report. Up to 6 tasks, 12 searches and 21 model calls. Provider charges may apply.</p><label class="field">Team model<select id="researchModel">'+options.map(m=>'<option value="'+esc(m)+'">'+esc(modelLabel(m))+'</option>').join('')+'</select></label><label class="field">Tavily key<input type="password" id="tavily" autocomplete="off" placeholder="Use session or server key"><small>Session only.</small></label>'
  }
  $('researchMode').onchange=change;change()
  $('researchGoal').focus()
@@ -404,23 +401,18 @@ async function publicSearch(input,signal,focus,options){
  if(!res.ok)throw Error(data.error)
  return data
 }
-function orchestrationOptions(n){
- const mode=n.behavior||'Standard'
+// Settings of a supervisor or a report writer, which templates and teams create.
+function behaviorFields(n){
  const control=(key,label,max,val)=>'<label class="field">'+label+'<input type="number" min="1" max="'+max+'" data-key="'+key+'" value="'+esc(n[key]||val)+'"></label>'
- const fixed=mode==='Supervisor'&&createWorkflow(graph).children(n).some(w=>attached(w.id).some(t=>t.value==='Case check'))
- return '<details class="advanced" '+(mode==='Supervisor'?'open':'')+'><summary>Behavior · '+esc(mode)+'</summary>'+field('behavior','Agent behavior',mode,['Standard','Supervisor','Report'])+
- (mode==='Supervisor'?'<p>Connect to specialist agents with no other incoming paths. '+(fixed?'Case checks always run. Exceptions trigger a second pass.':modelFor(n)==='Local search'?'Local rules assign every worker the same question. Choose an AI model for dynamic planning.':'The model assigns tasks and can delegate follow-up searches.')+'</p>'+(!fixed&&modelFor(n)!=='Local search'?'<label class="check"><input type="checkbox" data-block="allFirst" '+(n.allFirst?'checked':'')+'>Send the original request to every specialist in round one</label>':'')+control('rounds','Maximum rounds',5,2)+control('tasks','Maximum tasks',20,8):
- (mode==='Report'&&n.reviewScope?field('reviewScope','Scope of this review',n.reviewScope,null,3):'')+
- (mode==='Report'&&!n.reviewScope?field('paperCount','Sources per search',String(n.paperCount||2),['1','2','3','4'])+field('reviewMode','Paper synthesis',n.reviewMode||'Single pass',['Single pass','Check evidence'])+'<p>Compares claims against paper abstracts. Uses two extra model calls.</p>':'')+
- field('toolMode','Lookup tools',n.toolMode||'All connected',['All connected','Automatic','Autonomous'])+
- (n.toolMode==='Autonomous'?'<p>The agent plans, searches, runs code in a sandbox and shares the files it makes.</p>'+
-   control('autonomySteps','Steps per task · up to 60',60,40)+
-   '<label class="check"><input type="checkbox" data-block="code" '+(n.code!==false?'checked':'')+'>Write and run code in the sandbox</label><div id="sandboxState"></div>':'')+
- '<label class="check"><input type="checkbox" data-block="hideEvidence" '+(n.hideEvidence?'checked':'')+'>Leave tool results out of the answer · for drafts such as emails. Runs still show them.</label>'+
- (n.toolMode==='Automatic'?'<label class="check"><input type="checkbox" data-block="allowDirect" '+(n.allowDirect?'checked':'')+'>Allow direct answers without a search when research tools are connected</label><p>The model chooses tools in a loop until it has enough information or reaches the call limit.</p>'+control('calls','Tool calls per task · up to 30',30,5)+control('parallel','Parallel calls per turn · up to 10',10,1)+
-   '<label class="check"><input type="checkbox" data-block="think" '+(n.think?'checked':'')+'>Add a Think tool for planning and reflection</label>'+
-   '<label class="field">Characters kept per result<input type="number" min="200" max="20000" data-key="observe" placeholder="Full result" value="'+esc(n.observe||'')+'"></label>'+
-   field('afterTools','After the tools',n.afterTools||'Write answer',['Write answer','Return findings'])+'<p>Return findings passes the collected results to the next step without another model call.</p>':''))+'</details>'
+ if(n.behavior==='Supervisor'){
+   const fixed=createWorkflow(graph).children(n).some(w=>attached(w.id).some(t=>t.value==='Case check'))
+   return '<p class="hint">Connect to specialist agents with no other incoming paths. '+(fixed?'Case checks always run. Exceptions trigger a second pass.':modelFor(n)==='Local search'?'Local rules assign every worker the same question. Choose an AI model for dynamic planning.':'The model assigns tasks and can delegate follow-up searches.')+'</p>'+
+     (!fixed&&modelFor(n)!=='Local search'?'<label class="check"><input type="checkbox" data-block="allFirst" '+(n.allFirst?'checked':'')+'>Send the original request to every specialist in round one</label>':'')+
+     '<div class="row">'+control('rounds','Maximum rounds',5,2)+control('tasks','Maximum tasks',20,8)+'</div>'
+ }
+ if(n.behavior==='Report')return n.reviewScope?field('reviewScope','Scope of this review',n.reviewScope,null,3):
+   field('paperCount','Sources per search',String(n.paperCount||2),['1','2','3','4'])+field('reviewMode','Paper synthesis',n.reviewMode||'Single pass',['Single pass','Check evidence'])+'<p class="hint">Check evidence compares claims against paper abstracts, with two extra model calls.</p>'
+ return ''
 }
 if(typeof module!=='undefined')module.exports={enterpriseKits,enterpriseGraph}
 
@@ -451,16 +443,21 @@ function researchControls(writer){
  if(!writer||busy)return
  const query=$('query').value
  const opts=(list,v)=>list.map(k=>'<option '+(String(v)===String(k)?'selected':'')+'>'+esc(k)+'</option>').join('')
- dialog('Research settings','<div id="researchSettings"><label class="field">Papers per search<select id="paperLimit">'+opts([1,2,3,4],writer.paperCount||2)+'</select></label><label class="field">Writing process<select id="reviewProcess">'+opts(['Single pass','Check evidence'],writer.reviewMode||'Single pass')+'</select></label><p>Check evidence uses an additional model call to organize findings before writing. Studio reads available abstract text.</p><label class="check"><input type="checkbox" id="expandEvidence" '+(writer.expandEvidence?'checked':'')+'>Try one additional search if a topic lacks distinct abstracts</label><label class="check"><input type="checkbox" id="repairCitations" '+(writer.repairCitations?'checked':'')+'>Retry once on this computer if Check evidence returns invalid citations</label>'+tools.map((t,i)=>'<label class="field">Search '+(i+1)+'<select data-focus>'+opts(['Surveys','Recent research','Evaluations','Replication studies'],t.focus)+'</select></label>').join('')+'<label class="field">Report instructions<textarea id="researchInstructions" rows="4">'+esc(writer.instructions)+'</textarea></label><p>Saving starts a fresh evidence set. For model parameters, tools and connections, use Edit workflow.</p></div>','Save settings',()=>{
-   checkpoint()
+ dialog('Research settings','<div id="researchSettings"><label class="field">Papers per search<select id="paperLimit">'+opts([1,2,3,4],writer.paperCount||2)+'</select></label><label class="field">Writing process<select id="reviewProcess">'+opts(['Single pass','Check evidence'],writer.reviewMode||'Single pass')+'</select></label><p>Check evidence uses an additional model call to organize findings before writing. Studio reads available abstract text.</p><label class="check"><input type="checkbox" id="expandEvidence" '+(writer.expandEvidence?'checked':'')+'>Try one additional search if a topic lacks distinct abstracts</label><label class="check"><input type="checkbox" id="repairCitations" '+(writer.repairCitations?'checked':'')+'>Retry once on this computer if Check evidence returns invalid citations</label>'+tools.map((t,i)=>'<label class="field">Search '+(i+1)+'<select data-focus>'+opts(['Surveys','Recent research','Evaluations','Replication studies'],t.focus)+'</select></label>').join('')+'<label class="field">Report instructions<textarea id="researchInstructions" rows="4">'+esc(writer.instructions)+'</textarea></label><p>Changes start a fresh evidence set when you close this window. For model parameters, tools and connections, use Edit workflow.</p></div>')
+ // Changes save as they are made; closing the window starts the panel again with them.
+ let changed=false
+ const keep=()=>{
+   if(!changed){checkpoint();changed=true}
    writer.repairCitations=$('repairCitations').checked;writer.expandEvidence=$('expandEvidence').checked;writer.paperCount=$('paperLimit').value;writer.reviewMode=$('reviewProcess').value;writer.instructions=$('researchInstructions').value
    $('researchSettings').querySelectorAll('[data-focus]').forEach((el,i)=>{
      const worker=graph.nodes.find(n=>n.id===graph.edges.find(([a])=>a===tools[i].id)?.[1])
      if(worker&&worker.name===tools[i].focus)worker.name=el.value
      tools[i].focus=el.value
    })
-   save();run();$('query').value=query
- })
+   save()
+ }
+ for(const type of ['input','change'])$('researchSettings').addEventListener(type,keep)
+ $('modal').addEventListener('close',()=>{if(changed&&!busy){run();$('query').value=query}},{once:true})
 }
 function compareReport(index,question,report){
  const repo=templateSources[index]

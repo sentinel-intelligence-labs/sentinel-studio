@@ -45,7 +45,7 @@ for(const [model,setting] of [['hf:owner/id','HF_TOKEN'],['device:Qwen/sample','
     const {requirements,workflow,project}=deploymentSpec(graph)
     assert.deepEqual(requirements,[setting])
     const {request}=workflow.prepare(project.nodes[1],'museum',null,new Map())
-    assert.equal(request.instructions,'Guide\nExplain\nKeep it short')
+    assert.equal(request.instructions,'Guide\nExplain\n\nMandatory rules for every reply:\nKeep it short\nCheck the answer against these rules, including its exact format, before sending.')
     assert.equal(request.model,model.replace(/^(hf|device):/,''))
   })
 }

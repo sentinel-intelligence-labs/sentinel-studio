@@ -339,10 +339,12 @@ function run(target){
    button.onclick=()=>{if(!busy)openKit(project.reviewKit,graph)}
    p.querySelector('.section').append(button)
  }
- if(single){
-   const all=document.createElement('button')
-   all.className='outline full';all.textContent='Switch to full workflow';all.id='fullTest'
-   all.onclick=()=>run();p.querySelector('.section').append(all)
+ const alone=graph.nodes.filter(n=>n.type==='agent'&&n.behavior!=='Supervisor'&&graph.nodes.filter(x=>x.type!=='note').length>isolatedGraph(n).nodes.length)
+ if(alone.length){
+   const box=document.createElement('label');box.className='field testScope'
+   box.innerHTML='Test<select id="testScope"><option value="">Whole workflow</option>'+alone.map(a=>'<option value="'+a.id+'"'+(single&&a.id===target.id?' selected':'')+'>'+esc(a.name||'Agent')+' only</option>').join('')+'</select>'
+   box.querySelector('select').onchange=e=>run(node(e.target.value)||undefined)
+   p.querySelector('.section').append(box)
  }
  if(!desk&&!single&&!graph.offline&&!papersOnly&&graph.name.startsWith('Deep research desk')){
    const option=document.createElement('button')
@@ -947,7 +949,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
  $('panel').querySelector('.close').disabled=true
  if(trace)trace.feed=[]
  $('query').value='';$('query').dispatchEvent(new Event('input'));$('send').textContent='Stop';log.push(['msg user',q||'Voice message']);if(trace)log.push(['steps',trace]);renderChat(log);draw()
- $('panel').querySelectorAll('.panelTabs button,#fullTest,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=true)
+ $('panel').querySelectorAll('.panelTabs button,#testScope,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=true)
  $('debugMode').disabled=true
  const board=$('taskBoard'),pause=$('pauseRun')
  let paused=false,resume=null,reportText=''
@@ -1113,7 +1115,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
    // The activity block folds to a summary in the chat; skill offers stay open below it.
    pause.hidden=true
    if(trace){trace.counts={...counts,cost:costLabel(spend)};trace.finished=new Date().toISOString()}
-   busy=false;steering=null;$('panel').querySelectorAll('.panelTabs button,#fullTest,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=false);$('debugMode').disabled=false
+   busy=false;steering=null;$('panel').querySelectorAll('.panelTabs button,#testScope,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=false);$('debugMode').disabled=false
    document.querySelectorAll('.flowing').forEach(l=>l.classList.remove('flowing'))
    for(const el of [$('library'),document.querySelector('header'),$('workspace')])el.inert=false
  document.body.classList.remove('running')

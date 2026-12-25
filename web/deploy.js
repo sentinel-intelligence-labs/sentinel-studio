@@ -288,13 +288,20 @@ function manageDeployments(list,selectedId){
    const pick=list.querySelector('.dmPick select')
    if(pick)pick.onchange=()=>{selectedId=pick.value;refresh().catch(e=>list.textContent=e.message)}
    const card=list.querySelector('.dmDetail'),status=card.querySelector('.dmStatusLine')
+   // A message shows beside the button it is about: in its box, at the bottom, or under the top actions.
+   const say=(button,text)=>{
+     const box=button.closest('.dmFoot,.dmFeature')
+     let line=box?.querySelector(':scope>.dmStatusLine')
+     if(box&&!line){line=document.createElement('p');line.className='dmStatusLine';line.setAttribute('role','status');box.append(line)}
+     ;(line||status).textContent=text
+   }
    card.querySelectorAll('[data-op]').forEach(button=>button.onclick=async()=>{
      const action=button.dataset.op
      try{
-       if(action==='copy'){await navigator.clipboard.writeText(location.origin+'/apps/'+r.id);status.textContent='Link copied.';return}
-       if(action==='copyShare'){await navigator.clipboard.writeText(button.dataset.link);status.textContent='Network link copied. Send it only to people who should use this agent.';return}
-       if(action==='copyHook'){await navigator.clipboard.writeText(card.querySelector('.hookAddress').value);status.textContent='Address copied. Anyone who has it can start this agent.';return}
-       if(action==='copyMcp'){await navigator.clipboard.writeText(card.querySelector('.mcpSettings').textContent);status.textContent='Settings copied. Paste them into the app\'s MCP settings.';return}
+       if(action==='copy'){await navigator.clipboard.writeText(location.origin+'/apps/'+r.id);say(button,'Link copied.');return}
+       if(action==='copyShare'){await navigator.clipboard.writeText(button.dataset.link);say(button,'Network link copied. Send it only to people who should use this agent.');return}
+       if(action==='copyHook'){await navigator.clipboard.writeText(card.querySelector('.hookAddress').value);say(button,'Address copied. Anyone who has it can start this agent.');return}
+       if(action==='copyMcp'){await navigator.clipboard.writeText(card.querySelector('.mcpSettings').textContent);say(button,'Settings copied. Paste them into the app\'s MCP settings.');return}
        // Changes that end chats or stop a link ask once more on the same button.
        const confirm={delete:r.status==='Live'?'Stop and delete it?':'Delete all versions?',restore:'Restore v'+button.dataset.version+'? Open chats end',pause:'Pause? Open chats end',share:'Share? Anyone with the link can chat',unshare:'Turn off? The link stops working',disconnect:'Turn off? Apps lose access',unhook:'Turn off? The address stops working'}[action]
        if(confirm&&!button.dataset.confirm){button.dataset.confirm='true';button.textContent=confirm;button.classList.add('confirming');return}
@@ -302,7 +309,7 @@ function manageDeployments(list,selectedId){
        await releaseRequest({id:r.id,revision:r.revision,action,number:Number(button.dataset.version)})
        if(action==='delete')selectedId=undefined
        await refresh()
-     }catch(e){status.textContent=e.message;button.disabled=false}
+     }catch(e){say(button,e.message);button.disabled=false}
    })
  }
  refresh().catch(e=>list.textContent=e.message)
@@ -312,8 +319,8 @@ function releaseDetail(r,net){
  const live=r.status==='Live',current=r.versions.find(v=>v.number===r.live)
  const when=d=>esc(new Date(d).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}))
  const head='<header class="dmHead"><h3>'+esc(r.name)+'</h3><p><span class="dmBadge '+(live?'live':'')+'">'+esc(r.status)+'</span> Version '+r.live+(current?' · published '+when(current.date):'')+'</p></header>'+
-   '<div class="dmActions">'+(live?'<a class="openAgent" target="_blank" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" data-op="copy">Copy link</button><button class="outline" data-op="pause">Pause</button><button class="outline danger" data-op="delete">Delete</button>':
-     '<button class="primary" data-op="resume">Resume</button><button class="outline danger" data-op="delete">Delete</button>')+'</div><p class="dmStatusLine" role="status"></p>'+
+   '<div class="dmActions">'+(live?'<a class="openAgent" target="_blank" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" data-op="copy">Copy link</button>':
+     '<button class="primary" data-op="resume">Resume</button>')+'</div><p class="dmStatusLine" role="status"></p>'+
    '<p class="dmNote">'+(live?'Runs while Studio is open on this computer. Anyone using this computer can open the link.':'Paused: the link and the ways to use it below are off until you resume.')+'</p>'
  // Each way in is a row with a switch-like button; when on, its link or settings show underneath.
  const feature=(title,text,on,opOn,opOff,body)=>'<div class="dmFeature'+(on?' on':'')+'"><div class="dmFeatureRow"><div><b>'+title+'</b><span>'+text+'</span></div><button class="outline" data-op="'+(on?opOff:opOn)+'">'+(on?'Turn off':'Turn on')+'</button></div>'+(on?'<div class="dmFeatureBody">'+body+'</div>':'')+'</div>'
@@ -331,7 +338,8 @@ function releaseDetail(r,net){
    (r.runs?.length?'<details class="dmMore"><summary>Recent runs · '+r.runs.length+'</summary>'+r.runs.map(x=>'<div class="runRow"><small>'+when(x.date)+' · '+esc(x.source)+'</small><div class="msg">'+(x.error?esc('Stopped: '+x.error):chatText(x.answer))+'</div></div>').join('')+'</details>':''):''
  const versions='<h4>Versions</h4>'+[...r.versions].reverse().map(v=>'<div class="dmRow"><span><b>v'+v.number+'</b> '+when(v.date)+(v.note?'<small class="dmVersionNote">'+esc(v.note)+'</small>':'')+'</span>'+(r.live===v.number?'<small>Current</small>':'<button class="outline" data-op="restore" data-version="'+v.number+'">Restore</button>')+'</div>').join('')
  const history='<details class="dmMore"><summary>Activity history · '+r.events.length+'</summary>'+[...r.events].reverse().map(e=>'<div class="dmRow"><span>'+esc(e.action)+' · v'+e.version+'</span><small>'+when(e.date)+'</small></div>').join('')+'</details>'
- return head+ways+runs+versions+history
+ const foot='<div class="dmFoot">'+(live?'<button class="outline" data-op="pause">Pause</button>':'')+'<button class="outline danger" data-op="delete">Delete</button></div>'
+ return head+ways+runs+versions+history+foot
 }
 function mcpSettings(r){
  const name=String(r.name||'agent').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'agent'
@@ -509,37 +517,36 @@ async function publishPanel({project,requirements,online,body,status,action,acti
 function designChatPage(after){
  const d={...(graph.page||{})}
  const auto=chatStarters({...graph,page:undefined})
- const colors=['#1f2328','#2f6bf0','#7a5cf0','#0f9d74','#e0702b','#d1365a']
  dialog('Design chat page','<div class="pageDesign"><div class="pageFields">'+
    '<label class="field">Title<input id="pgTitle" maxlength="60" placeholder="'+esc(graph.name)+'"></label>'+
    '<div class="field">Logo<div class="logoRow"><img id="pgLogoImg" alt="" hidden><button type="button" class="outline" id="pgLogoPick">Choose image</button><button type="button" class="outline" id="pgLogoClear" hidden>Remove</button><input type="file" id="pgLogo" accept="image/png,image/jpeg,image/webp" hidden></div></div>'+
-   '<div class="field">Colour<div class="swatches">'+colors.map(c=>'<button type="button" class="sw" data-c="'+c+'" style="background:'+c+'" title="'+c+'" aria-label="Colour '+c+'"></button>').join('')+'<input type="color" id="pgColor" title="Another colour" aria-label="Another colour"></div></div>'+
    '<label class="field">Greeting<input id="pgGreeting" maxlength="80" placeholder="How can I help?"></label>'+
    '<label class="field">Intro line<input id="pgIntro" maxlength="240" placeholder="Optional"></label>'+
-   '<div class="field">Suggested questions'+[0,1,2].map(i=>'<input class="pgStarter" maxlength="200" aria-label="Suggested question '+(i+1)+'" placeholder="'+esc(auto[i]||'Optional')+'">').join('')+'</div>'+
-   '<label class="field">Language of the page<select id="pgLanguage"><option value="">Follow each reader’s browser</option>'+Object.entries(uiLanguages).map(([code,name])=>'<option value="'+code+'" translate="no">'+name+'</option>').join('')+'</select></label>'+
-   '<label class="field">Appearance<select id="pgTheme"><option value="">Follow the device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>'+
-   '</div><iframe id="pgPreview" title="Chat page preview" sandbox></iframe></div>','Save',()=>{
-   checkpoint()
+   '<label class="field">Suggested question<input id="pgStarter" maxlength="200" placeholder="'+esc(auto[0]||'Optional')+'"></label>'+
+   '<div class="row"><label class="field">Language<select id="pgLanguage"><option value="">Reader’s browser</option>'+Object.entries(uiLanguages).map(([code,name])=>'<option value="'+code+'" translate="no">'+name+'</option>').join('')+'</select></label>'+
+   '<label class="field">Appearance<select id="pgTheme"><option value="">Match device</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>'+
+   '</div><iframe id="pgPreview" title="Chat page preview" sandbox></iframe></div>')
+ // Changes save as they are made, like every other setting.
+ let first=true
+ const keep=()=>{
    const page=pageDesign(collect())
+   if(JSON.stringify(page)===JSON.stringify(pageDesign(graph.page)))return
+   if(first){checkpoint();first=false}
    if(page)graph.page=page;else delete graph.page
    save();after?.()
- })
+ }
  $('modal').classList.add('wide')
  $('modal').addEventListener('close',()=>$('modal').classList.remove('wide'),{once:true})
  $('pgTitle').value=d.title||'';$('pgGreeting').value=d.greeting||'';$('pgIntro').value=d.intro||'';$('pgTheme').value=d.theme||'';$('pgLanguage').value=d.language||''
- document.querySelectorAll('.pgStarter').forEach((x,i)=>x.value=d.starters?.[i]||'')
- $('pgColor').value=d.color||'#2f6bf0'
- const collect=()=>({title:$('pgTitle').value,greeting:$('pgGreeting').value,intro:$('pgIntro').value,theme:$('pgTheme').value,language:$('pgLanguage').value,color:d.color,logo:d.logo,starters:[...document.querySelectorAll('.pgStarter')].map(x=>x.value)})
+ $('pgStarter').value=d.starters?.[0]||''
+ const collect=()=>({title:$('pgTitle').value,greeting:$('pgGreeting').value,intro:$('pgIntro').value,theme:$('pgTheme').value,language:$('pgLanguage').value,logo:d.logo,starters:[$('pgStarter').value]})
  const preview=()=>{
    const page=pageDesign(collect())||{}
    $('pgLogoImg').hidden=$('pgLogoClear').hidden=!d.logo;if(d.logo)$('pgLogoImg').src=d.logo
-   document.querySelectorAll('.sw').forEach(b=>b.classList.toggle('on',b.dataset.c===(d.color||'#1f2328')))
    $('pgPreview').srcdoc=chatPage('preview','',graph.name,chatStarters({...graph,page}),acceptedInputs(graph),page,speechSettings(graph))
+   keep()
  }
  $('modal').querySelectorAll('.pageFields input:not([type=file]),.pageFields select').forEach(x=>x.oninput=preview)
- document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{d.color=b.dataset.c==='#1f2328'?undefined:b.dataset.c;preview()})
- $('pgColor').oninput=e=>{d.color=e.target.value;preview()}
  $('pgLogoPick').onclick=()=>$('pgLogo').click()
  $('pgLogoClear').onclick=()=>{delete d.logo;preview()}
  // The logo is redrawn at up to 256 pixels as PNG: small enough to keep in the project, and never a script.

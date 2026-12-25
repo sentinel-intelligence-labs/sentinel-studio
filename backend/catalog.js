@@ -44,8 +44,8 @@ function checkIndex(data,source){
    if(url.protocol!=='https:'||url.username||url.password)return []
    seen.add(id)
    const more={}
+   if(text(i.category,40))more.category=text(i.category,40)
    if(i.kind==='template'){
-     if(text(i.category,40))more.category=text(i.category,40)
      if(/^[A-Za-z0-9]{1,40}$/.test(String(i.icon||'')))more.icon=i.icon
      const tr=translations(i.translations)
      if(tr)more.translations=tr

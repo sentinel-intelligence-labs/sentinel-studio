@@ -41,11 +41,13 @@ function describe(kind,file,data){
    if(!Array.isArray(list)||!list.length||list.length>100)throw Error('holds 1 to 100 tools.')
    const tools=list.map(t=>createWorkflow.toolManifest(t))
    Object.assign(entry,{name:short(c.name,80)||tools.map(t=>t.name).join(' and ').slice(0,80),description:short(c.description,300)||short(tools[0].summary||tools[0].description,300),author:short(c.author,80)||'Sentinel Studio'})
+   if(c.category)entry.category=short(c.category,40)
  }else{
    const fm=frontMatter(text)
    if(!fm.name||!fm.description)throw Error('needs front matter with name and description, as SKILL.md files have.')
    if(text.replace(/^---[\s\S]*?\n---\r?\n?/,'').trim().length>24000)throw Error('holds more than 24,000 characters of instructions.')
    Object.assign(entry,{name:short(fm.name,80),description:short(fm.description,300),author:short(fm.author,80)||'Sentinel Studio'})
+   if(fm.category)entry.category=short(fm.category,40)
  }
  if(!entry.name)throw Error('needs a name.')
  if(!entry.description)throw Error('needs a description.')

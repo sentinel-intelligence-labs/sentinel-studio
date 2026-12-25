@@ -14,43 +14,14 @@
    "reviewed": true
   },
   {
-   "id": "studio.public-data",
-   "kind": "tool",
-   "name": "Public holidays and Wikipedia",
-   "description": "Two keyless tools: a country's public holidays in a year, and the summary of a Wikipedia article.",
-   "author": "Sentinel Studio",
-   "url": "tools/public-data.json",
-   "sha256": "165b072a5b419597e9315b6371c7e3bd2753af5164034e1d64130df3c7befd76",
-   "reviewed": true
-  },
-  {
-   "id": "studio.text-and-dates",
-   "kind": "tool",
-   "name": "Text statistics and Date difference",
-   "description": "Two code tools that run in Studio’s sandbox: words and reading time of a text, and calendar and working days between two dates.",
-   "author": "Sentinel Studio",
-   "url": "tools/text-and-dates.json",
-   "sha256": "17a112a9852dcf511401c36a9b074d8926a8af4ca46d50a925dc462a0dc53d05",
-   "reviewed": true
-  },
-  {
-   "id": "studio.tool-pack-example",
-   "kind": "tool",
-   "name": "Price with VAT and Book search",
-   "description": "The example tool pack: a VAT calculator that runs on your computer, and a search of Open Library.",
-   "author": "Sentinel Studio",
-   "url": "../examples/Tool-pack-example.json",
-   "sha256": "04bc0805096b97d523ba27c15c1b639e9a795b87f15068a7bcb366b4dbf6bd09",
-   "reviewed": true
-  },
-  {
    "id": "studio.plain-language",
    "kind": "skill",
    "name": "Plain language",
    "description": "Rewrite or write text so anyone can read it quickly. Use it when the user asks for something clearer, simpler or shorter.",
    "author": "Sentinel Studio",
    "url": "skills/plain-language.md",
-   "sha256": "55e57d373936aa64a29d4b95acb5da9fdb935a69de1d4ee83352facb758e1d15",
+   "category": "Writing",
+   "sha256": "8c46f248715cd66dd649b2beed60c99f1b265b8bc9c00adec63da44dbe79e42c",
    "reviewed": true
   },
   {
@@ -171,6 +142,50 @@
    "category": "Finance and sales operations",
    "icon": "Database",
    "sha256": "6fe12e38b9961fa6c75ff1a25e9a26280792a5d497b3f100c7f4915376536dbe",
+   "reviewed": true
+  },
+  {
+   "id": "studio.date-difference",
+   "kind": "tool",
+   "name": "Date difference",
+   "description": "Counts the calendar days and the working days (Monday to Friday) between two dates. Use it for deadlines, notice periods and project plans.",
+   "author": "Sentinel Studio",
+   "url": "tools/date-difference.json",
+   "category": "Data",
+   "sha256": "6f103ee55a925de9a7d5528fdd8535c26f20c755e6fd59168abffeb6b6f6ac0d",
+   "reviewed": true
+  },
+  {
+   "id": "studio.public-holidays",
+   "kind": "tool",
+   "name": "Public holidays",
+   "description": "Lists the public holidays of a country in a year, with dates and names. Use it when the user asks about holidays or days off in a country.",
+   "author": "Sentinel Studio",
+   "url": "tools/public-holidays.json",
+   "category": "Data",
+   "sha256": "aff1d05ce3cca84d6738c0cde89ec74787d45aead31577299ad385db65b5c19a",
+   "reviewed": true
+  },
+  {
+   "id": "studio.text-statistics",
+   "kind": "tool",
+   "name": "Text statistics",
+   "description": "Counts the words, sentences and characters of a text and estimates its reading time. Use it when the user asks how long a text is or how long it takes to read.",
+   "author": "Sentinel Studio",
+   "url": "tools/text-statistics.json",
+   "category": "Writing",
+   "sha256": "ad1a3b43dbe380e534e7d8d6fa8a04cc01f408f868288ead3b2760b974d29bac",
+   "reviewed": true
+  },
+  {
+   "id": "studio.wikipedia-summary",
+   "kind": "tool",
+   "name": "Wikipedia summary",
+   "description": "Gives the opening summary of an English Wikipedia article. Use it for a quick, sourced overview of a person, place, thing or idea.",
+   "author": "Sentinel Studio",
+   "url": "tools/wikipedia-summary.json",
+   "category": "Research",
+   "sha256": "fc4887f358318d7d43f55104180759f2ba6c0711384a98177a40879b2b4a7558",
    "reviewed": true
   }
  ]

@@ -239,7 +239,7 @@ test('an agent on this computer serves the chat page its builder designed',async
  const html=await (await fetch(origin+'/apps/'+made.id)).text()
  assert.match(html,/<title>Order help<\/title>/)
  assert.match(html,/Ask about your order<\/h1>/)
- assert.match(html,/--send:#0f9d74/)
+ assert.doesNotMatch(html,/--send:#0f9d74/)
  assert.match(html,/title="Where is my parcel\?"/)
  assert.equal((await post({action:'info',revision:made.revision},'/apps/'+made.id)).name,'Order help')
 })

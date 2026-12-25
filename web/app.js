@@ -195,7 +195,12 @@ function bindRolePicker(box){
    Array.from(list.children).forEach((button,i)=>button.onclick=()=>{
      list.hidePopover()
      input.focus({preventScroll:true})
-     if(roles[i]==='Custom'){input.select();return}
+     if(roles[i]==='Custom'){
+       const before=input.value
+       input.value=''
+       input.addEventListener('blur',()=>{if(!input.value.trim()){input.value=before;input.dispatchEvent(new Event('input',{bubbles:true}))}},{once:true})
+       return
+     }
      if(input.value!==roles[i]){
        input.value=roles[i]
        input.dispatchEvent(new Event('input',{bubbles:true}))
@@ -334,14 +339,29 @@ function add(type,p,source,action,definition){
    if(type==='skill'||type==='tool'){
      const skill=type==='skill'
      const names=skill?textSkills.filter(v=>v!=='Markdown instructions'):actions.filter(v=>!textSkills.includes(v))
-     dialog(skill?'Skills':'Tools','<p>'+(skill?'Attach instructions or prepare text before it reaches the model.':'Tools give agents actions they can use during a run.')+'</p><button id="newBlock" class="primary full">'+icon('Plus',16)+(skill?'Write or import a skill':'Create a custom tool')+'</button>'+(skill?'<button id="buildSkill" class="outline full">Create an agent from SKILL.md</button>':toolSources())+names.map((name,i)=>'<button class="choice" data-tool="'+i+'">'+icon(skill?'BookOpen':'Wrench')+'<span>'+esc(name)+'</span></button>').join(''))
+     dialog(skill?'Skills':'Tools','<p>'+(skill?'Skills are instructions an agent follows when they fit the task.':'Tools give agents actions they can use during a run.')+'</p>'+(skill?'<button id="browseSkills" class="primary full">'+icon('Library',16)+'Skills in the library</button><div class="skillStarts"><button id="newBlock" class="outline">'+icon('Plus',16)+'Write a skill</button><button id="importSkillFile" class="outline">'+icon('Upload',16)+'Import SKILL.md…</button></div><input type="file" id="skillFile" accept=".md,.txt,text/markdown" hidden><h3 class="toolHeading">Text steps</h3><p class="hint">Change the text before it reaches the model.</p>':toolSources())+'<div class="choiceGrid">'+names.map((name,i)=>'<button class="choice" data-tool="'+i+'">'+icon(skill?'BookOpen':'Wrench')+'<span>'+esc(name)+'</span></button>').join('')+'</div>')
      $('newBlock').onclick=()=>{
        $('modal').close()
-       if(skill)add('skill',p,null,'Markdown instructions')
+       if(skill)add('skill',p,null,null,{type:'skill',value:'Markdown instructions',name:'New skill',guide:''})
        else recipeEditor('tool',p)
      }
-     if(skill)$('buildSkill').onclick=importSkill
-     else bindToolSources()
+     if(skill){
+       $('browseSkills').onclick=()=>openLibrary('skill')
+       $('importSkillFile').onclick=()=>$('skillFile').click()
+       $('skillFile').onchange=async e=>{
+         const file=e.target.files[0]
+         if(!file)return
+         try{
+           if(file.size>100000)throw Error('Choose a skill file under 100 KB.')
+           const text=await file.text(),head=/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1]||''
+           const field=k=>(new RegExp('^'+k+':\\s*(.*)$','m').exec(head)?.[1]||'').replace(/^["']|["']$/g,'').trim()
+           const guide=skillText(text),name=(field('name')||file.name.replace(/\.\w+$/,'').replace(/^SKILL$/i,'Imported skill')).slice(0,80)
+           $('modal').close()
+           add('skill',p,null,null,{type:'skill',value:'Markdown instructions',name,description:field('description').slice(0,300),guide})
+         }catch(err){toast(err.message)}
+       }
+     }
+     if(!skill)bindToolSources()
      $('modal').querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{$('modal').close();add(type,p,null,names[+b.dataset.tool])})
      return
    }
@@ -353,7 +373,7 @@ function add(type,p,source,action,definition){
    // The sample key | value table belongs to Table lookup. A Table tool with it would ignore tables pasted in messages.
    if(type==='tool'&&action!=='Table lookup'&&n.table===defaults.tool.table)delete n.table
    if(action==='Case check')n.table='CASE1 | Units | 8 | >=10 | Order log | Check balance | Two units pending'}
- if(!source&&type==='agent')applyDefaults(n)
+ if(!source&&type==='agent'){n.systemPrompt=defaults.prompt.value;applyDefaults(n)}
  if(source)Object.assign(n,structuredClone(source),{bindings:undefined,id:n.id,name:source.name+' copy',foldId:undefined,rules:undefined})
  n.x=p?p.x-width(n)/2:(r.width/2-view.x)/view.z-width(n)/2;n.y=p?p.y-45:(r.height/2-view.y)/view.z-45
  if(!p){
@@ -420,6 +440,8 @@ function library(){
  }).join('')||'<p>No matching components.</p>'
  renderSaved(q)
  if($('myBlocks'))$('items').querySelector(':scope > p')?.remove()
+ $('items').insertAdjacentHTML('afterbegin','<button class="outline libraryLink" id="libraryLink" title="Templates, tools and skills to add">'+icon('Library',16)+'Open library…</button>')
+ $('libraryLink').onclick=()=>openLibrary()
  document.querySelectorAll('.group').forEach(b=>b.onclick=()=>{let d=b.nextElementSibling;d.hidden=!d.hidden;b.lastElementChild.style.transform=d.hidden?'rotate(-90deg)':''})
  document.querySelectorAll('.item').forEach(b=>{
  b.ondragstart=e=>e.dataTransfer.setData('text/plain',b.dataset.type)
@@ -488,23 +510,53 @@ function closeRun(){
  draw();fit()
 }
 const dockedHeading=(title,extra='')=>`<div class="heading"><button title="Back to components" aria-label="Back to components" class="close back">${icon('ArrowLeft',18)}</button><div class="flex">${extra}${title}</div></div>`
-const field=(key,label,v,options,rows)=>`<label class="field">${label}${options?`<select data-key="${key}">${options.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')}</select>`:rows?`<textarea data-key="${key}" rows="${rows}">${esc(v)}</textarea>`:`<input data-key="${key}" value="${esc(v)}" maxlength="60">`}</label>`
+const field=(key,label,v,options,rows)=>{const [name,...tail]=String(label).split(' · '),note=tail.length?'<small>'+tail.join(' · ').replace(/^./,c=>c.toUpperCase()).replace(/[^.!?]$/,'$&.')+'</small>':'';return `<label class="field">${name}${options?`<select data-key="${key}">${options.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')}</select>`:rows?`<textarea data-key="${key}" rows="${rows}">${esc(v)}</textarea>`:`<input data-key="${key}" value="${esc(v)}" maxlength="60">`}${note}</label>`}
 function agentFields(n){
- const roleInput='<div class="field"><label for="detailRole">Role</label>'+rolePicker(n.role.includes('\n')||n.role.length>60?
-   `<textarea id="detailRole" data-key="role" rows="3">${esc(n.role)}</textarea>`:
-   `<input id="detailRole" data-key="role" autocomplete="off" value="${esc(n.role)}" placeholder="Choose or type a role">`)+'</div>'
- const hasText=!!n.systemPrompt
- const local=modelFor(n)===models[0]
- return modelControl(n.model)+
-   '<div class="advancedOnly">'+roleInput+'</div>'+(local?'<p class="modeHint">Choose an AI model so this agent can follow instructions and write answers.</p>':field('instructions','Instructions',n.instructions,null,4)+
-   `<details class="promptSettings advancedOnly"><summary>${icon('FileText',16)}System prompt<span>${hasText?'Set':'Optional'}</span>${icon('ChevronDown',14)}</summary>
-    <p>Set rules for every reply, such as “Only cite the supplied notes.” These follow the role and instructions.</p>
-    ${field('systemPrompt','Agent rules',n.systemPrompt||'',null,4)}</details>`+outputFormat(n))
+ return modelControl(n.model)+(modelFor(n)===models[0]?'<p class="modeHint">Choose an AI model so this agent can follow instructions and write answers.</p>':field('instructions','Instructions',n.instructions,null,4))
 }
-function outputFormat(n){
+// Advanced settings of an agent, grouped. They render with the side panel and move into the Advanced settings
+// window while it is open, so every change saves and refreshes the same way.
+function agentAdvanced(n){
+ const ai=modelFor(n)!==models[0]
+ const group=(title,body)=>body?'<section class="advGroup"><h3>'+title+'</h3>'+body+'</section>':''
+ const check=(key,label,hint)=>'<label class="check"><input type="checkbox" data-block="'+key+'" '+(n[key]?'checked':'')+'><span>'+label+(hint?'<small>'+hint+'</small>':'')+'</span></label>'
+ const role='<div class="field"><label for="detailRole">Role</label>'+rolePicker(n.role.includes('\n')||n.role.length>60?
+   `<textarea id="detailRole" data-key="role" rows="3">${esc(n.role)}</textarea>`:
+   `<input id="detailRole" data-key="role" autocomplete="off" value="${esc(n.role)}" placeholder="Type a role, such as Tax adviser">`)+'</div>'
+ const rules=ai?field('systemPrompt','Rules for every reply',n.systemPrompt||'',null,3)+'<p class="hint">Every reply must meet these rules. The model checks its answer against them before sending.</p><button id="promptPreview" class="outline full" aria-expanded="false">Preview combined instructions</button><div id="promptBox" hidden><pre class="previewText" id="promptText"></pre><p class="hint">Retrieved content, conversation history and provider-specific reference guidance are added when you run.</p></div>':''
  const json=n.output==='JSON'
- return '<details class="advanced advancedOnly" '+(json?'open':'')+'><summary>Output format · '+(json?'Fields':'Text')+'</summary><p>Fields let later steps use parts of this answer and let a Decision route on a value.</p>'+field('output','Reply as',json?'JSON':'Text',['Text','JSON'])+
-   (json?'<label class="field">Fields · one per line: name (text, list, number or yes/no): description<textarea data-key="schema" rows="5" placeholder="need_clarification (yes/no): true if the request is ambiguous&#10;topics (list): subtopics to research">'+esc(n.schema||'')+'</textarea></label>':'')+'</details>'
+ const answer=ai&&(json||n.requireEvidence||n.hideEvidence)?'<p class="hint">Clear a box to turn it off.</p>'+(json?'<label class="check"><input type="checkbox" id="namedFields" checked><span>Return named fields<small>Studio asks the model for these fields and checks the reply has each one. Later steps can use a field, and a Decision can route on it.</small></span></label>':'')+
+   (json?'<label class="field">Fields<textarea data-key="schema" rows="5" placeholder="need_clarification (yes/no): true if the request is ambiguous&#10;topics (list): subtopics to research">'+esc(n.schema||'')+'</textarea><small>One per line: name (text, list, number or yes/no): description.</small></label>':'')+
+   (n.requireEvidence?check('requireEvidence','Require a citation for document answers','Shows matching passages if the answer lacks a valid citation.'):'')+
+   (n.hideEvidence?check('hideEvidence','Leave tool results out of the answer','For drafts such as emails. Runs still show them.'):''):''
+ const team=n.behavior==='Supervisor'?behaviorFields(n)+(ai&&!n.noMemory?check('teamMemory','Share recent findings between specialists across turns'):''):''
+ const model=ai?'<p class="hint">Leave blank for the provider’s defaults.</p><label class="field">Temperature<input type="number" min="0" max="2" step="0.1" data-key="temperature" value="'+esc(n.temperature)+'"><small>0 to 2.</small></label><label class="field">Max output tokens<input type="number" min="1" max="16384" data-key="limit" value="'+esc(n.limit)+'"><small>Up to 16384.</small></label>':''
+ const limits=['noCloud','noOnline','noMemory'].some(k=>n[k])?'<p class="hint">Clear a box to lift it.</p>'+(n.noCloud?check('noCloud','Block cloud models'):'')+(n.noOnline?check('noOnline','Block online tools'):'')+(n.noMemory?check('noMemory','Disable chat memory'):''):''
+ return group('Role and rules',role+rules)+group('Answer',answer)+group('Team',team)+group('Report',n.behavior==='Report'?behaviorFields(n):'')+
+   (n.behavior==='Supervisor'?'':group('Repeat and failures',repeatFields(n,true)))+group('Model',model)+group('Restrictions',limits)
+}
+// The Advanced settings row: what is changed from the defaults, or what is there.
+function advancedSummary(n){
+ const on=[]
+ if(n.systemPrompt)on.push('Rules')
+ if(n.each)on.push('Repeat for each item')
+ if(Number(n.retries))on.push('Retries')
+ return on.length?on.join(' · '):'Role, rules and model'
+}
+function openAdvanced(n){
+ dialog('Advanced settings','<div id="advancedHost"></div>')
+ const modal=$('modal')
+ modal.dataset.agent=n.id
+ modal.addEventListener('close',()=>{delete modal.dataset.agent;if(selected===n.id&&node(n.id))show(n.id)},{once:true})
+ moveAdvanced(true)
+}
+// Puts the panel's freshly bound advanced settings into the open window, keeping the scroll position.
+function moveAdvanced(first){
+ const host=$('advancedHost'),source=$('agentAdvanced')
+ if(!host||!source)return
+ const top=$('modal').scrollTop
+ host.replaceChildren(...source.childNodes)
+ if(!first)$('modal').scrollTop=top
 }
 // Lets an agent call another project as a tool.
 function workflowToolFields(n){
@@ -535,11 +587,10 @@ function speechFields(n){
 }
 function returnFields(n){
  const list=Array.isArray(n.returns)?n.returns:['text','files'],auto=autonomousAgent()
- const needs=auto?'':'<small>Needs an autonomous agent</small>'
- const box=(key,label,hint)=>'<label class="check"><input type="checkbox" data-return="'+key+'" '+(auto&&list.includes(key)?'checked ':'')+(auto?'':'disabled ')+'><span>'+label+(hint||needs)+'</span></label>'
+ const box=(key,label)=>'<label class="check"><input type="checkbox" data-return="'+key+'" '+(auto&&list.includes(key)?'checked ':'')+(auto?'':'disabled ')+'><span>'+label+'</span></label>'
  const engine=['Z-Image Turbo','OpenAI','Gemini'].includes(n.draw)?n.draw:'Z-Image Turbo'
  return '<fieldset class="modalities"><legend>Returns</legend><label class="check"><input type="checkbox" checked disabled>Text</label>'+
-   box('files','Files')+box('images','Images')+box('videos','Videos')+
+   box('files','Files')+box('images','Images')+box('videos','Videos')+(auto?'':'<p class="hint">Files, images and videos need an autonomous agent.</p>')+
    (auto&&list.includes('images')?'<label class="field">Create images with<select data-draw>'+[['Z-Image Turbo','On this computer · Z-Image Turbo'],['OpenAI','OpenAI'],['Gemini','Gemini']].map(([v,l])=>'<option value="'+v+'" '+(engine===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
      (engine==='Z-Image Turbo'?'':'<label class="field">Image model<input data-draw-model autocomplete="off" spellcheck="false" value="'+esc(n.drawModel||'')+'" placeholder="'+(engine==='OpenAI'?'gpt-image-2':'gemini-3.1-flash-image')+'"></label>')+'<div id="imageStatus"></div>':'')+
    (auto&&list.includes('videos')?'<label class="field">Create videos with<select data-film>'+[['OpenAI','OpenAI · Sora'],['Gemini','Gemini · Veo']].map(([v,l])=>'<option value="'+v+'" '+((n.film==='Gemini'?'Gemini':'OpenAI')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
@@ -621,21 +672,22 @@ function show(id,details=true){
  let a=attached(id),k=n.type
  let html=field('name',(k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' name',n.name)
  if(k==='agent'){
- if(n.behavior==='Supervisor'&&modelFor(n)!==models[0]&&!n.noMemory)html+='<label class="check"><input type="checkbox" data-block="teamMemory" '+(n.teamMemory?'checked':'')+'>Share recent findings between specialists across turns</label>'
- html+=agentFields(n)+(modelFor(n)!==models[0]&&a.some(c=>c.type==='knowledge')&&n.output!=='JSON'?'<label class="check"><input type="checkbox" data-block="requireEvidence" '+(n.requireEvidence?'checked':'')+'>Require a citation for document answers. Show matching passages if the answer lacks a valid citation.</label>':'')+resourcePanel(n)+(n.behavior==='Supervisor'?'':repeatFields(n))+'<div class="advancedOnly">'+orchestrationOptions(n)+agentOptions(n)+'</div>'+
-   '<p class="simpleOnly modeHint"><button class="link" id="showAdvanced">Show advanced settings</button></p>'
- }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p>'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="primary full">Edit and test steps</button>'+(k==='function'?repeatFields(n):'')
+ html+=agentFields(n)+resourcePanel(n)+
+   '<button class="choice advancedRow" id="openAdvanced">'+icon('SlidersHorizontal',18)+'<span>Advanced settings<small>'+esc(advancedSummary(n))+'</small></span>'+icon('ChevronRight',16)+'</button>'+
+   (n.foldId?'<div class="groupActions"><button class="outline" id="refold">Collapse team</button><button id="ungroup">Ungroup</button></div>':'')+
+   '<div id="agentAdvanced" hidden>'+agentAdvanced(n)+'</div>'
+ }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p class="hint">'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="outline full">Edit and test steps</button>'+(k==='function'?repeatFields(n):'')
  else if(k==='decision'||k==='tool'||k==='skill'||k==='approval')html+=workflowFields(n)
  else if(k==='action')html+=actionFields(n)
- else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Append documents · text, PDF, Word, Excel, PowerPoint, HTML, CSV or images<input id="upload" type="file" multiple accept="'+noteAccept+'"></label><p id="uploadStatus" class="hint" role="status"></p>'+
+ else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Add documents<input id="upload" type="file" multiple accept="'+noteAccept+'"><small>Text, PDF, Word, Excel, PowerPoint, HTML, CSV or images.</small></label><p id="uploadStatus" class="hint" role="status"></p>'+
    '<label class="field">Text in scans and images<select id="ocrLanguage">'+Object.entries(ocrLanguageNames).map(([code,name])=>'<option value="'+code+'"'+((workspace.ocrLanguage||'eng')===code?' selected':'')+'>'+name+(code==='eng'?'':' and English')+'</option>').join('')+'</select></label><div id="sourceBox"></div><label class="field">Search<select id="searchMode"><option value="keywords">By keywords</option><option value="meaning"'+(n.search==='meaning'?' selected':'')+'>By meaning</option></select></label><div id="searchStatus"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
- else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><label class="check"><input type="checkbox" data-block="facts" '+(n.facts?'checked':'')+'><span>Remember facts the person shares, across chats<small class="hint"> · Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.</small></span></label><div id="memorySettings"></div>'
+ else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><label class="check"><input type="checkbox" data-block="facts" '+(n.facts?'checked':'')+'><span>Remember facts the person shares, across chats<small>Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.</small></span></label><div id="memorySettings"></div>'
  else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
- p.innerHTML=dockedHeading(k==='agent'?'Agent settings':'Properties',icon('SlidersHorizontal',17))+'<div class="scroll"><div class="section">'+html+'</div>'+
- (agent||k==='note'?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')||'<p>Drag between connection points to attach a component.</p>'}</div>`)+
+ p.innerHTML=dockedHeading((k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' settings')+'<div class="scroll"><div class="section">'+html+'</div>'+
+ (agent||k==='note'||!others.length?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')}</div>`)+
  '</div>'+
- '<footer class="componentActions">'+(agent?'<button id="tryAgent">Test agent</button>':'')+'<button id="duplicateNode">'+icon('Copy',16)+'Duplicate</button><button class="danger" id="deleteNode">'+icon('Trash2',16)+'Delete</button>'+'</footer>'
+ '<footer class="componentActions"><button id="duplicateNode">'+icon('Copy',16)+'Duplicate</button><button class="danger" id="deleteNode">'+icon('Trash2',16)+'Delete</button>'+'</footer>'
  $('duplicateNode').onclick=()=>add(n.type,null,n)
  $('deleteNode').onclick=()=>remove(n.id)
  p.querySelector('.close').onclick=()=>show()
@@ -709,7 +761,14 @@ function show(id,details=true){
  if(scrollTop)p.querySelector('.scroll').scrollTop=scrollTop
  if($('pluginSettings'))pluginSettings(n)
  if($('openConnections'))$('openConnections').onclick=()=>connections(null,'api')
- if($('showAdvanced'))$('showAdvanced').onclick=()=>setView(false)
+ if($('openAdvanced'))$('openAdvanced').onclick=()=>openAdvanced(n)
+ if($('namedFields'))$('namedFields').onchange=e=>{
+   checkpoint()
+   if(e.target.checked){n.output='JSON';n.schema=n.schema||'answer (text): the reply'}else delete n.output
+   save();show(n.id)
+ }
+ // While Advanced settings is open for this agent, it shows the settings just bound; another block closes it.
+ if($('modal').dataset.agent){if($('modal').dataset.agent===id)moveAdvanced();else $('modal').close()}
  if($('listMcp'))$('listMcp').onclick=async()=>{
    const box=$('mcpOptions')
    if(graph.offline){box.textContent='Local-only mode is enabled.';return}
@@ -782,11 +841,11 @@ function dialog(title,content,ok,fn){
  if(ok){$('cancel').onclick=()=>d.close();$('confirm').onclick=()=>{if(fn()!==false)d.close()}}
  d.scrollTop=0
  d.showModal()
+ if(document.activeElement===d.querySelector('.close')){d.tabIndex=-1;d.focus({preventScroll:true})}
 }
 function security(){
- dialog('Permissions','<h3>Where your work is saved</h3><p>'+(teamSession?'On this team server.':diskSession?'In the Studio data folder on this computer.':'In this browser.')+'</p><h3>Online access</h3><label class="check"><input id="offline" type="checkbox" '+(graph.offline?'checked':'')+'> Keep this project offline</label><p>Blocks cloud models, online tools such as web search, news and weather, and deployment.</p>','Save permissions',()=>{
- checkpoint();graph.offline=$('offline').checked;save()
- })
+ dialog('Permissions','<label class="check"><input id="offline" type="checkbox" '+(graph.offline?'checked':'')+'><span><b>Keep this project offline</b><small>Blocks cloud models, online tools such as web search, news and weather, and deployment.</small></span></label>')
+ $('offline').onchange=e=>{checkpoint();graph.offline=e.target.checked;save()}
 }
 function exportGraph(){
   download(graph.name+'.json',createWorkflow.canonical(graph))
@@ -858,8 +917,8 @@ function actionFields(n){
    Email:'Save an SMTP address as a secret in Keys & connections, such as smtps://you%40example.com:app-password@smtp.example.com:465. Recipients are fixed here; the model cannot change them.',
    Webhook:'Sends JSON with the message (and its fields when the reply is JSON) to a Zapier, Make, n8n or Power Automate webhook. Save the webhook URL as a secret in Keys & connections.'}[n.value]||''
  return field('value','Send',n.value,['Slack message','Teams message','Email','Webhook'])+
-  '<label class="field">Connection name · as saved in Keys & connections<input data-key="credential" maxlength="40" placeholder="SUPPORT_SLACK" list="connectionNames" value="'+esc(n.credential||'')+'"></label><datalist id="connectionNames"></datalist>'+
-  (n.value==='Email'?'<label class="field">To · up to 10 addresses, separated by commas<input data-key="to" maxlength="1000" value="'+esc(n.to||'')+'"></label><label class="field">Subject<input data-key="subject" maxlength="200" value="'+esc(n.subject||'')+'"></label>':'')+
+  '<label class="field">Connection name<input data-key="credential" maxlength="40" placeholder="SUPPORT_SLACK" list="connectionNames" value="'+esc(n.credential||'')+'"><small>As saved in Keys & connections.</small></label><datalist id="connectionNames"></datalist>'+
+  (n.value==='Email'?'<label class="field">To<input data-key="to" maxlength="1000" value="'+esc(n.to||'')+'"><small>Up to 10 addresses, separated by commas.</small></label><label class="field">Subject<input data-key="subject" maxlength="200" value="'+esc(n.subject||'')+'"></label>':'')+
   '<label class="check"><input type="checkbox" data-block="confirm" '+(n.confirm===false?'':'checked')+'> Ask before sending (recommended)</label>'+
   '<p>'+esc(help)+'</p><p>'+(n.confirm===false?'Every run sends without review.':'The chat user sees the message, can edit it and must choose Send.')+' Test runs never send.</p>'+
   (diskSession&&!teamSession?'<button class="outline full" id="openConnections">Open Keys & connections</button>':'')
@@ -867,13 +926,13 @@ function actionFields(n){
 function workflowFields(n){
  if(n.type==='approval')return field('value','Instructions for the reviewer',n.value,null,3)+'<p>The chat user can edit, approve or decline. Declining stops this run.</p>'
  if(n.type==='tool'&&n.value==='Plugin')return pluginFields(n)
- if(n.type==='tool'||n.type==='skill')return field('value','Action',n.value,actions)+(n.value==='Markdown instructions'?'<p>Paste or import SKILL.md instructions. Scripts and linked files are not loaded.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Recent Google News headlines for a topic. No key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Uses Tavily if connected, otherwise DuckDuckGo. No key needed.</p><p>Without a Tavily key, searches are rate limited.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search · 1 to 10<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page · 200 to 20,000<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
+ if(n.type==='tool'||n.type==='skill')return field('value','Action',n.value,actions)+(n.value==='Markdown instructions'?'<p>Paste or import SKILL.md instructions. Scripts and linked files are not loaded.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Recent Google News headlines for a topic. No key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Uses Tavily if connected, otherwise DuckDuckGo. No key needed.</p><p>Without a Tavily key, searches are rate limited.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"><small>1 to 10.</small></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"><small>200 to 20,000.</small></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
  '<label class="field">Method<select data-key="method">'+['GET','POST'].map(m=>'<option '+((n.method||'GET')===m?'selected':'')+'>'+m+'</option>').join('')+'</select></label>'+
- '<label class="field">Address · {{input}} is replaced by the incoming text<input data-key="url" maxlength="2000" placeholder="https://api.example.com/orders?q={{input}}" value="'+esc(n.url||'')+'"></label>'+
+ '<label class="field">Address<input data-key="url" maxlength="2000" placeholder="https://api.example.com/orders?q={{input}}" value="'+esc(n.url||'')+'"><small>{{input}} is replaced by the incoming text.</small></label>'+
  (n.method==='POST'?'<label class="field">JSON body<textarea data-key="body" rows="4" maxlength="4000" placeholder="{&quot;query&quot;:&quot;{{input}}&quot;}">'+esc(n.body||'')+'</textarea></label><p>POST can change data, so each call waits for the agent\'s Approvals setting.</p>':'')+
- '<label class="field">Response field · optional, such as data.status<input data-key="field" maxlength="200" value="'+esc(n.field||'')+'"></label>'+
- '<label class="field">Credential name · optional<input data-key="credential" maxlength="40" placeholder="CRM" value="'+esc(n.credential||'')+'"></label>'+
- '<label class="field">Parameters · optional, one “name: description” per line. Use {{name}} in the address or body.<textarea data-key="params" rows="3" maxlength="2000" placeholder="city: City name&#10;day: Day of the week">'+esc(n.params||'')+'</textarea></label>'+
+ '<label class="field">Response field<input data-key="field" maxlength="200" value="'+esc(n.field||'')+'"><small>Optional, such as data.status.</small></label>'+
+ '<label class="field">Credential name<input data-key="credential" maxlength="40" placeholder="CRM" value="'+esc(n.credential||'')+'"><small>Optional.</small></label>'+
+ '<label class="field">Parameters<textarea data-key="params" rows="3" maxlength="2000" placeholder="city: City name&#10;day: Day of the week">'+esc(n.params||'')+'</textarea><small>Optional, one “name: description” per line. Use {{name}} in the address or body.</small></label>'+
  '<label class="field">Description for the agent<textarea data-key="description" rows="2" maxlength="500">'+esc(n.description||'')+'</textarea></label>'+
  (diskSession&&!teamSession?'<p>Approve this API’s host and save its credential in Keys & connections.</p><button class="outline full" id="openConnections">Open Keys & connections</button>':'')+
  '<details class="advanced"><summary>Server settings</summary><p>STUDIO_HTTP_HOSTS lists approved host names separated by commas. Use *.example.com to include subdomains. For a credential named CRM, set STUDIO_HTTP_KEY_CRM. Studio sends it as a Bearer token unless STUDIO_HTTP_HEADER_CRM names another header. Restart the server after changes.</p></details>'
@@ -961,13 +1020,6 @@ function isolatedGraph(agent){
  const output=make('output',0,0)
  return {name:a.name,budget:graph.budget,offline:graph.offline,nodes:[input,a,...attached(a.id),output],edges:[[input.id,a.id],[a.id,output.id],...attached(a.id).map(c=>[c.id,a.id])]}
 }
-function agentOptions(n){
- const ai=modelFor(n)!==models[0]
- const check=(key,label)=>'<label class="check"><input type="checkbox" data-block="'+key+'" '+(n[key]?'checked':'')+'>'+label+'</label>'
- return (ai?'<details class="advanced"><summary>Model controls</summary><p>Leave blank for provider defaults. Some models require default settings.</p><label class="field">Temperature · 0 to 2<input type="number" min="0" max="2" step="0.1" data-key="temperature" value="'+esc(n.temperature)+'"></label><label class="field">Max output tokens · 1 to 16384<input type="number" min="1" max="16384" data-key="limit" value="'+esc(n.limit)+'"></label><button id="promptPreview" class="outline full">Preview combined instructions</button><button class="full" id="savePreset">Save model preset</button></details>':'')+
- '<details class="advanced"><summary>Agent permissions</summary><p>'+(graph.offline?'Project is local only.':'Project allows online runs with confirmation in Studio.')+' Restrictions also apply on newly deployed servers.</p>'+check('noCloud','Block cloud models')+check('noOnline','Block online tools')+check('noMemory','Disable chat memory')+'</details>'+
- (n.foldId?'<div class="groupActions"><button class="outline" id="refold">Collapse team</button><button id="ungroup">Ungroup</button></div>':'')
-}
 function bindOptions(n,p){
  if($('records')){
    $('records').onclick=()=>editRecords(n)
@@ -990,8 +1042,13 @@ function bindOptions(n,p){
  if($('connectionNames')&&diskSession&&!teamSession)fetch('/connections',{method:'POST',headers:studioHeaders(),body:'{"action":"list"}'}).then(r=>r.json()).then(d=>{
    if($('connectionNames'))$('connectionNames').innerHTML=(d.credentials||[]).map(c=>'<option value="'+esc(c.name)+'">').join('')
  }).catch(()=>{})
- if($('savePreset'))$('savePreset').onclick=()=>saveProfile(n)
- if($('promptPreview'))$('promptPreview').onclick=()=>dialog('Combined instructions','<pre class="previewText">'+esc([n.role,n.instructions,n.systemPrompt].filter(Boolean).join('\n'))+'</pre><p>Retrieved content, conversation history and provider-specific reference guidance are added when you run.</p>')
+ // The combined instructions open under the rules and follow what you type.
+ if($('promptPreview')){
+   const box=$('promptBox'),text=$('promptText'),button=$('promptPreview')
+   const refresh=()=>{text.textContent=agentPrompt(n,attached(n.id).filter(s=>s.type==='skill'&&s.value==='Markdown instructions'&&s.guide?.trim()).map(s=>s.guide),n.toolMode==='Autonomous')}
+   button.onclick=()=>{box.hidden=!box.hidden;button.setAttribute('aria-expanded',String(!box.hidden));refresh()}
+   for(const el of p.querySelectorAll('[data-key="role"],[data-key="systemPrompt"],[data-key="instructions"]'))el.addEventListener('input',()=>setTimeout(()=>{if(!box.hidden)refresh()}))
+ }
  if($('refold')){
    const members=graph.nodes.filter(m=>m.foldId===n.foldId)
    $('refold').onclick=()=>{checkpoint();members.forEach(m=>delete m.expanded);show();fit()}
@@ -1021,7 +1078,7 @@ function connectionPanel(index){
  const options=createWorkflow(graph).availableFields(b,[a])
  const last=traces[0]?.steps.find(s=>s.id===from)?.fields
  const configOnly=config(a)
- p.innerHTML=dockedHeading('Connection',icon('Cable'))+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
+ p.innerHTML=dockedHeading('Connection')+'<div class="scroll section"><h3>'+esc(a.name)+' → '+esc(b.name)+'</h3>'+
  (configOnly?'<p>This resource is attached to the agent.</p>':'<label class="field">Pass this field<select id="mapField">'+options.map(k=>'<option value="'+k+'" '+(k===(mapping?.field||b.field)?'selected':'')+'>'+esc(k==='answer'?'Full answer':k)+'</option>').join('')+'</select></label><label class="field">Label when combining inputs<input id="mapLabel" maxlength="60" placeholder="'+esc(a.name)+'" value="'+esc(mapping?.label)+'"></label><button class="primary full" id="applyMap">Apply mapping</button><p>Last recorded output</p><pre class="previewText" id="mapExample"></pre>')+
  '</div><footer><button class="danger" id="disconnect">'+icon('Trash2',16)+'Disconnect</button></footer>'
  draw();fit()
@@ -1134,28 +1191,38 @@ function saveBlock(n){
    if(same){queueMicrotask(()=>reviseBlock(same,item));return}
    let i=2
    while(list.some(b=>b.name===item.name))item.name=n.name+' '+i++
-   list.push({...item,version:1});save();$('filter').value='';library()
+   list.push({...item,version:1,used:Date.now()});save();$('filter').value='';library()
    toast('Saved '+item.name+' to My blocks')
  }catch(e){toast(e.message)}
 }
 function addSaved(i,p){
  const source=workspace.blocks?.[i]
  if(!source||!['tool','skill','function','knowledge'].includes(source.type))return
+ source.used=Date.now();persistProjects()
  add(source.type,p,null,null,blockData(source))
 }
+// My blocks in the side panel: the pinned ones, then the ones used last. A search finds all of them; the Library lists all.
+const sideBlocks=6
 function renderSaved(q){
  const list=$('items')
- for(const [i,b] of (workspace.blocks||[]).entries()){
-   if(!['function','tool','skill','knowledge'].includes(b.type)||!String(b.name).toLowerCase().includes(q))continue
+ const all=(workspace.blocks||[]).map((b,i)=>[i,b]).filter(([,b])=>['function','tool','skill','knowledge'].includes(b.type))
+ const found=q.trim()?all.filter(([,b])=>String(b.name).toLowerCase().includes(q.trim())):[...all].sort(([i,a],[j,b])=>(b.pinned===true)-(a.pinned===true)||(b.used||0)-(a.used||0)||j-i).filter(([,b],n)=>b.pinned===true||n<sideBlocks)
+ for(const [i,b] of found){
    let group=$('myBlocks')
    if(!group){const category=document.createElement('div');category.className='category';category.innerHTML='<button class="group">My blocks'+icon('ChevronDown',15)+'</button><div id="myBlocks"></div>';list.prepend(category);group=$('myBlocks')}
    const row=document.createElement('div')
    row.className='savedBlock'
-   row.innerHTML='<button draggable="true" title="'+esc(b.name)+'">'+badge(b.type)+'<span>'+esc(b.name)+(b.version>1?' · v'+b.version:'')+'</span></button><button title="Manage block" aria-label="Manage '+esc(b.name)+'">'+icon('SlidersHorizontal',15)+'</button>'
+   row.innerHTML='<button draggable="true" title="'+esc(b.name)+'">'+badge(b.type)+'<span>'+esc(b.name)+(b.version>1?' · v'+b.version:'')+'</span>'+(b.pinned===true?'<span class="pinned" title="Pinned">'+icon('Pin',13)+'</span>':'')+'</button><button title="Manage block" aria-label="Manage '+esc(b.name)+'">'+icon('SlidersHorizontal',15)+'</button>'
    row.firstChild.onclick=()=>addSaved(i)
    row.firstChild.ondragstart=e=>e.dataTransfer.setData('text/plain','saved:'+i)
    row.lastChild.onclick=()=>manageBlock(b,i)
    group.append(row)
+ }
+ if($('myBlocks')&&found.length<all.length&&!q.trim()){
+   const more=document.createElement('button')
+   more.className='savedMore';more.textContent='All my blocks ({})…'.replace('{}',all.length)
+   more.onclick=()=>openLibrary('mine')
+   $('myBlocks').append(more)
  }
  if($('myBlocks'))list.querySelector(':scope > p')?.remove()
 }
@@ -1258,15 +1325,15 @@ function recipeEditor(type,point,n){
 }
 
 // Repeat for each item and If it fails, for agents and function steps (repeated in engine.js).
-function repeatFields(n){
+function repeatFields(n,bare){
  const tries=Number(n.retries)||0,carry=n.onError==='Continue'
  const state=n.each||tries||carry?'On':'Optional'
- return '<details class="repeatSettings"'+(n.each||tries||carry?' open':'')+'><summary>Repeat and failures <span>'+state+'</span></summary>'+
+ return (bare?'<div class="repeatSettings">':'<details class="repeatSettings"'+(n.each||tries||carry?' open':'')+'><summary>Repeat and failures <span>'+state+'</span></summary>')+
  '<label class="check"><input type="checkbox" id="eachToggle" '+(n.each?'checked':'')+'><span><b>Repeat for each item</b><small>Runs this step once for each line of its input, or each element of a JSON list. The answers come back together, and as a list in the items field.</small></span></label>'+
  (n.each?'<div class="row"><label class="field">Most items<input type="number" min="1" max="500" data-repeat="eachLimit" value="'+esc(n.eachLimit||50)+'"></label><label class="field">At the same time<input type="number" min="1" max="10" data-repeat="eachParallel" value="'+esc(n.eachParallel||3)+'"></label></div>':'')+
  '<label class="field">If it fails, try again<select data-repeat="retries">'+[0,1,2,3].map(v=>'<option value="'+v+'"'+(tries===v?' selected':'')+'>'+['No','Once','Twice','Three times'][v]+'</option>').join('')+'</select></label>'+
  '<label class="field">If it still fails<select data-repeat="onError"><option value="Stop">Stop the run</option><option value="Continue"'+(carry?' selected':'')+'>Continue with the error</option></select><small>'+
- (carry?'The step answers with the error and sets the fields failed and error. A Decision can route on failed.':'The run stops and shows the error.')+'</small></label></details>'
+ (carry?'The step answers with the error and sets the fields failed and error. A Decision can route on failed.':'The run stops and shows the error.')+'</small></label>'+(bare?'</div>':'</details>')
 }
 function bindRepeat(n,p){
  if($('eachToggle'))$('eachToggle').onchange=e=>{
@@ -1287,19 +1354,15 @@ function concealed(n){
 }
 // Whether an agent can change things: tools that write, or working autonomously with a shell or browser.
 const acting=(n,links=attached(n.id))=>n.toolMode==='Autonomous'&&modelFor(n)!==models[0]||links.some(t=>t.type==='tool'&&studioSecurity().approvalNeeded(t))
-const approvalHelp={'Ask for approval':'Whoever is chatting allows each action that changes data, each command and each browser step that commits to something.',
- 'Approve for me':'A reviewer model allows actions the request clearly asks for and asks the person about the rest.',
- 'Full access':'Actions, commands and browser steps run without asking, also in scheduled and webhook runs.'}
+const approvalHelp={'Ask for approval':'The person chatting allows each action that changes something.',
+ 'Approve for me':'A reviewer model allows what the request clearly asks for and asks about the rest.',
+ 'Full access':'Everything runs without asking, also in scheduled and webhook runs.'}
 function resourcePanel(n){
  const links=attached(n.id)
- const canChoose=modelFor(n)!==models[0]&&n.behavior!=='Supervisor'&&!links.filter(t=>t.type==='tool').some(studioSecurity().fixedSelection)
  const canAct=modelFor(n)!==models[0]&&!['Supervisor','Report'].includes(n.behavior)&&n.output!=='JSON'
  const label={knowledge:'Knowledge',tool:'Tools',skill:'Skills',memory:'Memory'}
- return '<section class="agentResources"><div><h3>Resources</h3><button id="browseResources">Browse library</button></div>'+
- (canAct?'<label class="check autonomy"><input type="checkbox" id="autonomyToggle" '+(n.toolMode==='Autonomous'?'checked':'')+'><span><b>Work autonomously</b><small>Plans, searches the web, downloads data, runs code in a sandbox and creates files such as Excel reports.</small></span></label>':'')+
- (canAct&&n.toolMode==='Autonomous'?'<button class="outline full" id="editExtensions">Specialists, packages &amp; skills</button>':'')+
- (acting(n,links)?'<label class="field">Approvals<select id="approvalMode">'+createWorkflow.approvalModes.filter(m=>m!=='Approve for me'||modelFor(n)!==models[0]||n.approvals===m).map(m=>'<option'+((n.approvals||'Ask for approval')===m?' selected':'')+'>'+m+'</option>').join('')+'</select><small>'+approvalHelp[n.approvals||'Ask for approval']+'</small></label>':'')+
- (canChoose&&n.toolMode!=='Autonomous'?'<button class="outline full" id="chooseCapabilities">'+icon('Wrench',15)+(n.toolMode==='Automatic'?'Automatic tools &middot; Add more':'Set up automatic tools')+'</button>':'')+
+ return '<section class="agentResources"><div><h3>Resources</h3><button id="browseResources">All resources</button></div>'+
+ (canAct||acting(n,links)?'<div class="autonomyBox">':'')+(canAct?'<label class="check autonomy"><input type="checkbox" id="autonomyToggle" '+(n.toolMode==='Autonomous'?'checked':'')+'><span><b>Work autonomously</b><small>Plans, searches the web, downloads data, runs code in a sandbox and creates files such as Excel reports.</small></span></label>':'')+autonomyExtras(n,links,canAct)+(canAct||acting(n,links)?'</div>':'')+
  Object.entries(label).map(([type,name])=>{
    const items=links.filter(m=>m.type===type)
    return '<div class="resourceLine">'+badge(type)+'<b>'+name+'</b><span>'+items.length+'</span>'+
@@ -1307,8 +1370,12 @@ function resourcePanel(n){
    items.map(m=>'<div class="resourceLine attachedRow"><button data-ref="'+m.id+'">'+esc(m.name)+'</button><button data-detach="'+m.id+'" title="Disconnect from this agent" aria-label="Disconnect '+esc(m.name)+'">'+icon('X',14)+'</button></div>').join('')
  }).join('')+'</section>'
 }
+// Under Work autonomously: its capabilities, and the approvals for anything that changes data.
+function autonomyExtras(n,links,canAct){
+ return (canAct&&n.toolMode==='Autonomous'?'<button id="editExtensions">'+icon('SlidersHorizontal',14)+'Capabilities, code and limits</button>':'')+
+ (acting(n,links)?'<label class="field approvalField">Approvals<select id="approvalMode">'+createWorkflow.approvalModes.filter(m=>m!=='Approve for me'||modelFor(n)!==models[0]||n.approvals===m).map(m=>'<option'+((n.approvals||'Ask for approval')===m?' selected':'')+'>'+m+'</option>').join('')+'</select><small>'+approvalHelp[n.approvals||'Ask for approval']+'</small></label>':'')
+}
 function bindResources(n,p){
- if($('chooseCapabilities'))$('chooseCapabilities').onclick=()=>chooseCapabilities(n)
  if($('editExtensions'))$('editExtensions').onclick=()=>extensionDialog(n)
  if($('approvalMode'))$('approvalMode').onchange=e=>{
    checkpoint()
@@ -1329,12 +1396,10 @@ function bindResources(n,p){
    graph.edges=graph.edges.filter(([a,z])=>a!==m.id||z!==n.id)
    show(n.id);fit();toast('Disconnected. The resource stays in this project.')
  })
- $('tryAgent').textContent=n.behavior==='Supervisor'?'Test team':'Test agent'
- $('tryAgent').onclick=()=>run(n)
 }
 function resourceBrowser(target){
  const agents=graph.nodes.filter(n=>n.type==='agent')
- dialog('Resource library','<div id="resourceHub"><label class="field">Connect to<select id="resourceTarget"><option value="">Browse only</option>'+
+ dialog('Project resources','<div id="resourceHub"><label class="field">Connect to<select id="resourceTarget"><option value="">Browse only</option>'+
  agents.map(n=>'<option value="'+n.id+'" '+(target===n?'selected':'')+'>'+esc(n.name)+'</option>').join('')+
  '</select></label><label class="field">Find a resource<input id="resourceSearch" placeholder="Name, tool or resource type"></label><div id="resourceResults"></div></div>')
  const root=$('resourceResults')

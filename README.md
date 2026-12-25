@@ -49,7 +49,7 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 - **You stay in control.** Per agent: **Ask for approval**, **Approve for me** or **Full access**. Add test cases, budgets and human approval steps. When a step fails, the agent says what was not done.
 - **What you test is what you ship.** Tests and deployments use the same settings and tools.
 - **Deploy anywhere.** On this computer with a private link for your phone, or as a server package with a chat page, API and MCP endpoint. Studio can run in the background and start when you sign in. Start agents on a schedule, from a webhook, a new file or a new email, or chat with them in Telegram, Slack, WhatsApp or Teams.
-- **English and 简体中文.** Adding a language is one JSON file.
+- **English and 简体中文, light and dark.** Adding a language is one JSON file. Appearance follows your device.
 
 <img src="docs/images/canvas.png" alt="The canvas: a chat input, an assistant agent and a chat output, with tools the agent can use" width="100%">
 
@@ -57,7 +57,7 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 
 Start from an agent that already works: **General assistant**, **Deep research**, **Wiki article**, **Data analyst**, plus everyday agents for email, meeting notes, invoices and contracts. Each of the first four is modelled on a well-known open-source project and [benchmarked against it](benchmarks/templates/README.md).
 
-Install more from the [community catalog](catalog/README.md) (**File → Community catalog…**). To share a template, tool or skill, add one file there in a pull request: once merged, it appears in every Studio without an update. Studio shows what each item can do before it installs. You can also import from Flowise, OpenAI Agent Builder or SKILL.md files.
+Find more in the **Library** (**File → Library…**): templates, tools and skills from the [catalog](catalog/README.md), next to your own. To share a template, tool or skill, add one file there in a pull request: once merged, it appears in every Studio without an update. Studio shows what each item can do before it installs. You can also import from Flowise, OpenAI Agent Builder or SKILL.md files.
 
 ## Contributing
 

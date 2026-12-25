@@ -1022,12 +1022,12 @@ function pastedImages(data){
 // questions stay out, as they may hold private details.
 function chatStarters(project){
  // Suggested questions the builder chose in the chat page design come first.
- if(Array.isArray(project?.page?.starters)&&project.page.starters.length)return project.page.starters.filter(t=>typeof t==='string'&&t.trim()).map(t=>t.trim().slice(0,200)).slice(0,3)
+ if(Array.isArray(project?.page?.starters)&&project.page.starters.length)return project.page.starters.filter(t=>typeof t==='string'&&t.trim()).map(t=>t.trim().slice(0,200)).slice(0,1)
  const seen=new Set()
  return [...(Array.isArray(project?.examples)?project.examples:[]),project?.sample]
-   .map(t=>typeof t==='string'?t.trim():'').filter(t=>t&&t.length<=200&&!/^(?:what can you help me with|hello)[?!. ]*$/i.test(t)&&!seen.has(t)&&seen.add(t)).slice(0,3)
+   .map(t=>typeof t==='string'?t.trim():'').filter(t=>t&&t.length<=200&&!/^(?:what can you help me with|hello)[?!. ]*$/i.test(t)&&!seen.has(t)&&seen.add(t)).slice(0,1)
 }
-// design is the builder's chat page design (pageDesign): title, logo, colour, greeting, intro line and light or dark.
+// design is the builder's chat page design (pageDesign): title, logo, greeting, intro line, language and light or dark.
 // "preview" is the same page for the Studio preview, without a connection.
 // speech: speechSettings(project), or null when answers are not read aloud.
 function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf'],design={},speech=null){
@@ -1035,11 +1035,8 @@ function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pd
  const d=design||{}
  const title=typeof d.title==='string'&&d.title.trim()?d.title.trim().slice(0,60):name
  const logo=typeof d.logo==='string'&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d.logo)?d.logo:''
- const color=typeof d.color==='string'&&/^#[0-9a-f]{6}$/i.test(d.color)?d.color:''
  const greeting=typeof d.greeting==='string'&&d.greeting.trim()?d.greeting.trim().slice(0,80):''
  const intro=typeof d.intro==='string'&&d.intro.trim()?d.intro.trim().slice(0,240):''
- // Text on the colour is white, or near black on a light colour.
- const ink=c=>{const [r,g,b]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b>.45?'#1f2328':'#fff'}
  // The page's language: one the designer chose, or '' to follow each reader's browser. The page carries the
  // translations it may need and translates what it draws; a chosen language is also written into the page itself.
  const i18n=typeof translatePage==='function'?{pickLanguage,textTranslator,translatePage,uiLanguages}:require('./i18n')
@@ -1059,7 +1056,6 @@ function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pd
  }
  if(d.theme==='light')page=page.replace('@media(prefers-color-scheme:dark){','@media not all{')
  if(d.theme==='dark')page=page.replace('@media(prefers-color-scheme:dark){','@media all{')
- if(color)page=page.replace('</style></head>',()=>':root{--accent:'+color+';--send:'+color+';--sendInk:'+ink(color)+'}.mark{background:'+color+'}\n</style></head>')
  return page.replace('__MODE__',['server','preview'].includes(mode)?mode:'local').replace('__TITLE__',esc(title)).replace(/__NAME__/g,()=>esc(title))
    .replace('__MARK__',()=>logo?'<img class="logo" src="'+logo+'" alt="">':'<span class="mark" aria-hidden="true"></span>')
    .replace('__LOGOBIG__',()=>logo?'<img class="logoBig" src="'+logo+'" alt="">':'')

@@ -82,10 +82,10 @@ test('a new chat suggests the examples the builder wrote, never test questions',
  const {deploymentSpec}=require('../web/runtime/remote')
  const project={name:'Helper',sample:'Plan a 3-day trip to Oslo',examples:['Compare two laptops','Plan a 3-day trip to Oslo'],testCases:[{input:'Summarise case 4471 for client X'}],
    nodes:[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'A',model:'device:m'},{id:'o',type:'output',name:'Out'}],edges:[['i','a'],['a','o']]}
- assert.deepEqual(chatStarters(project),['Compare two laptops','Plan a 3-day trip to Oslo'])
+ assert.deepEqual(chatStarters(project),['Compare two laptops'])
  assert.deepEqual(chatStarters({sample:'Hello!'}),[])
  const spec=deploymentSpec(project)
- assert.deepEqual(chatStarters(spec.project),['Compare two laptops','Plan a 3-day trip to Oslo'])
+ assert.deepEqual(chatStarters(spec.project),['Compare two laptops'])
  assert.ok(!JSON.stringify(spec.project).includes('case 4471'))
  const page=chatPage('server','','Helper',chatStarters(spec.project))
  assert.ok(page.includes('data-list="[&quot;Compare two laptops&quot;'))
@@ -104,25 +104,23 @@ test('the builder\'s chat page design is checked and drawn the same for every de
   const {chatStarters}=require('../web/runtime/chat-page')
   const logo='data:image/png;base64,iVBORw0KGgo='
   const design=pageDesign({title:'  Helpdesk  ',greeting:'Hi <there>',intro:'Ask about orders.',color:'#0F9D74',logo,theme:'dark',starters:['Where is my order?','',' Refunds '],extra:'x'})
-  assert.deepEqual(design,{title:'Helpdesk',greeting:'Hi <there>',intro:'Ask about orders.',color:'#0f9d74',logo,theme:'dark',starters:['Where is my order?','Refunds']})
+  assert.deepEqual(design,{title:'Helpdesk',greeting:'Hi <there>',intro:'Ask about orders.',logo,theme:'dark',starters:['Where is my order?']})
   assert.equal(pageDesign({color:'red',logo:'data:image/svg+xml;base64,PHN2Zz4=',theme:'neon',starters:[]}),null)
   assert.equal(pageDesign('x'),null)
   // Deployments keep the design, and its suggested questions replace the automatic ones.
   const project={name:'Shop',sample:'Hello there friend',page:{title:'Helpdesk',starters:['Refunds'],color:'#0f9d74'},nodes:[{id:'i',type:'input'},{id:'a',type:'agent',name:'A',model:'claude:claude-haiku-5-5',instructions:'Help.'},{id:'o',type:'output'}],edges:[['i','a'],['a','o']]}
   const spec=deploymentSpec(project)
-  assert.deepEqual(spec.project.page,{title:'Helpdesk',color:'#0f9d74',starters:['Refunds']})
+  assert.deepEqual(spec.project.page,{title:'Helpdesk',starters:['Refunds']})
   assert.deepEqual(chatStarters(spec.project),['Refunds'])
   const page=chatPage('server','','Shop',['Refunds'],['images'],design)
   assert.match(page,/<title>Helpdesk<\/title>/)
   assert.match(page,/<h1 id="greeting" data-custom translate="no">Hi &lt;there&gt;<\/h1>/)
   assert.match(page,/<p id="intro" translate="no">Ask about orders\.<\/p>/)
   assert.match(page,/<img class="logo" src="data:image\/png;base64,iVBORw0KGgo="/)
-  assert.match(page,/--send:#0f9d74;--sendInk:#fff/)
   assert.match(page,/@media all\{:root\{--bg:#212121/)
   assert.match(page,/<button type="button" title="Refunds">Refunds<\/button>/)
   assert.match(page,/Built with Sentinel Studio/)
-  // A light colour gets dark text; no design keeps the defaults; a bad logo or colour never reaches the page.
-  assert.match(chatPage('local','','A',[],[],{color:'#f5d90a'}),/--sendInk:#1f2328/)
+  // No design keeps the defaults; a bad logo never reaches the page, and neither does a colour.
   const plain=chatPage('local','','Agent')
   assert.match(plain,/<h1 id="greeting">How can I help\?<\/h1>/)
   assert.match(plain,/@media\(prefers-color-scheme:dark\)/)
