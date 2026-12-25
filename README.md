@@ -11,9 +11,9 @@
 
 [Download](#get-started) · [Guide](docs/Studio-guide.md) · [Templates](catalog/README.md) · [Developer guide](docs/Developer-guide.md)
 
-<img src="docs/images/hero.png" alt="A data analyst agent on the canvas answers a question about a sales spreadsheet with a table and a chart it made with Python" width="100%">
+<img src="docs/images/walkthrough.gif" alt="Animated walkthrough: pick the Data analyst template, add sales data, a Python tool and an email action, test it and confirm the email, publish it with a dark chat page, then use the live chat page, where the email again waits for approval" width="100%">
 
-<sub>A real run: the Data analyst template reads a sales CSV, runs pandas code in a sandbox and answers with a chart. 48 seconds on a 12 GB consumer GPU, no cloud key.</sub>
+<sub>Pick a template, add data and tools, test it, publish it and use it. The email waits for approval in the test and on the live chat page.</sub>
 
 </div>
 
@@ -39,12 +39,6 @@ With [Node.js 24](https://nodejs.org): `git clone` this repository, run `node se
 Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio` and open the `?access=…` link from the log.
 
 </details>
-
-## How it works
-
-<img src="docs/images/walkthrough.gif" alt="Animated walkthrough: pick the Data analyst template, add sales data, a Python tool and an email action, test it and confirm the email, publish it with a dark chat page, then use the live chat page, where the email again waits for approval" width="100%">
-
-<sub>Pick a template, add data and tools, test it, publish it and use it. The email waits for approval in the test and on the live chat page.</sub>
 
 ## Features
 
