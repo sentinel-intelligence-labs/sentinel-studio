@@ -10,4 +10,5 @@
 !web/
 !scripts/studio-cli.cjs
 !docs/
+docs/images/
 !examples/

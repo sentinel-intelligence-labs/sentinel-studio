@@ -40,6 +40,12 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 
 </details>
 
+## How it works
+
+<img src="docs/images/walkthrough.gif" alt="Animated walkthrough: pick the Data analyst template, add sales data, a Python tool and an email action, test it and confirm the email, publish it with a dark chat page, then use the live chat page, where the email again waits for approval" width="100%">
+
+<sub>Pick a template, add data and tools, test it, publish it and use it. The email waits for approval in the test and on the live chat page.</sub>
+
 ## Features
 
 - **Any model.** Local models on your GPU (Gemma, Qwen and more, one click), Claude, Gemini, OpenAI, DeepSeek, OpenRouter, or any OpenAI-compatible server.
@@ -50,8 +56,6 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 - **What you test is what you ship.** Tests and deployments use the same settings and tools.
 - **Deploy anywhere.** On this computer with a private link for your phone, or as a server package with a chat page, API and MCP endpoint. Studio can run in the background and start when you sign in. Start agents on a schedule, from a webhook, a new file or a new email, or chat with them in Telegram, Slack, WhatsApp or Teams.
 - **English and 简体中文, light and dark.** Adding a language is one JSON file. Appearance follows your device.
-
-<img src="docs/images/canvas.png" alt="The canvas: a chat input, an assistant agent and a chat output, with tools the agent can use" width="100%">
 
 ## Templates
 
