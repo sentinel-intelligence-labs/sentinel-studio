@@ -198,6 +198,11 @@ function apiWizard(){
 // The code sandbox for autonomous agents: CPython in WebAssembly with its own workspace and no network, plus the
 // data engine (NumPy, pandas and matplotlib in Pyodide under Deno). Downloaded once, about 150 MB, every file checked
 // against a pinned hash.
+// What this Studio can give an autonomous agent, asked once when Studio opens: whether a web browser was found.
+let agentSupport={}
+if(typeof setTimeout==='function'&&typeof fetch==='function')setTimeout(()=>fetch('/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'})}).then(r=>r.ok?r.json():{}).then(s=>{agentSupport=s||{}}).catch(()=>{}))
+// The capabilities a new autonomous agent starts with. Each action still follows the agent's Approvals setting.
+function autonomousDefaults(){return {specialists:3,depth:1,packages:'',shell:true,...(agentSupport.browser?{browser:true}:{})}}
 async function sandboxSettings(box){
  const ask=async action=>{
    const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})})

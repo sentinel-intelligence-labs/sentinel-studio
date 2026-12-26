@@ -215,7 +215,7 @@ test('desktop connections keep MCP servers, with tokens in the key store',async 
   assert.equal(env.STUDIO_MCP_SERVER_SHOP_URL,'https://shop.example.com/mcp')
   assert.equal(env.STUDIO_MCP_SERVER_SHOP_TOKEN,'abc')
   const summary=c.summary()
-  assert.deepEqual(summary.mcp,[{name:'SHOP',url:'https://shop.example.com/mcp',token:true}])
+  assert.deepEqual(summary.mcp,[{name:'SHOP',url:'https://shop.example.com/mcp',token:true,signedIn:false}])
   assert.deepEqual(summary.serverMcp,['CORP'])
   assert.ok(!JSON.stringify(summary).includes('abc'))
   // MCP tokens are not listed as API connection secrets.
@@ -233,4 +233,33 @@ test('a packaged agent server runs tool plugins with the bundled runtime',async 
   for(const [name,text] of Object.entries(files)){fs.mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});fs.writeFileSync(path.join(dir,name),text)}
   const {createAgent}=require(path.join(dir,'runtime.cjs'))
   assert.match((await createAgent(JSON.parse(files['data/workflow.json']),{}).chat('quiet please')).answer,/QUIET PLEASE/)
+})
+
+test('an agent with many tools sees the best matches and finds the rest with Find tools',async()=>{
+  const plugin=(id,name,description)=>({...orders,id:'acme.'+id,name,description,runs:{kind:'mcp',server:'shop',tool:id}})
+  const many=[...Array.from({length:44},(_,i)=>plugin('t'+i,'Lookup '+i,'Looks up record kind '+i+'.')),plugin('fx','Currency converter','Converts amounts between currencies.')]
+  const nodes=[{id:'i',type:'input'},{id:'a',type:'agent',name:'Desk',model:'claude:claude-haiku-5-5',toolMode:'Automatic',calls:'4'},...many.map((p,i)=>({id:'t'+i,type:'tool',value:'Plugin',name:p.name,plugin:p})),{id:'o',type:'output'}]
+  const w=createWorkflow({name:'Shop',nodes,edges:[['i','a'],...many.map((p,i)=>['t'+i,'a']),['a','o']]})
+  w.plan()
+  const seen=[],called=[]
+  const generate=async r=>{
+    if(r.json?.name==='message_parts')return '{"parts":[]}'
+    if(r.json?.name==='tool_calls'){
+      seen.push(r.tools.map(t=>t.description.split(' · ')[0]))
+      // The tool list written into the instructions is the same shortlist.
+      assert.equal(r.instructions.includes('Currency converter'),r.tools.some(t=>/^Currency converter/.test(t.description)))
+      const find=r.tools.find(t=>/^Find tools/.test(t.description))
+      const fx=r.tools.find(t=>/^Currency converter/.test(t.description))
+      if(seen.length===1)return JSON.stringify({calls:[{tool:find.id,query:'currency'}]})
+      if(seen.length===2)return JSON.stringify({calls:[{tool:fx.id,query:'10 EUR',args:{customer:'10 EUR'}}]})
+      return '{"calls":[]}'
+    }
+    return '10 EUR is 11 USD.'
+  }
+  const mcp=async(name)=>{called.push(name.tool);return {answer:'11 USD'}}
+  const {value}=await w.execute('How much is 10 euro in dollars?',new Map(),{signal,generate,mcp,activity:()=>{}}).next()
+  assert.match(value.answer,/11 USD/)
+  assert.ok(seen[0].length<10&&seen[0].includes('Find tools')&&!seen[0].includes('Currency converter'))
+  assert.ok(seen[1].includes('Currency converter'))
+  assert.deepEqual(called,['fx'])
 })

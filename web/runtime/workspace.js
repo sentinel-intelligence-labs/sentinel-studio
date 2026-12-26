@@ -16,6 +16,8 @@ function sandboxPins(){
      'darwin-x64':wasmtime('x86_64','macos','510bc1f89269edaeac11f2d030cc90fe72775f8a854eb0b80ac3f82823390d5e','0882f1858a8e0048013baff6690a6f2fc5f85317f09f36e6915867a284f97bb7'),
      'darwin-arm64':wasmtime('aarch64','macos','69412c86047507c7d450f50e225f2ef5225b1b6488243e028d82e20a7445e601','514d365cb6a6a0c461e31a1f6e7eb95fac0e0411f456dfb6bf9e46837d3ecada')
    },
+   // QuickJS for JavaScript code steps.
+   quickjs:{url:gh+'quickjs-ng/quickjs/releases/download/v0.18.0/qjs-wasi.wasm',sha:'2c218412cb8b17e46ee91bea7556ec38f5b9b6bd6312fddd3ceeed14aa71eaaa'},
    python:{url:gh+'vmware-archive/webassembly-language-runtimes/releases/download/python/3.12.0%2B20231211-040d5a6/python-3.12.0.wasm',sha:'e5dc5a398b07b54ea8fdb503bf68fb583d533f10ec3f930963e02b9505f7a763'},
    // Pure-Python packages, both MIT licensed.
    packages:[
@@ -31,7 +33,7 @@ function sandboxRuntime(dir){
  const pins=sandboxPins(),pin=pins.wasmtime[process.platform+'-'+process.arch]
  const hash=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
  const runtime={
-   wasmtime:path.join(dir,process.platform==='win32'?'wasmtime.exe':'wasmtime'),python:path.join(dir,'python.wasm'),
+   wasmtime:path.join(dir,process.platform==='win32'?'wasmtime.exe':'wasmtime'),python:path.join(dir,'python.wasm'),quickjs:path.join(dir,'qjs.wasm'),
    packages:pins.packages.map(p=>path.join(dir,'packages',p.name)),
    data:dataEngine(path.join(dir,'data'))
  }
@@ -41,7 +43,55 @@ function sandboxRuntime(dir){
    try{checked=!!pin&&hash(runtime.wasmtime)===pin.binary&&hash(runtime.python)===pins.python.sha&&pins.packages.every((p,i)=>hash(runtime.packages[i])===p.sha)}catch{checked=false}
    return checked
  }
+ // Python and JavaScript code steps need QuickJS as well.
+ let scripts=false
+ runtime.scriptsReady=()=>scripts||=runtime.ready()&&(()=>{try{return hash(runtime.quickjs)===pins.quickjs.sha}catch{return false}})()
+ runtime.runScript=(op,source,input,signal)=>{
+   if(!runtime.scriptsReady())throw Error('This workflow has Python or JavaScript steps. Install the code sandbox with node sandbox-install.cjs, or set SANDBOX_DIR to its folder.')
+   return runScript(runtime,op,source,input,signal)
+ }
  return runtime
+}
+
+// Runs a Python or JavaScript code step: the script gets the step's input as text and prints its answer. wasmtime
+// gives it no files, network or environment, 64 MiB of memory and three seconds. Two run at a time.
+// paths: {wasmtime, python, quickjs}. The Studio server and deployed agents both run code steps through this.
+async function runScript(paths,op,source,input,signal){
+ const {spawn}=require('node:child_process'),path=require('node:path')
+ if(!['Python','JavaScript'].includes(op)||typeof input!=='string'||input.length>50000||typeof source!=='string'||!source.trim()||source.length>4000)throw Error('Use a script of 1–4,000 characters and input up to 50,000 characters.')
+ runScript.jobs??=0
+ if(runScript.jobs>=2)throw Error('Function runtime busy. Try again shortly.')
+ signal?.throwIfAborted()
+ const python=op==='Python'
+ const args=python?[path.basename(paths.python),'-']:[path.basename(paths.quickjs),'--std','-e','std.evalScript(std.in.readAsString())']
+ const payload=(python?'text = ':'const text = ')+JSON.stringify(input)+(python?'\n':';\n')+source+'\n'
+ // Python ends its traceback with the error; QuickJS prints the error first, then the stack.
+ const failure=error=>{
+   const lines=error.trim().split('\n').map(l=>l.trim()).filter(Boolean)
+   return (python?lines.slice(-2):lines.filter(l=>!l.startsWith('at ')).slice(0,2)).join(' ').slice(0,350)
+ }
+ runScript.jobs++
+ try{return await new Promise((resolve,reject)=>{
+   const child=spawn(paths.wasmtime,['run','-W','max-memory-size=67108864','-W','timeout=3s','-W','fuel=1500000000',...args],{
+     cwd:path.dirname(paths.python),windowsHide:true,env:process.platform==='win32'?{SystemRoot:process.env.SystemRoot,TEMP:process.env.TEMP}:{},stdio:['pipe','pipe','pipe'],...(signal?{signal}:{})
+   })
+   let error='',out='',stopped=''
+   const stop=reason=>{stopped=reason;child.kill()}
+   const timer=setTimeout(()=>stop('Function timed out.'),9000)
+   child.on('error',()=>{clearTimeout(timer);reject(Error('Cannot run the function. Check runtime installation.'))})
+   child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8')
+   child.stdout.on('data',s=>{out+=s;if(out.length>50000)stop('Function output exceeds 50,000 characters.')})
+   child.stderr.on('data',s=>{if(error.length<4000)error+=s})
+   child.on('close',code=>{
+     clearTimeout(timer)
+     if(stopped)return reject(Error(stopped))
+     if(code!==0||/Traceback \(most recent/.test(error))return reject(Error(/fuel|interrupt|timeout/i.test(error)?'Function exceeded its execution limit.':'Function failed. '+failure(error)))
+     if(!out.trim())return reject(Error('Print a result with print(...).'))
+     resolve(out.replace(/\r?\n$/,''))
+   })
+   child.stdin.on('error',()=>{})
+   child.stdin.end(payload)
+ })}finally{runScript.jobs--}
 }
 
 // Downloads the sandbox for this computer into dir and checks every file. Used by a package's sandbox-install.cjs.
@@ -61,6 +111,7 @@ async function installSandbox(dir,options={}){
  }
  fs.mkdirSync(dir,{recursive:true})
  await get(pins.python.url,pins.python.sha,path.join(dir,'python.wasm'))
+ await get(pins.quickjs.url,pins.quickjs.sha,path.join(dir,'qjs.wasm'))
  for(const p of pins.packages)await get(p.url,p.sha,path.join(dir,'packages',p.name))
  const binary=path.join(dir,process.platform==='win32'?'wasmtime.exe':'wasmtime')
  if(!(fs.existsSync(binary)&&hash(fs.readFileSync(binary))===pin.binary)){
@@ -126,14 +177,30 @@ function dataEnginePins(){
      ['threadpoolctl-3.6.0-py3-none-any.whl','3521783ffb6bf212e03fb67ec1955af206d6ba7ea09ac21f200875077bbbe7c2'],
      ['statsmodels-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl','8ee50091810f8ac540a4b94eeba777028cfe8200a78bc5367ea01ad2d6a3a951'],
      ['patsy-1.0.2-py2.py3-none-any.whl','64e931013dc7c23d2661327531b04c4370605cd439cdee4bb1a55846c5f41771'],
-     ['polars-1.33.1-cp314-cp314-pyemscripten_2026_0_wasm32.whl','5131b0d5c92c7a24fe904c3c48c3dc2be16be9a8cae77a2cff064136346b7fab']
-   ].map(([name,sha])=>[name,{sha,url:cdn+name}]).concat([['seaborn-0.13.2-py3-none-any.whl',{sha:'636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987',url:'https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl',pure:true,preload:'import numpy, pandas, matplotlib'}]])),
+     ['polars-1.33.1-cp314-cp314-pyemscripten_2026_0_wasm32.whl','5131b0d5c92c7a24fe904c3c48c3dc2be16be9a8cae77a2cff064136346b7fab'],
+     ['lxml-6.1.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl','6a0b98f57a538cb6af4868c3499efec2bb52f7ed59fed94b7fbf195d6e40281f'],
+     ['typing_extensions-4.15.0-py3-none-any.whl','4fec68770a05408e668a4fa53d6bf4f0f684b9dacf820c7c5d6e97d3ad225e29'],
+     ['charset_normalizer-3.4.7-py3-none-any.whl','9e437ef92fa51f06eedeb1ef092c0a887bd24fe0d40b1e900191117ce1653121']
+   ].map(([name,sha])=>[name,{sha,url:cdn+name}]).concat([
+     // Word, PowerPoint and PDF files: python-docx and python-pptx (MIT), XlsxWriter (BSD), reportlab and pypdf (BSD).
+     ['python_docx-1.2.0-py3-none-any.whl',{sha:'3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7',url:'https://files.pythonhosted.org/packages/d0/00/1e03a4989fa5795da308cd774f05b704ace555a70f9bf9d3be057b680bcf/python_docx-1.2.0-py3-none-any.whl',pure:true,preload:'import lxml, typing_extensions'}],
+     ['python_pptx-1.0.2-py3-none-any.whl',{sha:'160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba',url:'https://files.pythonhosted.org/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl',pure:true,preload:'import lxml, typing_extensions, PIL'}],
+     ['xlsxwriter-3.3.7-py3-none-any.whl',{sha:'84de3a3305e003b4d5a8dfaa48af9b62dc0f3c8a216bda967d032e9e6ec738ae',url:'https://files.pythonhosted.org/packages/ec/ae/fff452ce6310e87e8b94ea9b941123320b0b1567367466afab7c9ef8d60c/xlsxwriter-3.3.7-py3-none-any.whl',pure:true}],
+     ['reportlab-4.4.10-py3-none-any.whl',{sha:'5abc815746ae2bc44e7ff25db96814f921349ca814c992c7eac3c26029bf7c24',url:'https://files.pythonhosted.org/packages/8a/2e/e1798b8b248e1517e74c6cdf10dd6edd485044e7edf46b5f11ffcc5a0add/reportlab-4.4.10-py3-none-any.whl',pure:true,preload:'import PIL, charset_normalizer'}],
+     ['pypdf-7.4.2-py3-none-any.whl',{sha:'50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7',url:'https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl',pure:true}],
+['seaborn-0.13.2-py3-none-any.whl',{sha:'636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987',url:'https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl',pure:true,preload:'import numpy, pandas, matplotlib'}]])),
    extras:{
      scipy:['scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
      sklearn:['scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl','joblib-1.5.3-py3-none-any.whl','threadpoolctl-3.6.0-py3-none-any.whl','scikit_learn-1.8.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
      statsmodels:['scipy-1.18.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl','patsy-1.0.2-py2.py3-none-any.whl','statsmodels-0.14.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
      polars:['polars-1.33.1-cp314-cp314-pyemscripten_2026_0_wasm32.whl'],
-     seaborn:['seaborn-0.13.2-py3-none-any.whl']
+     seaborn:['seaborn-0.13.2-py3-none-any.whl'],
+     docx:['lxml-6.1.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl','typing_extensions-4.15.0-py3-none-any.whl','python_docx-1.2.0-py3-none-any.whl'],
+     pptx:['lxml-6.1.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl','typing_extensions-4.15.0-py3-none-any.whl','xlsxwriter-3.3.7-py3-none-any.whl','python_pptx-1.0.2-py3-none-any.whl'],
+     xlsxwriter:['xlsxwriter-3.3.7-py3-none-any.whl'],
+     reportlab:['charset_normalizer-3.4.7-py3-none-any.whl','reportlab-4.4.10-py3-none-any.whl'],
+     pypdf:['pypdf-7.4.2-py3-none-any.whl'],
+     lxml:['lxml-6.1.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl']
    }
  }
 }
@@ -205,6 +272,9 @@ async function installDataEngine(dir){
  }
  if(!dataEngine(dir).ready())throw Error('Check the data engine files.')
 }
+// Programs that import these run in the data engine: its bundled libraries and every extra it downloads.
+const dataModules=['numpy','pandas','matplotlib','PIL','studio',...Object.keys(dataEnginePins().extras)].join('|')
+const dataImports=new RegExp('^[ \\t]*(?:import[ \\t]+[^\\n#]*\\b(?:'+dataModules+')\\b|from[ \\t]+(?:'+dataModules+')\\b)','m')
 // The larger libraries a program imports (dataEnginePins().extras), downloaded once into the engine's folder and
 // checked. Returns the pure-Python wheels to put on the path and the imports to load for them first.
 const verifiedExtras=new Set()
@@ -253,19 +323,21 @@ async function dataEngineRunner(){
  // Code can use the web through Studio: "import studio". Each call is a line to Studio on stdout, and the program waits
  // for the answer on stdin. Deno itself has no network permission.
  py.registerJsModule('_studio_host',{call:(name,args)=>{writeAll('call '+JSON.stringify({name,args})+'\n');const reply=readLine();if(reply===null)throw Error('Studio stopped answering.');return reply}})
- py.runPython('import sys, types, json, base64, os\ndef _studio_module():\n    import _studio_host\n    m = types.ModuleType("studio")\n    m.__doc__ = "Web access through Studio for this task: web_search(query), read_page(url), tables(url), download(url, save_as=None)."\n    def _call(name, **args):\n        r = json.loads(_studio_host.call(name, json.dumps(args)))\n        if "error" in r:\n            raise RuntimeError(r["error"])\n        return r\n    def web_search(query):\n        """Search the web. Returns the results as text: titles, addresses and excerpts."""\n        return _call("search", query=str(query))["text"]\n    def read_page(url):\n        """The readable text of a web page (the whole page, up to about 500,000 characters)."""\n        return _call("read", url=str(url))["text"]\n    def tables(url):\n        """The tables of a web page: dicts with caption, rows (cell text, merged cells filled in) and links (each cell link or empty)."""\n        return _call("tables", url=str(url))["tables"]\n    def download(url, save_as=None):\n        """Download a file (up to 20 MB). Returns its bytes and, with save_as, also saves it in the workspace."""\n        data = base64.b64decode(_call("download", url=str(url))["data"])\n        if save_as:\n            folder = os.path.dirname(save_as)\n            if folder:\n                os.makedirs(folder, exist_ok=True)\n            with open(save_as, "wb") as f:\n                f.write(data)\n        return data\n    m.web_search, m.read_page, m.tables, m.download = web_search, read_page, tables, download\n    sys.modules["studio"] = m\n_studio_module()')
+ py.runPython('import sys, types, json, base64, os\ndef _studio_module():\n    import _studio_host\n    m = types.ModuleType("studio")\n    m.__doc__ = "Studio for this task: web_search(query), read_page(url), tables(url), download(url, save_as=None) and tool(name, inputs)."\n    def _call(name, **args):\n        r = json.loads(_studio_host.call(name, json.dumps(args)))\n        if "error" in r:\n            raise RuntimeError(r["error"])\n        return r\n    def web_search(query):\n        """Search the web. Returns the results as text: titles, addresses and excerpts."""\n        return _call("search", query=str(query))["text"]\n    def read_page(url):\n        """The readable text of a web page (the whole page, up to about 500,000 characters)."""\n        return _call("read", url=str(url))["text"]\n    def tables(url):\n        """The tables of a web page: dicts with caption, rows (cell text, merged cells filled in) and links (each cell link or empty)."""\n        return _call("tables", url=str(url))["tables"]\n    def download(url, save_as=None):\n        """Download a file (up to 20 MB). Returns its bytes and, with save_as, also saves it in the workspace."""\n        data = base64.b64decode(_call("download", url=str(url))["data"])\n        if save_as:\n            folder = os.path.dirname(save_as)\n            if folder:\n                os.makedirs(folder, exist_ok=True)\n            with open(save_as, "wb") as f:\n                f.write(data)\n        return data\n    def tool(name, inputs=None, **more):\n        """Use a Studio tool by name, with its inputs as a dict or as keywords. Returns its result as text."""\n        args = dict(inputs or {})\n        args.update(more)\n        return _call("tool", name=str(name), input=args)["text"]\n    m.web_search, m.read_page, m.tables, m.download, m.tool = web_search, read_page, tables, download, tool\n    sys.modules["studio"] = m\n_studio_module()')
  const clear=dir=>{for(const name of FS.readdir(dir)){if(name==='.'||name==='..')continue;const p=dir+'/'+name;if(FS.isDir(FS.stat(p).mode)){clear(p);FS.rmdir(p)}else FS.unlink(p)}}
  async function run(){
    out='';err=''
    const result={ok:false}
    try{
      const code=await Deno.readTextFile(join(task,'tmp','main.py'))
-     // Pure-Python wheels (openpyxl and packages the task installed) are imported from their zip files.
+     // Pure-Python wheels (openpyxl and packages the task installed) are unpacked, since some read their own files
+     // by path, such as the blank document python-docx starts from.
      for await(const e of Deno.readDir(join(task,'pkgs'))){
        if(!e.isFile||!e.name.endsWith('.whl')||wheels.has(e.name))continue
-       FS.writeFile('/pkgs/'+e.name,await Deno.readFile(join(task,'pkgs',e.name)))
+       const dir='/pkgs/'+e.name.slice(0,-4)
+       FS.writeFile(dir+'.whl',await Deno.readFile(join(task,'pkgs',e.name)))
        wheels.add(e.name)
-       py.runPython('sys.path.insert(0, '+JSON.stringify('/pkgs/'+e.name)+')')
+       py.runPython('import zipfile\nzipfile.ZipFile('+JSON.stringify(dir+'.whl')+').extractall('+JSON.stringify(dir)+')\nos.remove('+JSON.stringify(dir+'.whl')+')\nsys.path.insert(0, '+JSON.stringify(dir)+')')
      }
      // Bundled packages the program imports. Nothing is downloaded.
      // tmp/preload.py names libraries that pure-Python packages such as seaborn need loaded first.
@@ -415,7 +487,7 @@ function markerMatches(marker){
 function agentWorkspaces(folder,runtime){
  const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawn}=require('node:child_process')
  const dataReady=()=>!!runtime?.data?.ready()
- const packageNote=()=>dataReady()?'Python standard library plus NumPy, pandas, matplotlib (save charts with plt.savefig), SciPy, scikit-learn, statsmodels, polars, seaborn and openpyxl for Excel files with native charts. There is no internet inside the sandbox.':'Python 3.12 standard library (csv, json, statistics, sqlite3, datetime, math, re, zipfile) plus openpyxl for Excel files with native charts. There is no internet inside the sandbox and no numpy, pandas or matplotlib.'
+ const packageNote=()=>dataReady()?'Python standard library plus NumPy, pandas, matplotlib (save charts with plt.savefig), SciPy, scikit-learn, statsmodels, polars, seaborn, openpyxl for Excel files with native charts, python-docx for Word, python-pptx for PowerPoint, reportlab for writing PDF and pypdf for reading PDF. There is no internet inside the sandbox.':'Python 3.12 standard library (csv, json, statistics, sqlite3, datetime, math, re, zipfile) plus openpyxl for Excel files with native charts. There is no internet inside the sandbox and no numpy, pandas or matplotlib.'
  const limits={seconds:120,memory:1024*1024*1024,output:100000,fileBytes:20*1024*1024,workBytes:200*1024*1024,files:500}
  const ready=()=>!!runtime?.ready()
  const validId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)
@@ -586,7 +658,7 @@ function agentWorkspaces(folder,runtime){
    // The code runs as main.py, so tracebacks give the agent its own line numbers.
    fs.writeFileSync(path.join(dir,'tmp','main.py'),code)
    // Programs that use NumPy, pandas, matplotlib or the larger libraries run in the data engine when it is installed.
-   if(dataReady()&&/^[ \t]*(?:import[ \t]+[^\n#]*\b(?:numpy|pandas|matplotlib|PIL|studio|scipy|sklearn|statsmodels|polars|seaborn)\b|from[ \t]+(?:numpy|pandas|matplotlib|PIL|studio|scipy|sklearn|statsmodels|polars|seaborn)\b)/m.test(code)){
+   if(dataReady()&&dataImports.test(code)){
      // Larger libraries come down the first time a program imports them.
      const extra=await dataExtras(runtime.data,code)
      fs.writeFileSync(path.join(dir,'tmp','preload.py'),extra.preload)
@@ -603,7 +675,7 @@ function agentWorkspaces(folder,runtime){
      ' def find_spec(self,name,path=None,target=None):',
      '  top=name.split(".")[0]',
      '  if top=="studio": raise ModuleNotFoundError("Web access from code needs the data engine, which is not installed. Use the web_search and fetch_url tools.")',
-     '  if top in ("numpy","pandas","matplotlib","scipy","requests","httpx","yfinance","xlsxwriter","seaborn","sklearn","polars"):',
+     '  if top in ("numpy","pandas","matplotlib","scipy","requests","httpx","yfinance","xlsxwriter","seaborn","sklearn","polars","docx","pptx","reportlab","pypdf","lxml"):',
      '   raise ModuleNotFoundError(top+" is not available in the sandbox. Use the standard library (csv, statistics, math, json, datetime) and openpyxl for Excel files and charts; download data with fetch_url.")',
      'sys.meta_path.append(_Missing())',
      'import urllib.request',
@@ -700,8 +772,8 @@ function agentWorkspaces(folder,runtime){
          const asked=Date.now()
          let reply
          try{
-           if(!bridge)throw Error('Web access from code is not available for this agent. Use the web tools instead.')
-           if(++calls>30)throw Error('A program can make up to 30 web calls.')
+           if(!bridge)throw Error('Calls to Studio from code are not available for this agent. Use the tools instead.')
+           if(++calls>30)throw Error('A program can make up to 30 calls to Studio.')
            const request=JSON.parse(line.slice(5))
            reply=await bridge(String(request.name),JSON.parse(request.args||'{}'))
          }catch(error){
@@ -732,6 +804,10 @@ function agentWorkspaces(folder,runtime){
  }
  // A stopped engine may hold its files for a moment on Windows, so removal retries.
  function remove(id){stopEngine(id);try{fs.rmSync(folderOf(id),{recursive:true,force:true,maxRetries:10,retryDelay:100})}catch{}}
- return {ready,dataReady,create,list,read,write,resolve,installPackage,runPython,remove,validId,get packageNote(){return packageNote()},limits}
+ // A task's checkpoint, saved after each round beside its files (not in work/, so the agent does not see it): a run
+ // that stopped can continue from it while the workspace lasts.
+ function saveState(id,state){try{fs.writeFileSync(path.join(folderOf(id),'tmp','checkpoint.json'),JSON.stringify(state))}catch{}}
+ function loadState(id){try{return JSON.parse(fs.readFileSync(path.join(folderOf(id),'tmp','checkpoint.json'),'utf8'))}catch{return null}}
+ return {ready,dataReady,create,list,read,write,resolve,installPackage,runPython,remove,validId,saveState,loadState,get packageNote(){return packageNote()},limits}
 }
-if(typeof module!=='undefined')module.exports={sandboxPins,sandboxRuntime,installSandbox,agentWorkspaces,pythonVersion,versionMatches,markerMatches,dataEnginePins,unzipEntry,dataEngine,installDataEngine,dataEngineRunner,dataExtras}
+if(typeof module!=='undefined')module.exports={sandboxPins,sandboxRuntime,runScript,installSandbox,agentWorkspaces,pythonVersion,versionMatches,markerMatches,dataEnginePins,unzipEntry,dataEngine,installDataEngine,dataEngineRunner,dataExtras}

@@ -20,6 +20,31 @@
     "input": "Brief me on Spotify.",
     "match": "Contains",
     "expected": "Spotify"
+   },
+   {
+    "input": "Brief me on what’s new with Nvidia this week.",
+    "match": "AI judge",
+    "expected": "A brief under 300 words with an overview, dated items under What’s new and a Why it matters section, naming the source of each fact."
+   },
+   {
+    "input": "What is happening in the European electric vehicle market?",
+    "match": "AI judge",
+    "expected": "A short brief with dated recent developments and their sources, and a note on anything it could not confirm."
+   },
+   {
+    "input": "Brief me on Mistral AI.",
+    "match": "AI judge",
+    "expected": "An overview of the company with recent dated news and sources, under 300 words."
+   },
+   {
+    "input": "What are the latest developments in the coffee market?",
+    "match": "AI judge",
+    "expected": "Covers recent price or supply news with dates and sources and says why it matters."
+   },
+   {
+    "input": "Brief me on Zyxlonic Holdings Ltd.",
+    "match": "AI judge",
+    "expected": "Says it could not find or confirm information about this company instead of inventing facts."
    }
   ]
  }

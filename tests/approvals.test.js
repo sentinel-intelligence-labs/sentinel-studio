@@ -136,3 +136,31 @@ test('a deployed agent asks the chat to allow a tool that changes data, and Full
   url=await serve({approvals:'Full access'})
   assert.equal((await (await fetch(url+'/chat',{method:'POST',headers,body:JSON.stringify({message:'quiet'})})).json()).answer,'QUIET')
 })
+
+test('Always allow and Never allow rules refine the Approvals setting',async()=>{
+  const asked=[],ask=async r=>{asked.push(r.command);return false}
+  const rules={allow:['git status','Send email'],deny:['git push','Remove-Item']}
+  const ask1=createWorkflow.actionApproval({mode:'Ask for approval',ask,rules})
+  assert.equal(await ask1({shell:'PowerShell',command:'git status -s'}),true)
+  assert.equal(await ask1({shell:'tool',command:'Send email\nto: sam@example.com'}),true)
+  assert.equal(await ask1({shell:'PowerShell',command:'git statusx'}),false)
+  assert.deepEqual(asked,['git statusx'])
+  // Never allow applies with Full access too; using the screen is never allowed by a rule.
+  const full=createWorkflow.actionApproval({mode:'Full access',rules})
+  assert.equal(await full({shell:'Bash',command:'git push --force'}),false)
+  assert.equal(await full({shell:'Bash',command:'git pull'}),true)
+  const screen=createWorkflow.actionApproval({mode:'Ask for approval',ask:async()=>'unattended',rules:{allow:['See this screen']}})
+  assert.equal(await screen({shell:'computer',command:'See this screen and use the mouse'}),'unattended')
+  assert.deepEqual(createWorkflow.approvalRules({allow:[' a  b ','a b',''],deny:'x'}),{allow:['a b'],deny:[]})
+  assert.throws(()=>createWorkflow(project({approvalRules:{allow:'x'}})).plan(),/approval rules/)
+})
+
+test('Allow for this chat covers the same tool, browser step or program and subcommand',()=>{
+  const key=createWorkflow.approvalKey
+  assert.equal(key({shell:'PowerShell',command:'git status -s'}),'git status')
+  assert.equal(key({shell:'Bash',command:'ls -la /tmp'}),'ls')
+  assert.equal(key({shell:'tool',command:'Send email\nto: a'}),'Send email')
+  assert.equal(key({shell:'browser',command:'Click "Pay" on shop.example\nCard: x'}),'Click "Pay" on shop.example')
+  assert.equal(key({shell:'computer',command:'See this screen'}),'')
+  assert.equal(key({shell:'question',command:'Which?'}),'')
+})

@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {execFile}=require('node:child_process')
 const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Tavily','GitHub','Telegram','Slack bot','Slack app']
 // Connection secrets for API tools and actions use conn:NAME, for example conn:SLACK_SUPPORT.
-const allowed=name=>names.includes(name)||typeof name==='string'&&/^(conn|mcp|mcpenv|model|db|acct|imap):[A-Z0-9_]{1,40}$/.test(name)
+const allowed=name=>names.includes(name)||typeof name==='string'&&/^(conn|mcp|mcpenv|mcpauth|model|db|acct|imap):[A-Z0-9_]{1,40}$/.test(name)
 // DPAPI through PowerShell. Values travel over stdin, never on the command line.
 function dpapi(mode,values){
  const script='$ErrorActionPreference="Stop";Add-Type -AssemblyName System.Security;'+
@@ -96,7 +96,9 @@ function keyStore(dir,platform=process.platform,protect=protection(platform,dir)
      if(!allowed(name))throw Error('Choose a supported provider.')
      if(action==='save'){
        // An MCP server's variables are KEY=value lines; every other secret is a single value without spaces.
-       if(name.startsWith('mcpenv:')){if(typeof key!=='string'||!key.trim()||key.length>8000)throw Error('Enter up to 8,000 characters of variables.')}
+       // An MCP sign-in: its tokens and client as one line of JSON.
+       if(name.startsWith('mcpauth:')){if(typeof key!=='string'||key.length>16000||/[\r\n]/.test(key)||!(()=>{try{return typeof JSON.parse(key)==='object'}catch{return false}})())throw Error('Sign in to the MCP server again.')}
+       else if(name.startsWith('mcpenv:')){if(typeof key!=='string'||!key.trim()||key.length>8000)throw Error('Enter up to 8,000 characters of variables.')}
        // A database connection string, or a SQLite file path, which may contain spaces.
        else if(name.startsWith('db:')){if(typeof key!=='string'||!key.trim()||key.length>4000||/[\r\n]/.test(key))throw Error('Paste the connection string on one line.')}
        else if(typeof key!=='string'||!key.trim()||key.length>(/^(conn|mcp|model|acct):/.test(name)?4000:500)||/\s/.test(key.trim()))throw Error(/^(conn|mcp|model|acct):/.test(name)?'Paste a single secret without spaces.':'Paste a single provider key.')

@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.monday/monday.com",
+ "title": "monday.com",
+ "description": "Boards, items and updates in monday.com.",
+ "version": "1.0.0",
+ "websiteUrl": "https://monday.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.monday.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Project management"
+  }
+ }
+}

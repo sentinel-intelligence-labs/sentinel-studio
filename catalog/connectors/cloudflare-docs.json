@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.cloudflare.mcp/docs",
+ "title": "Cloudflare docs",
+ "description": "Search Cloudflare’s developer documentation. No sign-in.",
+ "version": "1.0.0",
+ "websiteUrl": "https://developers.cloudflare.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://docs.mcp.cloudflare.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Developer"
+  }
+ }
+}

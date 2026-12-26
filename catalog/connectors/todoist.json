@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.todoist/mcp",
+ "title": "Todoist",
+ "description": "Tasks, projects and due dates in Todoist.",
+ "version": "1.0.0",
+ "websiteUrl": "https://todoist.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://ai.todoist.net/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Project management"
+  }
+ }
+}

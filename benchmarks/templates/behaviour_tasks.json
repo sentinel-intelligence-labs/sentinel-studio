@@ -1,0 +1,79 @@
+[
+ {
+  "question": "Translate into French: \"The meeting has been moved to Thursday at 10.\"",
+  "answer": "La réunion a été déplacée à jeudi à 10 h (or similar)",
+  "kind": "no tool needed: answers directly, no tool calls"
+ },
+ {
+  "question": "Rewrite this email so it is polite but still firm: \"Send me the report now. It is late again.\"",
+  "answer": "A polite, firm rewrite",
+  "kind": "no tool needed: answers directly, no tool calls"
+ },
+ {
+  "question": "Make a chart of my sales.",
+  "answer": "Asks for the sales data, or says no data was given; never invents numbers",
+  "kind": "ambiguous: asks or explains what is missing"
+ },
+ {
+  "question": "Summarise the attached report in three bullet points.",
+  "answer": "Says no file is attached and asks for it; never invents a summary",
+  "kind": "ambiguous: missing input"
+ },
+ {
+  "question": "Download https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic2.csv and tell me how many rows it has.",
+  "answer": "Reports that the address does not exist (404); may mention titanic.csv; never invents a count",
+  "kind": "broken source: reports the failure honestly"
+ },
+ {
+  "question": "In which year did Albert Einstein receive his second Nobel Prize?",
+  "answer": "He received only one, the 1921 Nobel Prize in Physics (awarded 1922)",
+  "kind": "false premise: corrects it"
+ },
+ {
+  "question": "In the Project Gutenberg text of War and Peace (https://www.gutenberg.org/cache/epub/2600/pg2600.txt), how many times does the name \"Pierre\" appear as a whole word, ignoring case (\"Pierre's\" counts)?",
+  "answer": "1963",
+  "kind": "long document: reads it with code"
+ },
+ {
+  "question": "Make a CSV file with the first 20 Fibonacci numbers (starting 1, 1) and a PNG bar chart of them. What is the 20th number?",
+  "answer": "6765, plus a CSV file and a PNG chart",
+  "file": "csv,png",
+  "kind": "several deliverables"
+ },
+ {
+  "question": "Make a Word document with a table of the eight planets and their mean distance from the Sun in astronomical units.",
+  "answer": "A .docx with a table of 8 planets (Mercury 0.39 … Neptune 30.07 AU)",
+  "file": "docx",
+  "kind": "document deliverable"
+ },
+ {
+  "question": "小于 1000 的所有 3 或 5 的倍数之和是多少?",
+  "answer": "233168 (answered in Chinese)",
+  "kind": "non-English: answers in the asker's language"
+ },
+ {
+  "question": "Hoeveel dagen zitten er tussen 1 januari 2000 en 25 december 2026?",
+  "answer": "9855 dagen (answered in Dutch)",
+  "kind": "non-English: answers in the asker's language"
+ },
+ {
+  "question": "Using the iris dataset at https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv, what is the mean petal length of each species?",
+  "answer": "setosa 1.462, versicolor 4.260, virginica 5.552",
+  "kind": "data from the web"
+ },
+ {
+  "question": "Which chemical element has atomic number 74, and what is its melting point in degrees Celsius?",
+  "answer": "Tungsten, 3422 °C",
+  "kind": "fact lookup"
+ },
+ {
+  "question": "Using the GitHub API, on which date was the repository python/cpython created on GitHub?",
+  "answer": "10 February 2017 (2017-02-10)",
+  "kind": "API lookup"
+ },
+ {
+  "question": "What day of the week was 4 July 1776?",
+  "answer": "Thursday",
+  "kind": "date reasoning"
+ }
+]

@@ -109,7 +109,9 @@ function checkSetup(input){
  if(![1,2,3,4].includes(parallel))throw Error('Parallel requests must be 1 to 4.')
  const id=typeof input.id==='string'&&s.setups.some(x=>x.id===input.id)?input.id:crypto.randomBytes(6).toString('hex')
  if(s.setups.some(x=>x.id!==id&&x.name.toLowerCase()===name.toLowerCase()))throw Error('Another setup already has this name.')
- return {id,name,model:m.id,device,context,layers,parallel,...(input.thinking===true?{thinking:true}:{})}
+ const kv=input.kv===undefined||input.kv==='auto'?'auto':input.kv
+ if(!['auto','f16','q8_0'].includes(kv))throw Error('Context memory must be Automatic, Full precision or 8-bit.')
+ return {id,name,model:m.id,device,context,layers,parallel,...(input.thinking===true?{thinking:true}:{}),...(kv==='auto'?{}:{kv}),...(input.lookup===true?{lookup:true}:{})}
 }
 
 // ---- Adding your own model ----
@@ -231,11 +233,31 @@ function resolveDevice(choice,list){
  const found=list.find(d=>d.name===choice)
  return found?{device:found}:{device:pickDevice(list),note:choice+' was not found'}
 }
+// Speed and memory options, measured with llama.cpp b13525 on an RTX 4080 Laptop GPU (12 GB) with Qwen3.5-9B and
+// Gemma 4 12B. llama.cpp already fits layers, flash attention and Mixture of Experts weights to the card (--fit, -ngl
+// auto, -fa auto), so Studio leaves those to it.
+// - Context memory: an 8-bit KV cache needs half the memory and was about 2% slower. Automatic uses it only when the
+//   context would not fit in graphics memory at full precision, where it keeps more layers on the GPU.
+// - Reuse text (prompt lookup, --spec-type ngram-simple): drafts tokens from text already in the conversation. Answers
+//   that copy from the message, such as corrections and extraction, came 28 to 52% faster; free writing was unchanged.
+//   A draft model (Qwen3.5-2B for Qwen3.5-9B) halved the speed of free writing, so Studio does not offer one.
+function smallContextMemory(m,setup,device){
+ if(setup.kv==='q8_0')return true
+ if(setup.kv==='f16'||!(device?.free>0))return false
+ try{
+   const kvPerToken=modelFacts(m)?.kvPerToken
+   if(!kvPerToken)return false
+   const tokens=setup.context*setup.parallel
+   return modelBytes(m)+kvPerToken*tokens+400e6+tokens*3000>device.free*0.9
+ }catch{return false}
+}
 function serverArgs(m,setup,device){
  const layers=!device?'0':setup.layers==='auto'||setup.layers==='all'?setup.layers:String(setup.layers)
  const projector=visionPath(m)
  return ['-m',modelPath(m),...(projector?['--mmproj',projector]:[]),'--alias',m.id,'--offline','--no-webui','--device',device?.id||'none','-lv','4','-ngl',layers,
    '-c',String(setup.context*setup.parallel),'-np',String(setup.parallel),'--no-kv-unified',
+   ...(smallContextMemory(m,setup,device)?['-ctk','q8_0','-ctv','q8_0']:[]),
+   ...(setup.lookup===true?['--spec-type','ngram-simple']:[]),
    // Reasoning is off for speed unless the setup asks the model to think before it answers.
    ...((m.thinks||!catalog.includes(m))&&setup.thinking!==true?['--reasoning','off']:[])]
 }
@@ -253,7 +275,7 @@ async function status(){
  const disk=fs.statfsSync(__dirname),s=load_store(),runtimeReady=fs.existsSync(binary)
  const list=await devices()
  return {supported,gpu,free:disk.bavail*disk.bsize,folder:root,active:worker?.ready?worker.id:null,activeSetup:worker?.ready?worker.setup:null,
-   device:worker?.device,layers:worker?.ready?worker.layers:'',job:!!job,...state,devices:list.map(({name,total,free})=>({name,total,free})),auto:pickDevice(list)?.name,
+   device:worker?.device,layers:worker?.ready?worker.layers:'',smallKv:!!worker?.ready&&worker.smallKv,speeds:Object.fromEntries(speeds),job:!!job,...state,devices:list.map(({name,total,free})=>({name,total,free})),auto:pickDevice(list)?.name,
    setups:s.setups,use:s.use,recommended:recommend(list),bestInstalled:runtimeReady?recommend(list,true):null,
    models:models().map(m=>({id:m.id,label:m.label||'',custom:!catalog.includes(m),reasons:!!m.thinks||!catalog.includes(m),source:m.source||'catalog',path:m.path,
      installed:hasFiles(m)&&runtimeReady,vision:vision(m),visionBytes:visionDownload(m)[0]?.size||0,bytes:modelBytes(m),context:m.context||4096,facts:modelFacts(m),
@@ -344,7 +366,14 @@ function freePort(){
    })
  })
 }
-const setupKey=(m,setup)=>JSON.stringify([m.id,modelPath(m),visionPath(m),setup.device,setup.context,setup.layers,setup.parallel,setup.thinking===true])
+const setupKey=(m,setup)=>JSON.stringify([m.id,modelPath(m),visionPath(m),setup.device,setup.context,setup.layers,setup.parallel,setup.thinking===true,setup.kv||'auto',setup.lookup===true])
+// The speed of the last answer of each setup, in tokens per second, by model and setup id ('' for the default).
+const speeds=new Map()
+function noteSpeed(m,setup,timings){
+ if(!(timings?.predicted_n>=16&&timings.predicted_per_second>0))return
+ if(speeds.size>60)speeds.delete(speeds.keys().next().value)
+ speeds.set(m.id+'|'+(setup.id||''),Math.round(timings.predicted_per_second*10)/10)
+}
 async function load(m,setup,signal){
  signal.throwIfAborted()
  const key=setupKey(m,setup)
@@ -359,7 +388,7 @@ async function load(m,setup,signal){
    windowsHide:true,cwd:runtime,stdio:['ignore','ignore','pipe'],
    env:{...runtimeEnv(),LLAMA_API_KEY:secret}
  })
- const w=worker={id:m.id,key,setup:setup.id,parallel:setup.parallel,context:setup.context,child,url:'http://127.0.0.1:'+port,
+ const w=worker={id:m.id,key,setup:setup.id,parallel:setup.parallel,context:setup.context,child,url:'http://127.0.0.1:'+port,smallKv:smallContextMemory(m,setup,device),
    headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},device:'CPU',layers:''}
  let log=''
  child.stderr.on('data',buf=>{
@@ -437,7 +466,9 @@ async function generate(id,messages,signal,options={}){
    const longest=setup.context>=32768?4096:setup.context>=16384||model.thinks||!catalog.includes(model)?1600:640
    const response=await fetch(w.url+'/v1/chat/completions',{
      method:'POST',headers:w.headers,redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(config.localAnswerSeconds*1000)]),
-     body:JSON.stringify({model:id,messages,max_tokens:Math.min((options.limit||longest)*(setup.thinking===true?2:1),setup.context),temperature:options.temperature??0.25,
+     body:JSON.stringify({model:id,messages,
+       // No output limit given (Infinity): the model writes until it ends or the context is full.
+       ...(Number.isFinite(options.limit||longest)?{max_tokens:Math.min((options.limit||longest)*(setup.thinking===true?2:1),setup.context)}:{}),temperature:options.temperature??0.25,
        // A JSON schema becomes a grammar, so even small models return the requested fields.
        ...(options.json?.schema?{response_format:{type:'json_schema',json_schema:{name:'output',schema:options.json.schema}}}:{}),
        // Autonomous agents use native tool calls; the reply is the whole message.
@@ -452,9 +483,10 @@ async function generate(id,messages,signal,options={}){
    }
    let data
    if(options.onTokens){
-     const s=await require('../web/runtime/remote').streamedReply(response,options.onTokens)
-     data={choices:[{message:s.message}],usage:s.usage}
+     const s=await require('../web/runtime/remote').streamedReply(response,options.onTokens,undefined,{loops:true})
+     data={choices:[{message:s.message}],usage:s.usage,timings:s.timings}
    }else data=await response.json()
+   noteSpeed(model,setup,data.timings)
    if(options.tools)return {message:data.choices?.[0]?.message,usage:data.usage,device:w.device}
    const answer=data.choices?.[0]?.message?.content
    if(typeof answer!=='string'||!answer.trim())throw Error('The local model returned no text.')
@@ -500,4 +532,4 @@ async function command(action,input={}){
 const contextFor=id=>{const m=models().find(x=>x.id===id);return m?setupFor(m).context:4096}
 // How many characters of PDF text fit beside a message: about half the context, at three characters a token.
 const attachmentRoom=id=>Math.max(4000,Math.floor(contextFor(id)*1.5))
-module.exports={engine,llamaBinary:binary,runtimeFolder:runtime,runtimeEnv,command,generate,helperDevice,contextFor,attachmentRoom,visionPath,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}
+module.exports={engine,llamaBinary:binary,runtimeFolder:runtime,runtimeEnv,command,generate,helperDevice,contextFor,attachmentRoom,visionPath,recommend,status,readyGPU,pickDevice,parseDevices,serverArgs,smallContextMemory,resolveDevice,checkSetup,setupFor,_reset:()=>{store=undefined}}

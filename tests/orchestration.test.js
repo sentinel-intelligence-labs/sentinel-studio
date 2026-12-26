@@ -129,7 +129,7 @@ test('failed lookups become observations and loop settings are validated',async(
    generate:async r=>{if(r.tools){turn++;assert.deepEqual(r.tools[0].params.map(p=>p.name),['city','day']);return turn===1?JSON.stringify({calls:[{tool:1,query:'x',args:{city:'Oslo',day:'Monday'}}]}):'{"calls":[]}'}return 'answer from '+r.passages}}))
  assert.deepEqual(requests,[{city:'Oslo',day:'Monday'}])
  assert.match(out.answer,/Tool error · Server said no/)
- for(const [k,v,msg] of [['calls','31',/1 to 30/],['parallel','11',/parallel/],['observe','50',/observation/]]){
+ for(const [k,v,msg] of [['calls','2.5',/whole number of tool calls/],['parallel','11',/parallel/],['observe','50',/observation/]]){
    const bad=structuredClone(g);bad.nodes[1][k]=v
    assert.throws(()=>createWorkflow(bad).plan(),msg)
  }

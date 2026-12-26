@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.supabase/mcp",
+ "title": "Supabase",
+ "description": "Manage Supabase projects, databases and functions.",
+ "version": "1.0.0",
+ "websiteUrl": "https://supabase.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.supabase.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Developer"
+  }
+ }
+}

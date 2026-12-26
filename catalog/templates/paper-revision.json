@@ -23,6 +23,31 @@
     "input": "Revise this: The proposed method is the best in the world. It was tested on 40 homes and reduced the mean error from 12.4\\% to 9.1\\% \\cite{Example2024}.",
     "match": "In order",
     "expected": "Main problems\nRevised text\nChanges\nAuthors to confirm\nJournal requirements\nNot checked"
+   },
+   {
+    "input": "Journal guidelines: abstracts have at most 200 words, are one paragraph and contain no citations.\n\nAbstract. Heat pumps make the load of homes hard to predict. Nobody has studied how to forecast it. This paper proposes a hybrid neural network that solves this problem completely. We tested it on data from 40 homes over one winter. The mean error falls from 12.4\\% with the baseline \\cite{Example2024} to 9.1\\%, which is an improvement of 36\\%. The method will therefore work for any building in Europe.",
+    "match": "AI judge",
+    "expected": "Flags the overclaims (nobody has studied it, solves it completely, works for any building), the citation that the guidelines forbid, and the wrong improvement figure (12.4% to 9.1% is about 26.6%, not 36%)."
+   },
+   {
+    "input": "Introduction. Deep learning is very popular. Many people use it. In this paper we use it for crop yield prediction, which is important.",
+    "match": "AI judge",
+    "expected": "Points out the vague opening, the missing research gap and the missing contribution, and suggests concrete rewrites."
+   },
+   {
+    "input": "Results. Our model is significantly better than the baseline (accuracy 81% vs 79%).",
+    "match": "AI judge",
+    "expected": "Notes that significant needs a statistical test or should be softened, and asks for the test or variance."
+   },
+   {
+    "input": "Conclusion. We proved that social media causes depression in teenagers, based on a survey of 120 students.",
+    "match": "AI judge",
+    "expected": "Flags the causal claim from a small cross-sectional survey and suggests wording about association."
+   },
+   {
+    "input": "Methods. We collected data and then analysed it with standard methods.",
+    "match": "AI judge",
+    "expected": "Says the methods lack the detail needed to reproduce the study and lists what to add."
    }
   ]
  }

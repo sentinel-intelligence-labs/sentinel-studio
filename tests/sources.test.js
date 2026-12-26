@@ -66,3 +66,11 @@ test('a partial sync keeps the snapshot, a complete sync honors deletions and pr
   data.files=[]
   await assert.rejects(context.syncSource(block,source),/No readable passages/)
 })
+
+test('the folder picker returns the chosen folder, nothing when cancelled, and asks for a typed path without a picker',async()=>{
+  const {pickFolder}=require('../backend/sources')
+  const node=process.execPath
+  assert.equal(await pickFolder(undefined,[['no-such-picker-program',[]],[node,['-e','process.stdout.write("C:\\\\Docs\\\\Policies\\n")']]]),'C:\\Docs\\Policies')
+  assert.equal(await pickFolder(undefined,[[node,['-e','']]]),null)
+  await assert.rejects(pickFolder(undefined,[['no-such-picker-program',[]]]),/Type the folder path/)
+})

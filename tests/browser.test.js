@@ -96,7 +96,7 @@ test('an autonomous agent with a browser gets its tools and is told to treat pag
 })
 
 test('a package whose agent uses a browser installs Chromium and explains it',()=>{
-  const project={name:'Shopper',nodes:[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Shopper',model:'gpt-4.1',toolMode:'Autonomous',code:false,extensions:{specialists:0,depth:1,packages:'',sources:'',github:false,browser:true}},{id:'o',type:'output',name:'Out'}],edges:[['i','a'],['a','o']]}
+  const project={name:'Shopper',nodes:[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Shopper',model:'gpt-4.1',toolMode:'Autonomous',code:false,extensions:{specialists:0,depth:1,packages:'',browser:true}},{id:'o',type:'output',name:'Out'}],edges:[['i','a'],['a','o']]}
   const spec=remote.deploymentSpec(project)
   assert.equal(spec.project.nodes.find(n=>n.id==='a').extensions.browser,true)
   const files=builder()(spec,'x')

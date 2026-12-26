@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.neon/mcp",
+ "title": "Neon",
+ "description": "Manage Neon Postgres projects and run SQL.",
+ "version": "1.0.0",
+ "websiteUrl": "https://neon.tech",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.neon.tech/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Developer"
+  }
+ }
+}

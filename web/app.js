@@ -236,42 +236,50 @@ function bindRolePicker(box){
 function agentCard(n){
  const row=key=>{
    const label=key==='name'?'name':modelFor(n)===models[0]?'role label':'role'
-   return '<span class="cardLabel" title="'+esc(n[key])+'">'+esc(n[key]||'Add '+label)+'</span><button class="quickEdit" data-edit="'+key+'" title="Edit '+label+'" aria-label="Edit '+label+' for '+esc(n.name)+'">'+icon('Pencil',14)+'</button>'
+   return '<span class="cardLabel" data-edit="'+key+'" title="'+esc(editHint(n[key],key))+'">'+esc(n[key]||'Add '+label)+'</span>'
  }
  return (attached(n.id).some(concealed)?'<button class="resourceCount" title="Show attached resources">'+attached(n.id).length+' linked</button>':'')+'<div class="nodeTop">'+badge('agent',24)+row('name')+'</div><div class="summary">'+row('role')+'</div>'+agentFooter(n)
 }
-function inlineEdit(button){
+// Names are renamed the same way everywhere, in tabs and on blocks: double-click the name and type. Enter or
+// clicking away saves; Escape cancels.
+function editHint(value,key){return (value?value+' · ':'')+(key==='name'?'Double-click to rename':'Double-click to edit')}
+function editInPlace(label,{value,name,maxLength,multiline,commit}){
+ const input=document.createElement(multiline?'textarea':'input')
+ input.className='cardField'
+ input.setAttribute('aria-label',name)
+ if(maxLength)input.maxLength=maxLength
+ input.value=value
+ if(!multiline)input.size=Math.max(4,value.length+1)
+ label.replaceWith(input)
+ let cancelled=false
+ input.onkeydown=e=>{
+   e.stopPropagation()
+   if(e.isComposing)return
+   if(e.key==='Escape'){e.preventDefault();cancelled=true;input.blur()}
+   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();input.blur()}
+ }
+ input.oninput=()=>{if(!multiline)input.size=Math.max(4,input.value.length+1)}
+ input.onpointerdown=input.onclick=input.ondblclick=e=>e.stopPropagation()
+ input.onblur=()=>{input.replaceWith(label);if(!cancelled)commit(input.value)}
+ input.focus({preventScroll:true});input.select()
+}
+function inlineEdit(label){
+ const id=label.closest('.node').dataset.id,key=label.dataset.edit
  if(mode==='run'){
-   const id=button.closest('.node').dataset.id,key=button.dataset.edit
    show(id)
    return inlineEdit($('n'+id).querySelector('[data-edit='+key+']'))
  }
- const n=node(button.closest('.node').dataset.id),key=button.dataset.edit
- const label=button.previousElementSibling
- const input=document.createElement(key==='role'&&n.role.includes('\n')?'textarea':'input')
- input.className='cardField'
- input.setAttribute('aria-label','Agent '+key)
- if(key==='name')input.maxLength=60
- input.value=n[key]
- label.replaceWith(input)
- input.onkeydown=e=>{
-   if(e.isComposing)return
-   if(e.key==='Escape'){input.value=n[key];input.blur()}
-   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();input.blur()}
- }
- input.onblur=()=>{
-   const value=key==='name'?input.value.trim()||n.name||'Agent':input.value
-   if(value!==n[key]){
-     checkpoint()
-     n[key]=value
-     label.textContent=value||'Add '+key;label.title=value
-     const field=$('settings').querySelector('[data-key="'+key+'"]')
-     if(selected===n.id&&field)field.value=value
-     save(false)
-   }
-   input.replaceWith(label)
- }
- input.focus({preventScroll:true});input.select()
+ const n=node(id)
+ editInPlace(label,{value:n[key]||'',name:(n.type==='agent'?'Agent ':'Block ')+key,maxLength:key==='name'?60:0,multiline:key==='role'&&String(n.role||'').includes('\n'),commit:raw=>{
+   const value=key==='name'?raw.trim()||n.name||'Agent':raw
+   if(value===n[key])return
+   checkpoint()
+   n[key]=value
+   label.textContent=value||(key==='value'?'Add text':'Add '+key);label.title=editHint(value,key)
+   const field=$('settings').querySelector('[data-key="'+key+'"]')
+   if(selected===n.id&&field)field.value=value
+   save(false)
+ }})
 }
 function draw(){
  refreshCanvasActions()
@@ -283,9 +291,10 @@ function draw(){
    return '<div class="node folded" style="left:'+n.x+'px;top:'+n.y+'px;width:'+width(n)+'px" id="n'+n.id+'"><button class="fold" data-expand="'+n.id+'">'+icon('Layers')+esc(n.foldName)+' · '+group.members.length+'</button><div class="summary">Click to expand</div></div>'
  }
  let k=n.type
- let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(n.value.trim().split(/\n\s*\n/).length):'Add text or files'):k==='memory'?(n.facts?'Whole conversation · remembers facts':'Whole conversation · compacted to fit'):k==='action'?(n.value==='Email'?'Email to '+(n.to||'· add recipients'):n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection'):n.value
+ let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(passageCount(n)):'Add text or files'):k==='memory'?(n.facts?'Whole conversation · remembers facts':'Whole conversation · compacted to fit'):k==='action'?(n.value==='Email'?'Email to '+(n.to||'· add recipients'):n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection'):n.value
  return `<div id="n${n.id}" data-id="${n.id}" class="node ${k} ${selected===n.id?'selected':''}" style="left:${n.x}px;top:${n.y}px;width:${width(n)}px">`+
- (k==='note'?esc(n.value):k==='agent'?agentCard(n):`<div class="nodeTop">${badge(k,21)}<strong>${esc(n.name)}</strong></div><div class="summary">${esc(desc)}</div>`)+
+ (k==='note'?esc(n.value):k==='agent'?agentCard(n):`<div class="nodeTop">${badge(k,21)}<strong data-edit="name" title="${esc(editHint(n.name,'name'))}">${esc(n.name)}</strong></div>`+(['input','output'].includes(k)&&!graph.reviewKit?`<div class="summary"><span data-edit="value" title="${esc(editHint(n.value,'value'))}">${esc(desc)}</span></div>`:`<div class="summary">${esc(desc)}</div>`))+
+ (mode==='edit'?'<button class="nodeDelete" title="Delete" aria-label="Delete '+esc(n.name)+'">'+icon('X',13)+'</button>':'')+
  (selected===n.id&&mode==='edit'&&(flowType(n)||n.type==='input')&&(n.type==='decision'||!graph.edges.some(([a,b])=>a===n.id&&!config(node(b))&&node(b)?.type!=='note'))?'<button class="insertStep" title="Add next step" aria-label="Add next step">'+icon('Plus',16)+'</button>':'')+
  Object.entries(ports(n)).map(([p,[x,y]])=>`<button class="port ${link?.id===n.id&&link.port===p?'ready':''}" data-port="${p}" style="left:${100*x}%;top:${100*y}%" title="${config(n)?"Connect to an agent":{in:"Connect the step before",out:"Connect the next step",base:"Connect knowledge, memory, tools or skills",top:"Connect knowledge, memory, tools or skills"}[p]}"></button>`).join('')+'</div>'
  }).join('')
@@ -298,6 +307,7 @@ function draw(){
    }
  })
  $('nodes').querySelectorAll('.insertStep').forEach(b=>b.onclick=()=>insertStep(node(b.closest('.node').dataset.id)))
+ $('nodes').querySelectorAll('.nodeDelete').forEach(b=>b.onclick=()=>remove(b.closest('.node').dataset.id))
  $('nodes').querySelectorAll('[data-expand]').forEach(b=>b.onclick=()=>expandGroup(node(b.dataset.expand)))
  $('nodes').querySelectorAll('.node.agent').forEach(card=>{
    const count=card.querySelector('.resourceCount')
@@ -311,7 +321,6 @@ function draw(){
      $('settings').querySelector('[data-key=name]').focus()
    }
  })
- $('nodes').querySelectorAll('.quickEdit').forEach(b=>b.onclick=()=>inlineEdit(b))
  $('nodes').querySelectorAll('.quickModel').forEach(b=>b.onclick=()=>{
    const agent=node(b.closest('.node').dataset.id)
    show(agent.id);modelLibrary(agent)
@@ -339,7 +348,8 @@ function add(type,p,source,action,definition){
    if(type==='skill'||type==='tool'){
      const skill=type==='skill'
      const names=skill?textSkills.filter(v=>v!=='Markdown instructions'):actions.filter(v=>!textSkills.includes(v))
-     dialog(skill?'Skills':'Tools','<p>'+(skill?'Skills are instructions an agent follows when they fit the task.':'Tools give agents actions they can use during a run.')+'</p>'+(skill?'<button id="browseSkills" class="primary full">'+icon('Library',16)+'Skills in the library</button><div class="skillStarts"><button id="newBlock" class="outline">'+icon('Plus',16)+'Write a skill</button><button id="importSkillFile" class="outline">'+icon('Upload',16)+'Import SKILL.md…</button></div><input type="file" id="skillFile" accept=".md,.txt,text/markdown" hidden><h3 class="toolHeading">Text steps</h3><p class="hint">Change the text before it reaches the model.</p>':toolSources())+'<div class="choiceGrid">'+names.map((name,i)=>'<button class="choice" data-tool="'+i+'">'+icon(skill?'BookOpen':'Wrench')+'<span>'+esc(name)+'</span></button>').join('')+'</div>')
+     dialog(skill?'Skills':'Tools','<p>'+(skill?'Skills are instructions an agent follows when they fit the task.':'Tools give agents actions they can use during a run.')+'</p>'+(skill?'<button id="browseSkills" class="primary full">'+icon('Library',16)+'Skills in the library</button><div class="skillStarts"><button id="newBlock" class="outline">'+icon('Plus',16)+'Write a skill</button><button id="importSkillFile" class="outline">'+icon('Upload',16)+'Import SKILL.md…</button><button id="skillFromLink" class="outline">'+icon('ArrowUpRight',16)+'From a link…</button></div><input type="file" id="skillFile" accept=".md,.txt,text/markdown" hidden>'+
+       '<form id="skillLinkBox" hidden><label class="field">Link to a SKILL.md, a GitHub folder or a JSON list of skills<span class="flex"><input id="skillLink" type="url" maxlength="2000" placeholder="https://github.com/anthropics/skills"><button class="primary" id="getSkillLink">Get</button></span></label><p role="alert" class="danger" id="skillLinkIssue"></p><div id="skillLinkList" class="choiceGrid"></div></form><h3 class="toolHeading">Text steps</h3><p class="hint">Change the text before it reaches the model.</p>':toolSources())+'<div class="choiceGrid">'+names.map((name,i)=>'<button class="choice" data-tool="'+i+'">'+icon(skill?'BookOpen':'Wrench')+'<span>'+esc(name)+'</span></button>').join('')+'</div>')
      $('newBlock').onclick=()=>{
        $('modal').close()
        if(skill)add('skill',p,null,null,{type:'skill',value:'Markdown instructions',name:'New skill',guide:''})
@@ -348,6 +358,20 @@ function add(type,p,source,action,definition){
      if(skill){
        $('browseSkills').onclick=()=>openLibrary('skill')
        $('importSkillFile').onclick=()=>$('skillFile').click()
+       // From a link: Studio reads the file, or lists the skills a GitHub folder or JSON list offers to pick from.
+       const fromLink=async address=>{
+         $('skillLinkIssue').textContent='';$('getSkillLink').disabled=true
+         try{
+           const r=await fetch('/skill-link',{method:'POST',headers:studioHeaders(),body:JSON.stringify({address})}),data=await r.json()
+           if(!r.ok)throw Error(data.error||'Could not read this link.')
+           if(data.skill){const s=data.skill;$('modal').close();return add('skill',p,null,null,{type:'skill',value:'Markdown instructions',name:s.name,description:s.description,guide:s.guide})}
+           $('skillLinkList').innerHTML=data.skills.map((s,i)=>'<button type="button" class="choice" data-link="'+i+'" title="'+esc(s.description)+'">'+icon('BookOpen')+'<span translate="no">'+esc(s.name)+'</span></button>').join('')
+           $('skillLinkList').querySelectorAll('[data-link]').forEach(b=>b.onclick=()=>fromLink(data.skills[+b.dataset.link].url))
+         }catch(err){$('skillLinkIssue').textContent=err.message}
+         finally{$('getSkillLink').disabled=false}
+       }
+       $('skillFromLink').onclick=()=>{$('skillLinkBox').hidden=false;$('skillLink').focus()}
+       $('skillLinkBox').onsubmit=e=>{e.preventDefault();const v=$('skillLink').value.trim();if(v)fromLink(v)}
        $('skillFile').onchange=async e=>{
          const file=e.target.files[0]
          if(!file)return
@@ -385,6 +409,7 @@ function add(type,p,source,action,definition){
    const start=make('input',n.x-255,n.y+20),end=make('output',n.x+290,n.y+20)
    graph.nodes.push(start,end);graph.edges.push([start.id,n.id],[n.id,end.id])
  }
+ if(type==='knowledge'&&!source&&!definition&&meaningInstalled)n.search='meaning'
  graph.nodes.push(n)
  if(source?.type==='agent'){
    for(const resource of attached(source.id)){
@@ -436,7 +461,7 @@ function library(){
  let q=$('filter').value.toLowerCase()
  $('items').innerHTML=Object.entries(categories).map(([title,keys])=>{
  let list=keys.filter(k=>[types[k][0],...k==='tool'?actions.filter(x=>!textSkills.includes(x)):k==='skill'?textSkills:k==='knowledge'?['documents','files','PDF','notes','RAG']:k==='agent'?['AI','model','prompt','role']:k==='function'?['function','transform','code','scripts','Python','JavaScript']:[]].some(s=>s.toLowerCase().includes(q.trim())))
- return list.length?`<div class="category"><button class="group">${title}${icon('ChevronDown',15)}</button><div>${list.map(k=>`<button class="item ${!q.trim()&&['skill','function','memory','decision'].includes(k)?'advancedOnly':''}" draggable="true" data-type="${k}" title="${esc(purposes[k])}">${badge(k)}<span class="itemText"><span>${types[k][0]}</span><small>${purposes[k]}</small></span>${icon('GripVertical',15)}</button>`).join('')}</div></div>`:''
+ return list.length?`<div class="category"><button class="group">${title}${icon('ChevronDown',15)}</button><div>${list.map(k=>`<button class="item" draggable="true" data-type="${k}" title="${esc(purposes[k])}">${badge(k)}<span class="itemText"><span>${types[k][0]}</span><small>${purposes[k]}</small></span>${icon('GripVertical',15)}</button>`).join('')}</div></div>`:''
  }).join('')||'<p>No matching components.</p>'
  renderSaved(q)
  if($('myBlocks'))$('items').querySelector(':scope > p')?.remove()
@@ -477,8 +502,11 @@ $('canvas').onpointerdown=e=>{
  const line=e.target.closest('.wire')
  if(line){if(graph.edges[+line.dataset.edge].some(id=>folded(node(id))))return toast('Expand the group to edit connections.');connectionPanel(+line.dataset.edge);return}
  if(!n){drag={x:e.clientX-view.x,y:e.clientY-view.y,blank:true};return}
- drag={id,x:e.clientX,y:e.clientY,x0:n.x,y0:n.y,before:snapshot()}
+ drag={id,x:e.clientX,y:e.clientY,x0:n.x,y0:n.y,before:snapshot(),edit:e.target.closest('[data-edit]')?.dataset.edit}
 }
+// Selecting a block redraws the canvas, so the browser's dblclick never arrives; two quick clicks on the same name
+// count as a double-click here.
+let lastTap
 window.onpointermove=e=>{
  if(link)drawLines(point(e))
  if(!drag)return
@@ -496,7 +524,13 @@ window.onpointerup=e=>{
  }
  if(!drag)return
  let d=drag;drag=null;lastPanMoved=!!d.moved
- if(d.id){if(d.moved){checkpoint(d.before);save()}else show(d.id)}
+ if(d.id){
+   if(d.moved){checkpoint(d.before);save();return}
+   show(d.id)
+   const t=lastTap,now=Date.now()
+   lastTap={id:d.id,edit:d.edit,at:now}
+   if(d.edit&&t?.id===d.id&&t.edit===d.edit&&now-t.at<500){lastTap=null;const label=$('n'+d.id)?.querySelector('[data-edit='+d.edit+']');if(label)inlineEdit(label)}
+ }
  else if(d.blank&&!d.moved&&mode==='edit')show()
 }
 const heading=(title,extra='')=>`<div class="heading"><div class="flex">${extra}${title}</div><button title="Close" class="close">${icon('X')}</button></div>`
@@ -511,8 +545,14 @@ function closeRun(){
 }
 const dockedHeading=(title,extra='')=>`<div class="heading"><button title="Back to components" aria-label="Back to components" class="close back">${icon('ArrowLeft',18)}</button><div class="flex">${extra}${title}</div></div>`
 const field=(key,label,v,options,rows)=>{const [name,...tail]=String(label).split(' · '),note=tail.length?'<small>'+tail.join(' · ').replace(/^./,c=>c.toUpperCase()).replace(/[^.!?]$/,'$&.')+'</small>':'';return `<label class="field">${name}${options?`<select data-key="${key}">${options.map(s=>`<option ${s===v?'selected':''}>${esc(s)}</option>`).join('')}</select>`:rows?`<textarea data-key="${key}" rows="${rows}">${esc(v)}</textarea>`:`<input data-key="${key}" value="${esc(v)}" maxlength="60">`}${note}</label>`}
+// The agent's role is the second line of its card, so it sits under Name like every block's second line.
+function roleField(n){
+ return '<div class="field"><label for="detailRole">Role</label>'+rolePicker(n.role.includes('\n')||n.role.length>60?
+   `<textarea id="detailRole" data-key="role" rows="3">${esc(n.role)}</textarea>`:
+   `<input id="detailRole" data-key="role" autocomplete="off" value="${esc(n.role)}" placeholder="Type a role, such as Tax adviser">`)+'</div>'
+}
 function agentFields(n){
- return modelControl(n.model)+(modelFor(n)===models[0]?'<p class="modeHint">Choose an AI model so this agent can follow instructions and write answers.</p>':field('instructions','Instructions',n.instructions,null,4))
+ return roleField(n)+modelControl(n.model)+(modelFor(n)===models[0]?'<p class="modeHint">Choose an AI model so this agent can follow instructions and write answers.</p>':field('instructions','Instructions',n.instructions,null,4))
 }
 // Advanced settings of an agent, grouped. They render with the side panel and move into the Advanced settings
 // window while it is open, so every change saves and refreshes the same way.
@@ -520,19 +560,16 @@ function agentAdvanced(n){
  const ai=modelFor(n)!==models[0]
  const group=(title,body)=>body?'<section class="advGroup"><h3>'+title+'</h3>'+body+'</section>':''
  const check=(key,label,hint)=>'<label class="check"><input type="checkbox" data-block="'+key+'" '+(n[key]?'checked':'')+'><span>'+label+(hint?'<small>'+hint+'</small>':'')+'</span></label>'
- const role='<div class="field"><label for="detailRole">Role</label>'+rolePicker(n.role.includes('\n')||n.role.length>60?
-   `<textarea id="detailRole" data-key="role" rows="3">${esc(n.role)}</textarea>`:
-   `<input id="detailRole" data-key="role" autocomplete="off" value="${esc(n.role)}" placeholder="Type a role, such as Tax adviser">`)+'</div>'
- const rules=ai?field('systemPrompt','Rules for every reply',n.systemPrompt||'',null,3)+'<p class="hint">Every reply must meet these rules. The model checks its answer against them before sending.</p><button id="promptPreview" class="outline full" aria-expanded="false">Preview combined instructions</button><div id="promptBox" hidden><pre class="previewText" id="promptText"></pre><p class="hint">Retrieved content, conversation history and provider-specific reference guidance are added when you run.</p></div>':''
+ const rules=ai?field('systemPrompt','For every reply',n.systemPrompt||'',null,3)+'<p class="hint">Every reply must meet these rules. The model checks its answer against them before sending.</p><button id="promptPreview" class="outline full" aria-expanded="false">Preview combined instructions</button><div id="promptBox" hidden><pre class="previewText" id="promptText"></pre><p class="hint">Retrieved content, conversation history and provider-specific reference guidance are added when you run.</p></div>':''
  const json=n.output==='JSON'
  const answer=ai&&(json||n.requireEvidence||n.hideEvidence)?'<p class="hint">Clear a box to turn it off.</p>'+(json?'<label class="check"><input type="checkbox" id="namedFields" checked><span>Return named fields<small>Studio asks the model for these fields and checks the reply has each one. Later steps can use a field, and a Decision can route on it.</small></span></label>':'')+
    (json?'<label class="field">Fields<textarea data-key="schema" rows="5" placeholder="need_clarification (yes/no): true if the request is ambiguous&#10;topics (list): subtopics to research">'+esc(n.schema||'')+'</textarea><small>One per line: name (text, list, number or yes/no): description.</small></label>':'')+
    (n.requireEvidence?check('requireEvidence','Require a citation for document answers','Shows matching passages if the answer lacks a valid citation.'):'')+
    (n.hideEvidence?check('hideEvidence','Leave tool results out of the answer','For drafts such as emails. Runs still show them.'):''):''
  const team=n.behavior==='Supervisor'?behaviorFields(n)+(ai&&!n.noMemory?check('teamMemory','Share recent findings between specialists across turns'):''):''
- const model=ai?'<p class="hint">Leave blank for the provider’s defaults.</p><label class="field">Temperature<input type="number" min="0" max="2" step="0.1" data-key="temperature" value="'+esc(n.temperature)+'"><small>0 to 2.</small></label><label class="field">Max output tokens<input type="number" min="1" max="16384" data-key="limit" value="'+esc(n.limit)+'"><small>Up to 16384.</small></label>':''
+ const model=ai?'<p class="hint">Leave blank for the provider’s defaults.</p><label class="field">Temperature<input type="number" min="0" max="2" step="0.1" data-key="temperature" value="'+esc(n.temperature)+'"><small>0 to 2.</small></label><label class="field">Max output tokens<input type="number" min="1" max="16384" data-key="limit" value="'+esc(n.limit)+'"><small>Up to 16384.</small></label>'+(n.toolMode==='Autonomous'?'<label class="field">Helper model<select data-key="helperModel"><option value="">Same model</option>'+[...new Set([n.helperModel,...planningModels()])].filter(m=>m&&m!==models[0]&&provider(m)!=='On device').map(m=>'<option value="'+esc(m)+'"'+(n.helperModel===m?' selected':'')+'>'+esc(modelLabel(m))+'</option>').join('')+'</select><small>A cheaper model for summaries in long tasks and the Approve for me reviewer.</small></label>':''):''
  const limits=['noCloud','noOnline','noMemory'].some(k=>n[k])?'<p class="hint">Clear a box to lift it.</p>'+(n.noCloud?check('noCloud','Block cloud models'):'')+(n.noOnline?check('noOnline','Block online tools'):'')+(n.noMemory?check('noMemory','Disable chat memory'):''):''
- return group('Role and rules',role+rules)+group('Answer',answer)+group('Team',team)+group('Report',n.behavior==='Report'?behaviorFields(n):'')+
+ return group('Rules',rules)+group('Answer',answer)+group('Team',team)+group('Report',n.behavior==='Report'?behaviorFields(n):'')+
    (n.behavior==='Supervisor'?'':group('Repeat and failures',repeatFields(n,true)))+group('Model',model)+group('Restrictions',limits)
 }
 // The Advanced settings row: what is changed from the defaults, or what is there.
@@ -541,7 +578,7 @@ function advancedSummary(n){
  if(n.systemPrompt)on.push('Rules')
  if(n.each)on.push('Repeat for each item')
  if(Number(n.retries))on.push('Retries')
- return on.length?on.join(' · '):'Role, rules and model'
+ return on.length?on.join(' · '):'Rules, answer and team'
 }
 function openAdvanced(n){
  dialog('Advanced settings','<div id="advancedHost"></div>')
@@ -629,7 +666,7 @@ async function helperStatus(o){
    box.querySelector('[data-helper=cancel]').onclick=()=>ask('cancel').then(again)
    setTimeout(again,1000);return
  }
- if(m?.installed){box.innerHTML+='<p class="modeHint">'+esc(Name)+' is installed on this computer. Deployments on a server use '+o.deploy+'.</p>';return}
+ if(m?.installed){if(o.quiet)return;box.innerHTML+='<p class="modeHint">'+esc(Name)+' is installed on this computer. Deployments on a server use '+o.deploy+'.</p>';return}
  const left=m?.remaining||0,size=left>=1e9?Math.round(left/1e8)/10+' GB':Math.round(left/1e6)+' MB'
  box.innerHTML+=(m?.label?'<p class="modeHint">'+esc(m.label)+'</p>':'')+'<button class="outline full" data-helper="install">'+icon('Download',15)+'Install '+esc(o.name)+' · '+size+'</button>'
  box.querySelector('[data-helper=install]').onclick=()=>ask('install').then(r=>{if(r.error)toast(r.error);again()})
@@ -648,12 +685,15 @@ function imageStatus(n){
  helperStatus({box:'imageStatus',route:'/imagegen',body:{},name:'Z-Image Turbo',deploy:'LOCAL_IMAGE_URL',unsupported:'Z-Image Turbo is not available for this computer’s system. Choose OpenAI or Gemini.',
    model:s=>s.models?.[0],current:()=>!['OpenAI','Gemini'].includes(n.draw)})
 }
-// Search by meaning: the embedding and reranking models on this computer.
+// Search by meaning: the embedding and reranking models on this computer. Once they are installed, new knowledge
+// bases search by meaning too.
+let meaningInstalled=false
+if(location.protocol!=='file:')setTimeout(()=>fetch('/search',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'status'})}).then(r=>r.json()).then(s=>{meaningInstalled=!!s.installed}).catch(()=>{}),3000)
 function searchStatus(n){
  const box=$('searchStatus')
- if(box&&n.search!=='meaning'){box.innerHTML='<p class="modeHint">Finds passages that use the words of the question. By meaning also finds other wording and other languages.</p>';return}
- helperStatus({box:'searchStatus',route:'/search',body:{},name:'search by meaning',deploy:'LOCAL_EMBED_URL and LOCAL_RERANK_URL',unsupported:'Search by meaning is not available for this computer’s system. Choose keyword search.',
-   model:s=>({installed:s.installed,remaining:s.remaining,label:'Also finds other wording and other languages, with two small models on this computer.'}),current:()=>n.search==='meaning'})
+ if(box&&n.search!=='meaning'){box.replaceChildren();return}
+ helperStatus({box:'searchStatus',route:'/search',body:{},name:'search by meaning',deploy:'LOCAL_EMBED_URL and LOCAL_RERANK_URL',quiet:true,unsupported:'Search by meaning is not available for this computer’s system.',
+   model:s=>{meaningInstalled=!!s.installed;return {installed:s.installed,remaining:s.remaining}},current:()=>n.search==='meaning'})
 }
 function show(id,details=true){
  const previousWidth=rect().width
@@ -670,7 +710,8 @@ function show(id,details=true){
  if(previousWidth!==rect().width)fit()
  if(p.hidden)return
  let a=attached(id),k=n.type
- let html=field('name',(k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' name',n.name)
+ // Each block starts with the two lines its card shows: Name, then its role, placeholder or label where it has one.
+ let html=field('name','Name',n.name)
  if(k==='agent'){
  html+=agentFields(n)+resourcePanel(n)+
    '<button class="choice advancedRow" id="openAdvanced">'+icon('SlidersHorizontal',18)+'<span>Advanced settings<small>'+esc(advancedSummary(n))+'</small></span>'+icon('ChevronRight',16)+'</button>'+
@@ -679,26 +720,24 @@ function show(id,details=true){
  }else if(isRecipe(n))html+=(k==='tool'?field('description','When should an agent use this tool?',n.description||'',null,2):'')+'<p class="hint">'+esc(n.steps?.map(s=>s.op).join(' → '))+'</p><button id="editRecipe" class="outline full">Edit and test steps</button>'+(k==='function'?repeatFields(n):'')
  else if(k==='decision'||k==='tool'||k==='skill'||k==='approval')html+=workflowFields(n)
  else if(k==='action')html+=actionFields(n)
- else if(k==='knowledge')html+=field('value','Notes · separate passages with blank lines',n.value,null,11)+'<label class="field">Add documents<input id="upload" type="file" multiple accept="'+noteAccept+'"><small>Text, PDF, Word, Excel, PowerPoint, HTML, CSV or images.</small></label><p id="uploadStatus" class="hint" role="status"></p>'+
-   '<label class="field">Text in scans and images<select id="ocrLanguage">'+Object.entries(ocrLanguageNames).map(([code,name])=>'<option value="'+code+'"'+((workspace.ocrLanguage||'eng')===code?' selected':'')+'>'+name+(code==='eng'?'':' and English')+'</option>').join('')+'</select></label><div id="sourceBox"></div><label class="field">Search<select id="searchMode"><option value="keywords">By keywords</option><option value="meaning"'+(n.search==='meaning'?' selected':'')+'>By meaning</option></select></label><div id="searchStatus"></div><label class="field">Test retrieval<input id="searchTerms" placeholder="Ask about these notes"></label><button id="searchTest" class="outline full">Find passages</button><div id="searchHits" aria-live="polite"></div>'
+ else if(k==='knowledge')html+=(n.missing&&!n.value?'<p class="danger">'+esc(n.missing)+'</p>':'')+field('value','Notes · separate passages with blank lines',n.value,null,11)+'<div id="sourceBox"></div>'+
+   '<label class="check"><input type="checkbox" id="searchMeaning"'+(n.search==='meaning'?' checked':'')+'><span>Search by meaning too<small>Also finds passages that say it in other words or another language.</small></span></label><div id="searchStatus"></div>'+
+   '<label class="field">Try a search<span class="flex"><input id="searchTerms" placeholder="Type a question"><button id="searchTest" class="outline">'+icon('Search',15)+'Search</button></span></label><div id="searchHits" aria-live="polite"></div>'+
+   '<details class="passageMore"><summary>Passage size</summary><div class="passageFields"><label class="field">Size<input type="number" data-key="chunkSize" min="200" max="3000" step="100" placeholder="700" value="'+esc(n.chunkSize??'')+'"><small>Characters</small></label><label class="field">Overlap<input type="number" data-key="chunkOverlap" min="0" max="1500" step="50" placeholder="Automatic" value="'+esc(n.chunkOverlap??'')+'"><small>Characters</small></label></div><p class="hint">Leave empty for most documents.</p></details>'
  else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><label class="check"><input type="checkbox" data-block="facts" '+(n.facts?'checked':'')+'><span>Remember facts the person shares, across chats<small>Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.</small></span></label><div id="memorySettings"></div>'
- else html+=field('value',k==='input'?'Chat placeholder':k==='output'?'Response label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
+ else html+=field('value',k==='input'?'Placeholder':k==='output'?'Label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
  p.innerHTML=dockedHeading((k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' settings')+'<div class="scroll"><div class="section">'+html+'</div>'+
  (agent||k==='note'||!others.length?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')}</div>`)+
- '</div>'+
- '<footer class="componentActions"><button id="duplicateNode">'+icon('Copy',16)+'Duplicate</button><button class="danger" id="deleteNode">'+icon('Trash2',16)+'Delete</button>'+'</footer>'
- $('duplicateNode').onclick=()=>add(n.type,null,n)
- $('deleteNode').onclick=()=>remove(n.id)
+ '</div>'
  p.querySelector('.close').onclick=()=>show()
  if(isRecipe(n))$('editRecipe').onclick=()=>recipeEditor(k,null,n)
  if($('openFlow'))$('openFlow').onclick=()=>{const i=workspace.projects.findIndex(p=>p.id===n.flow);if(i>=0){stash();activate(i)}}
  if($('sourceBox'))renderSources(n)
- if(['skill','tool','function','knowledge'].includes(k)&&n.value!=='Plugin'){
+ if(k==='skill'&&n.value==='Markdown instructions'){
    const b=document.createElement('button')
    b.className='outline full';b.id='saveBlock';b.textContent='Save to My blocks'
    b.onclick=()=>saveBlock(n)
-   if(k==='knowledge')b.textContent='Save a reusable copy of these notes'
    p.querySelector('.section').append(b)
  }
  bindWorkflowFields(n,p)
@@ -815,24 +854,32 @@ function show(id,details=true){
      if(node(id)!==n||busy)return;checkpoint();n.table=text;if(selected===id)show(id);else save()
    }catch(err){toast(err.message)}
  }
- if($('ocrLanguage'))$('ocrLanguage').onchange=e=>{workspace.ocrLanguage=e.target.value;persistProjects()}
- if($('upload'))$('upload').onchange=async e=>{
- const files=Array.from(e.target.files),status=t=>{if($('uploadStatus'))$('uploadStatus').textContent=t}
+ // Documents chosen one by one, or every document in a folder the browser read (up to 300, skipping hidden folders).
+ const readUploads=async e=>{
+ const folder=e.target.id==='uploadFolder',status=t=>{if($('srcStatus'))$('srcStatus').textContent=t}
+ const files=Array.from(e.target.files).filter(f=>!folder||noteTypes.includes(f.name.split('.').pop().toLowerCase())&&!/(^|\/)\./.test(f.webkitRelativePath||'')).slice(0,folder?300:Infinity)
+ if(folder&&e.target.files.length&&!files.length){e.target.value='';return toast('No documents found in this folder.')}
  if(!files.length)return
  e.target.disabled=true
  try{
    const parts=[]
+   let skipped=0
    for(const f of files){
      status('Reading '+f.name+'…')
-     const text=await readNotes(f,{status})
-     parts.push(text.split(/\n\s*\n/).map(part=>'['+f.name+'] '+part).join('\n\n'))
+     // In a folder, a document that can't be read is skipped; one chosen on its own says why.
+     let text
+     try{text=await readNotes(f,{status})}catch(err){if(!folder)throw err;skipped++;continue}
+     const label=(folder&&f.webkitRelativePath||f.name).replace(/[\[\]\n]/g,'').slice(0,160)
+     parts.push(text.split(/\n\s*\n/).map(part=>'['+label+'] '+part).join('\n\n'))
    }
    status('')
    const content=parts.join('\n\n')
    if(content.length+n.value.length>500000)throw Error('Use up to 500,000 characters per knowledge base.')
-   if(node(id)!==n||busy)return;checkpoint();n.value+=(n.value?'\n\n':'')+content;if(selected===id)show(id);else save()}catch(err){status('');toast(err.message)}
- finally{if($('upload')){$('upload').disabled=false;$('upload').value=''}}
+   if(node(id)!==n||busy)return;checkpoint();n.value+=(n.value?'\n\n':'')+content;if(selected===id)show(id);else save();if(skipped)toast('Skipped {} documents that could not be read.'.replace('{}',skipped))}catch(err){status('');toast(err.message)}
+ finally{if(e.target.isConnected){e.target.disabled=false;e.target.value=''}}
  }
+ if($('upload'))$('upload').onchange=readUploads
+ if($('uploadFolder'))$('uploadFolder').onchange=readUploads
 }
 function dialog(title,content,ok,fn){
  let d=$('modal')
@@ -890,7 +937,7 @@ $('importFile').onchange=async e=>{
 }
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
 for(let [id,k,fn,label] of [
- ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Test & deploy'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)],['templates','LayoutTemplate',()=>templates(),'Templates'],['help','CircleHelp',()=>guide()]
+ ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Test & deploy'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)]
 ]){
  $(id).innerHTML=icon(k,id==='run'?16:18)+(label?'<span>'+label+'</span>':'');$(id).onclick=fn
 }
@@ -901,11 +948,36 @@ window.onkeydown=e=>{
  if(e.key==='Escape'){if(!$('popup').hidden){$('popup').hidden=true;return}if(!link&&!$('settings').hidden){show();fit();return}if(!link&&!$('panel').hidden&&!busy){closeRun();return}link=null;$('popup').hidden=true;draw()}
  if(e.ctrlKey||e.metaKey){
  if(e.key.toLowerCase()==='s'){e.preventDefault();saveAs();return}
+ if(e.key.toLowerCase()==='c'&&!e.shiftKey&&!e.altKey&&mode==='edit'&&node(selected)&&!String(window.getSelection()||'')){e.preventDefault();copyBlock();return}
+ if(e.key.toLowerCase()==='v'&&!e.shiftKey&&!e.altKey&&copiedBlock){e.preventDefault();pasteBlock();return}
  if(['z','y'].includes(e.key.toLowerCase())){e.preventDefault();if(e.shiftKey||e.key==='y')restore(redo,undo);else restore(undo,redo)}
  return
  }
  if(e.key==='/'&&!e.altKey){e.preventDefault();findBlock();return}
- if(e.key==='Delete'&&mode==='edit')remove(selected)
+ if(['Delete','Backspace'].includes(e.key)&&mode==='edit')remove(selected)
+}
+// Ctrl+C and Ctrl+V copy the selected block, in this project or into another tab. An agent brings its knowledge,
+// tools, skills and memory along.
+let copiedBlock=null
+function copyBlock(){
+ const n=node(selected)
+ copiedBlock={project:graph,block:structuredClone(n),resources:n.type==='agent'?attached(n.id).map(m=>structuredClone(m)):[]}
+ toast('Copied '+n.name+'. Press Ctrl+V to paste.')
+}
+function pasteBlock(){
+ if(busy||!copiedBlock)return
+ const {project,block,resources}=copiedBlock,here=project===graph&&node(block.id),agent=node(selected)
+ add(block.type,null,block)
+ const n=node(selected)
+ // Knowledge, tools, skills and memory pasted while an agent is selected join that agent.
+ if(n&&agent?.type==='agent'&&config(n)){connect(n.id,agent.id);return}
+ if(here||!n||n.type!=='agent'||!resources.length)return
+ for(const r of resources){
+   const copy={...structuredClone(r),id:crypto.randomUUID(),x:n.x,y:n.y+180}
+   while(graph.nodes.some(m=>Math.abs(m.x-copy.x)<235&&Math.abs(m.y-copy.y)<145))copy.x+=255
+   graph.nodes.push(copy);graph.edges.push([copy.id,n.id])
+ }
+ show(n.id)
 }
 
 
@@ -1000,8 +1072,7 @@ function panelTabs(active,id){
  // Deployments, the agents published on this computer, is a tab in desktop Studio.
  for(const name of ['Test','Deploy',...(desktopPublishing()?['Deployments']:[])]){
    const b=document.createElement('button')
-   // The Test tab is for trying the workflow by hand; graded test runs live in Tests & limits.
-   b.textContent=name==='Test'?'Manual test':name
+   b.textContent=name
    b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Deploy'?'Publish this workflow and set up where it runs':'Agents published on this computer: share, pause, delete and versions'
    b.setAttribute('aria-pressed',String(name===active))
    b.onclick=()=>{
@@ -1018,7 +1089,7 @@ function isolatedGraph(agent){
  const a={...agent,field:'',bindings:[]}
  const input=make('input',0,0,{value:'Enter the text this agent would receive'})
  const output=make('output',0,0)
- return {name:a.name,budget:graph.budget,offline:graph.offline,nodes:[input,a,...attached(a.id),output],edges:[[input.id,a.id],[a.id,output.id],...attached(a.id).map(c=>[c.id,a.id])]}
+ return {name:a.name,budget:graph.budget,offline:graph.offline,page:graph.page,nodes:[input,a,...attached(a.id),output],edges:[[input.id,a.id],[a.id,output.id],...attached(a.id).map(c=>[c.id,a.id])]}
 }
 function bindOptions(n,p){
  if($('records')){
@@ -1054,20 +1125,37 @@ function bindOptions(n,p){
    $('refold').onclick=()=>{checkpoint();members.forEach(m=>delete m.expanded);show();fit()}
    $('ungroup').onclick=()=>{checkpoint();members.forEach(m=>{delete m.foldName;delete m.foldId;delete m.expanded});show(n.id);fit()}
  }
- if($('searchMode')){
-   $('searchMode').onchange=()=>{checkpoint();if($('searchMode').value==='meaning')n.search='meaning';else delete n.search;save();searchStatus(n)}
+ if($('searchMeaning')){
+   $('searchMeaning').onchange=e=>{checkpoint();if(e.target.checked)n.search='meaning';else delete n.search;save();searchStatus(n);$('searchHits').replaceChildren()}
    searchStatus(n)
  }
+ if($('searchTerms'))$('searchTerms').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('searchTest').click()}}
  if($('searchTest'))$('searchTest').onclick=async()=>{
    const q=$('searchTerms').value.trim(),box=$('searchHits')
    if(!q)return $('searchTerms').focus()
    let hits
+   const passages=knowledgePassages([n])
    try{
-     if(n.search==='meaning'){box.innerHTML='<p class="modeHint">Searching…</p>';hits=await searchDocuments(knowledgePassages([n]),q)}
+     if(n.search==='meaning'){box.innerHTML='<p class="modeHint">Searching…</p>';hits=await searchDocuments(passages,q,undefined,true)}
      else hits=createWorkflow(graph).retrieve([n],q)
    }catch(e){box.innerHTML='<p class="danger">'+esc(e.message)+'</p>';return}
-   box.innerHTML=hits.map(hit=>'<p><b>'+esc(hit.source)+'</b></p><pre class="previewText">'+esc(hit.text)+'</pre>').join('')||'<p>No matches. Try another phrase.</p>'
+   // Each passage with its scores: keywords (BM25), meaning (closeness to the question) and the reranker's.
+   const number=(v,d)=>Number(v).toFixed(d)
+   // Inside the block's own settings its name is known: "Handbook · p. 3 · 12" reads "p. 3 · Passage 12".
+   const hitLabel=source=>{const rest=source.startsWith(n.name+' · ')?source.slice(n.name.length+3):source,m=rest.match(/^(.*?)(?: · )?(\d+)$/);return m?[m[1],'Passage {}'.replace('{}',m[2])].filter(Boolean).join(' · '):rest}
+   const scores=hit=>hit.scores?['Keywords {}'.replace('{}',number(hit.scores.keywords,2)),'Meaning {}'.replace('{}',number(hit.scores.meaning,2)),'Reranker {}'.replace('{}',number(hit.scores.reranker,3))]:['Keywords {}'.replace('{}',number(hit.score,2))]
+   box.innerHTML='<p class="hint">'+(hits.length?'Best of {} passages'.replace('{}',passages.length):'')+'</p>'+(hits.map(hit=>'<p class="searchHit" title="'+esc(scores(hit).join(' · '))+'"><b translate="no">'+esc(hitLabel(hit.source))+'</b></p><pre class="previewText" translate="no">'+esc(hit.text)+'</pre>').join('')||'<p>No matches. Try another phrase.</p>')
  }
+}
+// How many passages a knowledge block has, as search splits it. The last few counts are kept, as the canvas redraws often.
+const passageCounts=new Map()
+function passageCount(n){
+ const key=n.value+'\u0000'+(n.chunkSize??'')+'\u0000'+(n.chunkOverlap??'')
+ if(!passageCounts.has(key)){
+   if(passageCounts.size>20)passageCounts.delete(passageCounts.keys().next().value)
+   passageCounts.set(key,knowledgePassages([n]).length)
+ }
+ return passageCounts.get(key)
 }
 function connectionPanel(index){
  const [from,to]=graph.edges[index],a=node(from),b=node(to)
@@ -1373,7 +1461,15 @@ function resourcePanel(n){
 // Under Work autonomously: its capabilities, and the approvals for anything that changes data.
 function autonomyExtras(n,links,canAct){
  return (canAct&&n.toolMode==='Autonomous'?'<button id="editExtensions">'+icon('SlidersHorizontal',14)+'Capabilities, code and limits</button>':'')+
- (acting(n,links)?'<label class="field approvalField">Approvals<select id="approvalMode">'+createWorkflow.approvalModes.filter(m=>m!=='Approve for me'||modelFor(n)!==models[0]||n.approvals===m).map(m=>'<option'+((n.approvals||'Ask for approval')===m?' selected':'')+'>'+m+'</option>').join('')+'</select><small>'+approvalHelp[n.approvals||'Ask for approval']+'</small></label>':'')
+ (acting(n,links)?'<label class="field approvalField">Approvals<select id="approvalMode">'+createWorkflow.approvalModes.filter(m=>m!=='Approve for me'||modelFor(n)!==models[0]||n.approvals===m).map(m=>'<option'+((n.approvals||'Ask for approval')===m?' selected':'')+'>'+m+'</option>').join('')+'</select><small>'+approvalHelp[n.approvals||'Ask for approval']+'</small></label>'+(n.toolMode==='Autonomous'?'<label class="check planFirst"><input type="checkbox" id="planFirst"'+(n.planFirst?' checked':'')+'><span>Plan first<small>The person approves the agent\'s plan before it acts outside its workspace.</small></span></label>':'')+approvalRulesBox(n):'')
+}
+// Always allow and Never allow, one per line, beside the Approvals setting they refine.
+function approvalRulesBox(n){
+ const r=n.approvalRules||{},count=(r.allow?.length||0)+(r.deny?.length||0)
+ return '<details class="approvalRules"'+(count?' open':'')+'><summary>Allow and block'+(count?'<span>'+count+'</span>':'')+'</summary>'+
+   '<label class="field">Always allow<textarea id="allowRules" rows="2" placeholder="git status">'+esc((r.allow||[]).join('\n'))+'</textarea></label>'+
+   '<label class="field">Never allow<textarea id="denyRules" rows="2" placeholder="git push">'+esc((r.deny||[]).join('\n'))+'</textarea></label>'+
+   '<small>One per line: how a command starts, or a tool\'s name. Never allow also applies with Full access.</small></details>'
 }
 function bindResources(n,p){
  if($('editExtensions'))$('editExtensions').onclick=()=>extensionDialog(n)
@@ -1382,9 +1478,21 @@ function bindResources(n,p){
    if(e.target.value==='Ask for approval')delete n.approvals;else n.approvals=e.target.value
    save();show(n.id)
  }
+ if($('planFirst'))$('planFirst').onchange=e=>{checkpoint();if(e.target.checked)n.planFirst=true;else delete n.planFirst;save()}
+ for(const id of ['allowRules','denyRules'])if($(id)){
+   $(id).onfocus=()=>checkpoint()
+   $(id).oninput=()=>{
+     const lines=x=>$(x).value.split('\n').map(l=>l.trim()).filter(Boolean).slice(0,50).map(l=>l.slice(0,200))
+     const rules={allow:lines('allowRules'),deny:lines('denyRules')}
+     if(rules.allow.length||rules.deny.length)n.approvalRules=rules;else delete n.approvalRules
+     save()
+   }
+ }
  if($('autonomyToggle'))$('autonomyToggle').onchange=e=>{
    checkpoint()
    n.toolMode=e.target.checked?'Autonomous':attached(n.id).some(t=>t.type==='tool')?'Automatic':undefined
+   // An agent made autonomous for the first time starts with the usual capabilities.
+   if(e.target.checked&&!n.extensions)n.extensions=autonomousDefaults()
    if(!n.toolMode)delete n.toolMode
    save();show(n.id)
  }
@@ -1443,7 +1551,7 @@ function resourceBrowser(target){
      action(m.type==='function'?'Add step':agent?'Attach copy':'Add copy',()=>{selectAgent();addSaved(workspace.blocks.indexOf(m))})
    })
    group('New resources',['knowledge','tool','skill','memory'].map(type=>({type,name:types[type][0]})).filter(m=>m.type!=='memory'||!linked.some(l=>l.type==='memory')),(m,action)=>{
-     action(agent?'Add to agent':'Create',()=>{selectAgent();add(m.type)})
+     action(agent?'+ Add':'Create',()=>{selectAgent();add(m.type)})
    })
    if(!root.children.length)root.textContent='No matches. Search by name or try Tools or Skills.'
  }

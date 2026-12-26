@@ -19,6 +19,31 @@
     "input": "Item,Cost\nA,10\nB,32\n\nWhat is the total cost?",
     "match": "Contains",
     "expected": "42"
+   },
+   {
+    "input": "Region,Rep,Q1,Q2\nNorth,Ana,12400,15100\nNorth,Ben,9800,10200\nSouth,Chloé,14100,13900\nEast,Dev,15300,18000\nEast,Eli,11000,12500\nWhich region had the highest Q2 total, and what was the overall growth from Q1 to Q2 in percent?",
+    "match": "AI judge",
+    "expected": "East, with a Q2 total of 30,500, and overall growth of about 11.3% (62,600 to 69,700)."
+   },
+   {
+    "input": "Product,Units,Price\nA,10,4.5\nB,3,12\nC,7,6\nWhat is the total revenue?",
+    "match": "AI judge",
+    "expected": "123 (45 + 36 + 42)."
+   },
+   {
+    "input": "Name,Email\nAna,ana@example.com\nBen,\nAna,ana@example.com\nAre there missing values or duplicates?",
+    "match": "AI judge",
+    "expected": "Finds one missing email (Ben) and one duplicate row (Ana)."
+   },
+   {
+    "input": "City,Temp\nOslo,4\nRome,18\nCairo,29\nWhich city is warmest and what is the average temperature?",
+    "match": "AI judge",
+    "expected": "Cairo, and an average of 17."
+   },
+   {
+    "input": "Month,Sales\nJan,100\nFeb,120\nWhat will sales be in December?",
+    "match": "AI judge",
+    "expected": "Says the table cannot answer this and does not invent a forecast."
    }
   ]
  }

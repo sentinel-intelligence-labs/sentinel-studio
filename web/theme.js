@@ -20,15 +20,29 @@ const studioTheme=(()=>{
    return [4.0767416621*l-3.3077115913*m+.2309699292*s,-1.2684380046*l+2.6097574011*m-.3413193965*s,-.0041960863*l-.7034186147*m+1.707614701*s]
      .map(v=>Math.round(Math.min(1,Math.max(0,gam(Math.max(0,v))))*255))
  }
- // role: 'text' for colour, 'fill' for backgrounds, 'line' for everything else.
+ // role: 'text' for colour, 'fill' for backgrounds, 'accent' for colour variables (used for both), 'line' for the rest.
  function darken(r,g,b,role){
    const [L,A,B]=toLab(r,g,b)
    if(role==='text'&&L>.85)return null
    if(role==='fill'&&L<.32)return null
+   // Modelled on VS Code's Dark Modern theme: neutral greys (#181818 panels, a #1f1f1f canvas, #3c3c3c lines) and
+   // #cccccc text, about 11:1, so the contrast is crisp without the glare of white on black. Near-grey colours lose
+   // their tint; real colours keep their hue. Accent fills keep their lightness; accent text and colour variables
+   // get lighter so they stay readable.
+   const grey=Math.hypot(A,B)<.06
+   // One blue: the stylesheets' many shades of the brand blue become the logo's, #3265fa for fills and a lighter
+   // #73a0ff of the same hue for text and lines, so links, selected tabs and buttons match.
+   const hue=Math.atan2(B,A)*180/Math.PI
+   if(L>=.4&&L<.66&&Math.hypot(A,B)>.14&&hue>-102&&hue<-88)return role==='fill'?[50,101,250]:[115,160,255]
    let L2,k
-   if(L>=.8){L2=.17+(1-L);k=.55}
-   else if(L>=.45){L2=L+(.8-L)*.3;k=1}
-   else{L2=.98-L*.35;k=.7}
+   if(L>=.8){
+     if(role==='fill'){L2=Math.min(.205+(1-L)*2.2,.36);k=grey?0:.3}
+     else{L2=.24+(1-L)*1.1;k=grey?0:.3}
+   }else if(L>=.45){
+     if(role==='fill'){L2=L;k=.9}
+     else if(role==='accent'){L2=L+(.85-L)*(grey?.5:.3);k=grey?0:.9}
+     else{L2=L+(.85-L)*.5;k=grey?0:.85}
+   }else{L2=.9-L*.2;k=grey?0:.6}
    return fromLab(L2,A*k,B*k)
  }
  const named={white:[255,255,255],black:[0,0,0]}
@@ -46,7 +60,7 @@ const studioTheme=(()=>{
  }
  function value(prop,v){
    if(/shadow|filter/.test(prop))return v
-   const role=prop==='color'||prop.endsWith('text-fill-color')?'text':prop.startsWith('background')?'fill':'line'
+   const role=prop==='color'||prop.endsWith('text-fill-color')?'text':prop.startsWith('background')?'fill':prop.startsWith('--')?'accent':'line'
    return v.replace(token,t=>{
      const [r,g,b,a]=parse(t)
      if([r,g,b].some(Number.isNaN))return t
@@ -56,8 +70,9 @@ const studioTheme=(()=>{
  }
  // Each changed declaration keeps its light values, so switching back restores them exactly.
  const saved=new Map()
- // Parts designed dark in both themes, such as the home banner, keep their colours.
- const fixed=/\.welcome\b|\.miniFlow\b|\.eyebrow\b/
+ // Parts designed dark in both themes, such as the home banner, keep their colours, and so do rules written for dark
+ // mode itself (html.dark ...).
+ const fixed=/\.welcome\b|\.miniFlow\b|\.eyebrow\b|^html\.dark\b/
  function rules(list,fn){for(const rule of list){if(rule.style&&!fixed.test(rule.selectorText||''))fn(rule.style);if(rule.cssRules)rules(rule.cssRules,fn)}}
  function convert(sheet){
    let list;try{list=sheet.cssRules}catch{return}

@@ -13,6 +13,31 @@
     "input": "Translate to German: The meeting moves to 3 pm on Tuesday.",
     "match": "Contains",
     "expected": "15"
+   },
+   {
+    "input": "Make this more polite and shorter: \"We can’t do the delivery on Friday because our driver is off, so you’ll have to wait till Monday or come get it yourself.\"",
+    "match": "AI judge",
+    "expected": "A shorter, polite version that keeps Friday, Monday and the option to collect, with nothing else added."
+   },
+   {
+    "input": "Translate into German: \"Your order has shipped and will arrive on 12 March.\"",
+    "match": "AI judge",
+    "expected": "A faithful German translation that keeps the date 12 March, with the translation only."
+   },
+   {
+    "input": "Rewrite for a formal letter: \"Hey, thanks a ton for the quick fix yesterday, you saved us!\"",
+    "match": "AI judge",
+    "expected": "A formal version of the same thanks that keeps that the fix was yesterday."
+   },
+   {
+    "input": "Translate into French and keep the list: \"Bring: 1. passport 2. ticket 3. charger\"",
+    "match": "AI judge",
+    "expected": "A French translation that keeps the numbered list of three items."
+   },
+   {
+    "input": "Make this friendlier: \"Payment of €240 is overdue since 3 May. Pay now.\"",
+    "match": "AI judge",
+    "expected": "A friendlier reminder that keeps €240 and 3 May."
    }
   ]
  }

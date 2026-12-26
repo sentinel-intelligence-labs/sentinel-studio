@@ -44,11 +44,34 @@ function renderSources(n){
  const box=$('sourceBox')
  if(!box)return
  const list=n.sources||[],desktop=diskSession&&!teamSession
- box.innerHTML='<h3>Connected sources</h3>'+(list.length?list.map((s,i)=>'<div class="sourceRow"><span title="'+esc(s.path||s.url)+'"><b>'+esc(s.kind==='folder'?'Folder · '+s.path.replace(/[\\/]+$/,'').split(/[\\/]/).pop():s.url.replace(/^https?:\/\//,'')+(s.pages>1?' · up to '+s.pages+' pages':''))+'</b><small'+(s.error?' class="danger"':'')+'>'+esc(sourceStatus(s))+'</small></span>'+(desktop?'<button class="outline" data-sync="'+i+'">Sync</button>':'')+'<button class="outline" data-drop="'+i+'" title="Remove this source and its passages" aria-label="Remove source">'+icon('Trash2',15)+'</button></div>').join(''):'<p class="hint">Keep these notes up to date from a folder or a website.</p>')+
-   (desktop?'<details class="addSource"'+(list.length?'':' open')+'><summary>Add a source</summary><label class="field">Folder on this computer<input id="srcFolder" placeholder="C:\\Users\\you\\OneDrive\\Policies" autocomplete="off"><small>Text, PDF, Word, Excel, PowerPoint, images and more.</small></label><button class="outline full" id="addFolder">Add folder</button><label class="field">Web page<input id="srcUrl" type="url" placeholder="https://docs.example.com/guide/" autocomplete="off"></label><label class="field">Pages<select id="srcPages"><option value="1">This page only</option><option value="10">Up to 10 linked pages under this address</option><option value="25">Up to 25 linked pages</option></select></label><button class="outline full" id="addUrl">Add web page</button></details>'+
-   (list.length?'<label class="field">Refresh<select id="srcEvery">'+[['manual','When I click Sync'],['daily','Daily while Studio is open'],['hourly','Hourly while Studio is open']].map(([v,l])=>'<option value="'+v+'" '+((n.refresh||'manual')===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><p class="hint">Deployed agents keep the notes from when you published. Publish again after a sync to update them.</p>':'')
-   :'<p class="hint">Connected folders and websites need the desktop edition. Upload documents instead.</p>')+'<p role="status" id="srcStatus"></p>'
+ // One place to add notes: files from anywhere, and on the desktop a folder or a website that stays in sync.
+ box.innerHTML='<div class="field"><span>Add</span><div class="addRow"><button class="outline" id="addFiles" type="button" aria-haspopup="menu">'+icon('FileUp',15)+'Files or folder</button>'+
+   (desktop?'<button class="outline" id="showPage" type="button" aria-expanded="false">'+icon('ArrowUpRight',15)+'Web page</button>':'')+
+   '</div><small>PDF, Word, Excel, PowerPoint, text, HTML, CSV or images'+(desktop?'. Folders and web pages stay in sync.':'.')+'</small><input id="upload" type="file" multiple hidden accept="'+noteAccept+'"><input id="uploadFolder" type="file" webkitdirectory hidden></div>'+
+   (desktop?'<form class="field addForm" id="folderForm" hidden><span class="flex"><input id="srcFolder" aria-label="Folder on this computer" placeholder="C:\\Users\\you\\OneDrive\\Policies" autocomplete="off"><button class="primary" id="addFolder">Add</button></span></form>'+
+   '<form class="field addForm" id="pageForm" hidden><span class="flex"><input id="srcUrl" type="url" aria-label="Web page" placeholder="https://docs.example.com/guide/" autocomplete="off"><button class="primary" id="addUrl">Add</button></span><select id="srcPages" aria-label="Pages"><option value="1">This page only</option><option value="10">Up to 10 linked pages under this address</option><option value="25">Up to 25 linked pages</option></select></form>':'')+
+   '<p role="status" class="hint" id="srcStatus"></p>'+
+   (list.length?list.map((s,i)=>'<div class="sourceRow"><span title="'+esc(s.path||s.url)+'"><b>'+esc(s.kind==='folder'?'Folder · '+s.path.replace(/[\\/]+$/,'').split(/[\\/]/).pop():s.url.replace(/^https?:\/\//,'')+(s.pages>1?' · up to '+s.pages+' pages':''))+'</b><small'+(s.error?' class="danger"':'')+'>'+esc(sourceStatus(s))+'</small></span>'+(desktop?'<button class="outline" data-sync="'+i+'">Sync</button>':'')+'<button class="outline" data-drop="'+i+'" title="Remove this source and its passages" aria-label="Remove source">'+icon('Trash2',15)+'</button></div>').join('')+
+   (desktop?'<label class="field">Sync<select id="srcEvery">'+[['manual','When I click Sync'],['daily','Daily while Studio is open'],['hourly','Hourly while Studio is open']].map(([v,l])=>'<option value="'+v+'" '+((n.refresh||'manual')===v?'selected':'')+'>'+l+'</option>').join('')+'</select><small>Deployed agents keep the notes from when you published.</small></label>':''):'')
  const status=$('srcStatus')
+ // Files, or a folder: on the desktop the system's folder picker, and the folder then stays in sync; elsewhere the
+ // browser reads the folder's documents once. Without a picker the path can be typed.
+ const openForm=(form,input)=>{box.querySelectorAll('.addForm').forEach(f=>f.hidden=f.id!==form);$('showPage')?.setAttribute('aria-expanded',String(form==='pageForm'));$(input).focus()}
+ async function pickFolder(){
+   if(!desktop)return $('uploadFolder').click()
+   status.textContent='Choose a folder in the window that opened…'
+   try{
+     const r=await fetch('/sources',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'pick'})}),data=await r.json()
+     if(!r.ok)throw Error(data.error)
+     status.textContent=''
+     if(!data.path)return
+     if(list.some(s=>s.path===data.path))return status.textContent='This folder is already connected.'
+     run({kind:'folder',path:data.path},true)
+   }catch(e){status.textContent=e.message;openForm('folderForm','srcFolder')}
+ }
+ $('addFiles').onclick=e=>menu(e.currentTarget,[['FileUp','Files…',()=>$('upload').click()],['Folder','Folder…',pickFolder]])
+ if($('showPage'))$('showPage').onclick=()=>$('pageForm').hidden?openForm('pageForm','srcUrl'):($('pageForm').hidden=true,$('showPage').setAttribute('aria-expanded','false'))
+ box.querySelectorAll('.addForm').forEach(f=>f.onsubmit=e=>e.preventDefault())
  async function run(s,isNew){
    box.querySelectorAll('button').forEach(b=>b.disabled=true)
    status.textContent='Reading '+(s.kind==='folder'?'folder':'website')+'…'

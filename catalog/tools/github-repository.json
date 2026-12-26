@@ -1,0 +1,48 @@
+{
+ "sentinelToolPack": 1,
+ "name": "GitHub repository",
+ "description": "Gives the facts about a public GitHub repository: description, stars, forks, open issues, licence, language and last update. Use it to compare or check open-source projects.",
+ "author": "Sentinel Studio",
+ "category": "Development",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.github-repository",
+   "name": "GitHub repository",
+   "version": "1.0",
+   "description": "Gives the facts about a public GitHub repository: description, stars, forks, open issues, licence, language and last update. Use it to compare or check open-source projects.",
+   "summary": "Reads the GitHub API without a token, which allows 60 requests an hour. Approve api.github.com in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "owner": {
+      "type": "string",
+      "description": "The owner or organisation, such as ggml-org"
+     },
+     "repo": {
+      "type": "string",
+      "description": "The repository name, such as llama.cpp"
+     }
+    },
+    "required": [
+     "owner",
+     "repo"
+    ]
+   },
+   "fields": [
+    "full_name",
+    "description",
+    "stargazers_count",
+    "forks_count",
+    "open_issues_count",
+    "language",
+    "pushed_at"
+   ],
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://api.github.com/repos/{{owner}}/{{repo}}"
+   }
+  }
+ ]
+}

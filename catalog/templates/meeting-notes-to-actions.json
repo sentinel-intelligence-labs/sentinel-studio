@@ -17,6 +17,31 @@
     "input": "Lee will send the budget by Friday. We decided to hire one contractor.",
     "match": "Contains",
     "expected": "Lee"
+   },
+   {
+    "input": "Weekly launch sync. Priya: landing page copy is done, needs legal review — Tom will send it to legal by Wednesday. Pricing: we agreed to keep the starter plan at €9. Ana asked whether the EU launch can move earlier; no answer yet. Tom to book the photographer for next Friday. Someone needs to update the FAQ before launch.",
+    "match": "AI judge",
+    "expected": "Has Summary, Decisions (keep the starter plan at €9) and an Action items table with Tom’s two actions as calendar dates and the FAQ update as Unassigned."
+   },
+   {
+    "input": "Budget review. We approved the Q3 marketing budget of €50k. Lena will draft the campaign plan by the end of the month.",
+    "match": "AI judge",
+    "expected": "Records the approved €50k budget as a decision and Lena’s campaign plan with a calendar due date."
+   },
+   {
+    "input": "Quick catch-up, just updates, nothing decided. Marco is on holiday next week.",
+    "match": "AI judge",
+    "expected": "Writes None recorded under Decisions and lists no invented action items."
+   },
+   {
+    "input": "Design review: we chose option B for the dashboard. Jo and Sam will build the prototype together.",
+    "match": "AI judge",
+    "expected": "Records option B as the decision and the prototype as an action for Jo and Sam, with no due date invented."
+   },
+   {
+    "input": "Retro: deploys were slow. Agreed to add caching. Priya owns it, due in two weeks.",
+    "match": "AI judge",
+    "expected": "Records adding caching as a decision and Priya’s action with a calendar due date two weeks out."
    }
   ]
  }

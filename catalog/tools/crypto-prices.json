@@ -1,0 +1,39 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Crypto prices",
+ "description": "Gives the current price of a cryptocurrency, with its 24-hour change and market cap, from CoinGecko. Use it when the user asks what a coin is worth.",
+ "author": "Sentinel Studio",
+ "category": "Data",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.crypto-prices",
+   "name": "Crypto prices",
+   "version": "1.0",
+   "description": "Gives the current price of a cryptocurrency, with its 24-hour change and market cap. Use the coin's CoinGecko id, which is usually its full name in lower case, such as bitcoin, ethereum or solana.",
+   "summary": "Reads CoinGecko's free public API, which is rate limited. Prices change by the minute and are not financial advice. Approve api.coingecko.com in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "coin": {
+      "type": "string",
+      "description": "The CoinGecko coin id, such as bitcoin"
+     },
+     "currency": {
+      "type": "string",
+      "description": "The currency code, such as eur or usd"
+     }
+    },
+    "required": [
+     "coin",
+     "currency"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://api.coingecko.com/api/v3/simple/price?ids={{coin}}&vs_currencies={{currency}}&include_24hr_change=true&include_market_cap=true&include_last_updated_at=true"
+   }
+  }
+ ]
+}

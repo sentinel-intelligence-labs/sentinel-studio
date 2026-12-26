@@ -24,7 +24,7 @@ test('a code tool runs through the sandbox hook with its inputs as JSON, even of
  const result=await createWorkflow(graph).tryTool(n,{args:{text:'one two three'}},{script:async(op,source,input)=>{seen.push([op,source,input]);return JSON.stringify({words:JSON.parse(input).text.split(' ').length})}})
  assert.deepEqual(seen,[['Python',tool.runs.source,'{"text":"one two three"}']])
  assert.equal(result.words,3)
- await assert.rejects(createWorkflow(graph).tryTool(n,{args:{text:'a'}},{}),/needs Studio on your computer/)
+ await assert.rejects(createWorkflow(graph).tryTool(n,{args:{text:'a'}},{}),/needs the code sandbox/)
 })
 
 test('autonomous agents see code tools and run them through the same hook',async()=>{
@@ -43,4 +43,38 @@ test('the sandbox runs a code tool when the function runtimes are installed',asy
  const w=createWorkflow({nodes:[{id:1,type:'input',name:'Question'},n],edges:[[1,2]]})
  const result=await w.tryTool(n,{args:{text:'sandboxed code tools work'}},{script:runtime.run})
  assert.equal(result.words,4)
+})
+
+// Server packages run code steps from their ./sandbox, installed by sandbox-install.cjs (the same files as Studio's).
+test('a deployed agent runs Python and JavaScript steps in the package sandbox',async t=>{
+ const path=require('node:path'),{createAgent,deploymentSpec}=require('../web/runtime/agent-server')
+ const dir=path.join(__dirname,'..','.studio-local','functions')
+ if(!require('../web/runtime/workspace').sandboxRuntime(dir).scriptsReady())return t.skip('code sandbox not installed')
+ const project={name:'Shout',nodes:[{id:'i',type:'input',name:'Question',value:'Message'},
+   {id:'p',type:'function',name:'Upper',steps:[{op:'Python',a:'print(text.upper())'}]},
+   {id:'j',type:'function',name:'Wrap',steps:[{op:'JavaScript',a:'print("<" + text + ">")'}]},
+   {id:'o',type:'output',name:'Answer',value:'Answer'}],edges:[['i','p'],['p','j'],['j','o']]}
+ assert.equal(deploymentSpec(project).scripts,true)
+ assert.throws(()=>createAgent(project,{SANDBOX_DIR:path.join(__dirname,'missing-sandbox')}),/Python or JavaScript steps\. Install the code sandbox with node sandbox-install\.cjs/)
+ const agent=createAgent(project,{SANDBOX_DIR:dir})
+ assert.equal((await agent.chat('hello')).answer,'<HELLO>')
+})
+
+test('server packages for code steps ship the sandbox installer without the data engine',()=>{
+ const {deploymentSpec}=require('../web/runtime/agent-server'),build=require('./package-builder.cjs')()
+ const project={name:'Shout',nodes:[{id:'i',type:'input',name:'Question',value:'Message'},{id:'p',type:'function',name:'Upper',steps:[{op:'Python',a:'print(text.upper())'}]},
+   {id:'o',type:'output',name:'Answer',value:'Answer'}],edges:[['i','p'],['p','o']]}
+ const files=build(deploymentSpec(project),'https://studio.example')
+ assert.match(files['sandbox-install.cjs'],/installSandbox\(require\('node:path'\)\.join\(__dirname,'sandbox'\),\{data:false\}\)/)
+ assert.match(files.Dockerfile,/RUN node sandbox-install\.cjs/)
+ assert.match(files['SETUP.md'],/Python or JavaScript steps/)
+ assert.match(files['.gitignore'],/^sandbox\/$/m)
+ // The bundled runtime loads in Node and exposes the shared runner.
+ const dir=require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'pkg-'))
+ try{
+   require('node:fs').writeFileSync(require('node:path').join(dir,'runtime.cjs'),files['runtime.cjs'])
+   const runtime=require(require('node:path').join(dir,'runtime.cjs'))
+   assert.equal(typeof runtime.createAgent,'function')
+   assert.throws(()=>runtime.createAgent(project,{SANDBOX_DIR:require('node:path').join(dir,'sandbox')}),/Python or JavaScript steps/)
+ }finally{require('node:fs').rmSync(dir,{recursive:true,force:true})}
 })

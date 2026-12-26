@@ -65,7 +65,7 @@ function vectorStore(file,dims){
 let models
 const meaning=()=>models??=meaningModels({searchUrls:urls},vectorStore(path.join(config.dataFolder,'search',search.embed.id+'.vectors'),1024))
 // The best passages for a question, from the passages a project's knowledge blocks hold.
-const searchPassages=(passages,query,signal)=>knowledgeSearch(passages,query,meaning(),{signal})
+const searchPassages=(passages,query,signal,details)=>knowledgeSearch(passages,query,meaning(),{signal,details})
 
 function status(){
  return {supported,...jobs.status(),installed:installed(),active:!!embedder.active(),

@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.vercel/mcp",
+ "title": "Vercel",
+ "description": "Projects, deployments and logs on Vercel.",
+ "version": "1.0.0",
+ "websiteUrl": "https://vercel.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.vercel.com"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Developer"
+  }
+ }
+}

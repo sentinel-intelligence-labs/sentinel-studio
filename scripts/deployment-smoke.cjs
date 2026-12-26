@@ -29,7 +29,6 @@ async function start(){
 }
 try{
 await c('#blankProject')
-if(!await p.isVisible('[data-type=function]'))await c('#viewMode')
 await c('[data-type=function]')
 await f('#recipeName','Transform')
 await p.selectOption('.opRow select','Uppercase')

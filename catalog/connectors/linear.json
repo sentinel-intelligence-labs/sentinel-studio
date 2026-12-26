@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "app.linear/linear",
+ "title": "Linear",
+ "description": "Issues, projects and cycles in Linear: find, create and update issues.",
+ "version": "1.0.0",
+ "websiteUrl": "https://linear.app",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.linear.app/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Project management"
+  }
+ }
+}

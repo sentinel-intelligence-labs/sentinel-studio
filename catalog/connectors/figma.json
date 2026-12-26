@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.figma.mcp/mcp",
+ "title": "Figma",
+ "description": "Read Figma files, frames and design tokens.",
+ "version": "1.0.0",
+ "websiteUrl": "https://www.figma.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.figma.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Design"
+  }
+ }
+}

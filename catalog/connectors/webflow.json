@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.webflow/mcp",
+ "title": "Webflow",
+ "description": "Sites, pages and CMS collections in Webflow.",
+ "version": "1.0.0",
+ "websiteUrl": "https://webflow.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.webflow.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Websites"
+  }
+ }
+}

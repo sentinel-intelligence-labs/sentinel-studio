@@ -1,10 +1,10 @@
 // The Library: everything that can be added to a project, in one window with search and filters. It lists
-// Studio's catalog (templates, tools and skills, read live from GitHub, see catalog/README.md) and what is yours:
+// Studio's catalog (templates, tools, skills and connectors to MCP servers, read live from GitHub, see catalog/README.md) and what is yours:
 // templates you saved, My tools and My blocks. Each item shows what it can do before it is used; Open as new
 // project or Add to canvas installs it first when it is not installed yet. The left panel keeps the core
 // blocks and the blocks you pinned or used last.
-const libraryKinds={all:'All',template:'Templates',tool:'Tools',skill:'Skills',mine:'Mine'}
-const libraryLabels={template:['LayoutTemplate','Template'],tool:['Wrench','Tool'],skill:['BookOpen','Skill'],function:['Braces','Function'],knowledge:['Database','Knowledge']}
+const libraryKinds={all:'All',template:'Templates',tool:'Tools',skill:'Skills',connector:'Connectors',mine:'Mine'}
+const libraryLabels={template:['LayoutTemplate','Template'],tool:['Wrench','Tool'],skill:['BookOpen','Skill'],connector:['Cable','Connector'],function:['Braces','Function'],knowledge:['Database','Knowledge']}
 let libraryView={kind:'all',category:'',query:''}
 // Everything the Library lists, as entries with one shape. Items installed from the catalog are listed once,
 // as the catalog item, except under Mine, which lists all that is yours.
@@ -13,6 +13,7 @@ async function libraryEntries(){
  try{({items,official}=await requestCatalog('list',{quick:true}))}catch(e){problem=e.message}
  let templates=[]
  if(userTemplatesHere())try{templates=(await userTemplates('list')).templates||[]}catch{}
+ if(diskSession&&!teamSession)try{mcpServers=new Set(((await mcpCall({action:'list'})).mcp||[]).map(s=>s.name))}catch{}
  const lang=(document.documentElement.lang||'en').toLowerCase()
  const taken={tools:new Set(),names:new Set(),files:new Set()}
  const entries=items.filter(i=>catalogKinds[i.kind]).map(i=>{
@@ -97,13 +98,15 @@ async function libraryDetails(e){
  const guide=e.kind==='skill'?(block?block.guide||'':skillText(content)):''
  const [kindIcon,kindLabel]=libraryLabels[e.kind]
  const meta=['<span'+(e.own?.category?' translate="no"':'')+'>'+icon(e.icon&&Object.hasOwn(icons,e.icon)?e.icon:kindIcon,13)+esc(libraryText(e,'category')||kindLabel)+'</span>',
-   e.mine?'<span>'+icon('UserRound',13)+'Yours</span>':e.reviewed?'<span class="reviewed">'+icon('ShieldCheck',13)+'Reviewed by Studio</span>':'<span class="community">Community item, not reviewed by Studio</span>',
-   e.author?'<span>'+'By {}'.replace('{}',esc(e.author))+'</span>':'',
+   e.mine?'<span>'+icon('UserRound',13)+'Yours</span>':e.reviewed?'':'<span class="community">Community item, not reviewed by Studio</span>',
+   e.author&&e.author!=='Sentinel Studio'?'<span>'+'By {}'.replace('{}',esc(e.author))+'</span>':'',
    e.state==='installed'?'<span class="catalogState">Installed</span>':e.state==='update'?'<span class="catalogState update">Update available</span>':''].join('')
- const placing=e.kind!=='template'&&canvas
- const main=e.kind==='template'?'Open as new project':placing?'Add to canvas':''
+ const connector=e.kind==='connector',connects=connector&&diskSession&&!teamSession
+ const placing=!connector&&e.kind!=='template'&&canvas
+ const main=connector?(connects?(e.state==='none'?'Connect':'Choose tools'):''):e.kind==='template'?'Open as new project':placing?'Add to canvas':''
  const extra=[]
- if(e.item&&(e.kind!=='template'||userTemplatesHere())){
+ if(connects&&e.state!=='none')extra.push(['libraryRemove','Remove'])
+ if(e.item&&!connector&&(e.kind!=='template'||userTemplatesHere())){
    const save=e.kind==='template'?'Save to My templates':e.kind==='tool'?'Add to My tools':'Add to My blocks'
    if(e.state==='none')extra.push(['libraryInstall',save])
    if(e.state==='update')extra.push(['libraryInstall','Update'])
@@ -117,7 +120,7 @@ async function libraryDetails(e){
    (effects.length?'<section class="libraryEffects"><h3>What it can do</h3><ul>'+effects.map((parts,i)=>'<li>'+icon('CircleCheck',15)+'<div>'+parts.map(p=>'<span>'+esc(p)+'</span>').join(' ')+'</div>'+(placing&&tools.length>1?'<button class="outline" data-place="'+i+'">Add</button>':'')+'</li>').join('')+'</ul></section>':'')+
    (guide?'<label class="field">Instructions<textarea rows="10" readonly id="librarySkill"></textarea></label>':'')+
    (e.state==='update'?'<p class="hint">You have an older version. Using it here updates it.</p>':'')+
-   (placing?'<p class="hint">'+(agentName?'Connects to {}.'.replace('{}',esc(agentName)):'Select an agent first to connect it.')+'</p>':e.kind!=='template'?'<p class="hint">Open a project to add it to the canvas.</p>':'')+
+   (connector?(connects?'':'<p class="hint">'+'On a server, the administrator sets STUDIO_MCP_SERVER_{}_URL to its address.'.replace('{}',esc(mcpServerName(e.item.name)))+'</p>'):placing?'<p class="hint">'+(agentName?'Connects to {}.'.replace('{}',esc(agentName)):'Select an agent first to connect it.')+'</p>':e.kind!=='template'?'<p class="hint">Open a project to add it to the canvas.</p>':'')+
    '<div class="actions">'+extra.map(([id,label])=>'<button class="outline" id="'+id+'">'+label+'</button>').join('')+(main?'<button class="primary" id="libraryMain">'+main+'</button>':'')+'</div>')
  $('modal').querySelector('.heading>.flex').prepend($('libraryBack'))
  if(guide)$('librarySkill').value=guide
@@ -141,6 +144,19 @@ async function libraryDetails(e){
  const done=message=>{toast(message);openLibrary()}
  const act=(id,fn)=>{if($(id))$(id).onclick=async()=>{try{await fn()}catch(err){toast(err.message)}}}
  act('libraryMain',async()=>{
+   if(connector){
+     const name=mcpServerName(content.title),url=content.remotes.find(r=>r.type==='streamable-http').url
+     if(e.state==='none'){
+       toast('Finish signing in on the page that opened.')
+       try{await mcpSignIn(name,url)}
+       catch(err){
+         if(/register themselves/.test(err.message)){$('modal').close();connections(null,'mcp');return toast(err.message)}
+         throw err
+       }
+       mcpServers.add(name);remember({name})
+     }
+     $('modal').close();return importMcpTools(name)
+   }
    if(e.builtin){$('modal').close();return e.builtin.open()}
    if(e.kind==='template'){checkTemplate(content);return openTemplate(content)}
    if(e.kind==='tool'){

@@ -33,7 +33,7 @@ test('a Flowise agentflow becomes agents, a decision and notes, with skipped ste
     edge('agentAgentflow_0','humanInputAgentflow_0'),edge('humanInputAgentflow_0','loopAgentflow_0')]}
   const [{project,notes}]=importWorkflow(JSON.stringify(flow),'Paper desk')
   assert.equal(project.name,'Paper desk')
-  assert.deepEqual(edges(project),['Chat memory > Researcher','Check > Answer','Is it AI? > Researcher','Is it AI? > Small talk','Question > Is it AI?','Researcher > Check','Small talk > Answer','Web research > Researcher'])
+  assert.deepEqual(edges(project),['Chat memory > Researcher','Check > Answer','Is it AI? > Researcher','Is it AI? > Small talk','Question > Is it AI?','Researcher > Check','Small talk > Answer','Web research > Researcher','ai paper > Researcher','handbook > Researcher'])
   const decision=named(project,'Is it AI?')
   assert.equal(decision.model,'gpt-4o-mini')
   assert.deepEqual(decision.rules.map(r=>[project.nodes.find(n=>n.id===r.target).name,r.topic]),[['Researcher','AI related'],['Small talk','General']])
@@ -43,11 +43,14 @@ test('a Flowise agentflow becomes agents, a decision and notes, with skipped ste
   assert.equal(researcher.toolMode,'Automatic')
   const talk=named(project,'Small talk')
   assert.equal(talk.model,undefined)
-  assert.match(talk.instructions,/^For each request: Reply kindly\.\n\nReply only with JSON that has these fields: reply \(string\), the answer\.$/)
+  assert.equal(talk.instructions,'For each request: Reply kindly.')
+  assert.equal(talk.output,'JSON')
+  assert.equal(talk.schema,'reply (text): the answer')
+  assert.equal(named(project,'ai paper').type,'knowledge')
   assert.equal(named(project,'Check').type,'approval')
   assert.equal(named(project,'Check').value,'Is this right?')
   assert.equal(named(project,'Note').value,'Ask about papers.')
-  for(const pattern of [/Flow state \(query\)/,/Search papers: add the documents/,/recreate the jiraTool tool/,/“handbook”/,/chatOllama is not a provider/,/loop back to Is it AI\?/])
+  for(const pattern of [/Flow state \(query\)/,/Search papers: add the documents/,/recreate the jiraTool tool/,/“handbook”/,/Ollama models run in Studio as local models/,/loop back to Is it AI\?/])
     assert.ok(notes.some(n=>pattern.test(n)),String(pattern))
   assert.match(named(project,'Import notes').value,/^Imported from Flowise\. Check these before you run it:\n- /)
   valid(project)
@@ -226,5 +229,68 @@ export const runWorkflow = async (workflow: WorkflowInput) => {
   assert.equal(named(project,'Triage').instructions,'Decide if the customer wants a refund.\nAnswer yes or no.')
   for(const pattern of [/Triage: it returned structured output/,/recreate the lookupOrder tool/,/vector stores/,/MCP server/,/If\/else branches/])assert.ok(notes.some(n=>pattern.test(n)),String(pattern))
   assert.equal(notes.length,5)
+  valid(project)
+})
+
+// Flowise's own Agentflow V2 templates (tests/fixtures/flowise, Apache 2.0).
+const fixtures=require('node:path').join(__dirname,'fixtures','flowise')
+const template=name=>importWorkflow(require('node:fs').readFileSync(require('node:path').join(fixtures,name+'.json'),'utf8'),name)[0]
+
+test('every Flowise template imports into a valid project once its connections and addresses are filled in',()=>{
+  for(const file of require('node:fs').readdirSync(fixtures).filter(f=>f.endsWith('.json'))){
+    const {project,notes}=template(file.replace(/\.json$/,''))
+    for(const n of project.nodes){
+      if(n.type==='action')Object.assign(n,{credential:'TEAM',...(n.value==='Email'?{to:'ops@example.com',subject:'Reply'}:{})})
+      if(n.type==='tool'&&n.value==='HTTP API'&&!n.url)n.url='https://api.example.com/run'
+    }
+    assert.doesNotThrow(()=>valid(project),file)
+    for(const n of project.nodes.filter(n=>n.type==='knowledge'))assert.ok(notes.some(s=>s.includes('“'+n.name+'”')),file)
+  }
+})
+
+test('Flowise iterations repeat their step over the list field the planner writes',()=>{
+  const {project}=template('deep-research-with-subagents')
+  const planner=named(project,'Planner'),sub=named(project,'SubAgent')
+  assert.equal(planner.output,'JSON')
+  assert.match(planner.schema,/^subagents \(list\): A list of subagents to perform research task\. Each item is JSON with task \(The research task for subagent\)$/)
+  assert.equal(sub.each,true)
+  assert.deepEqual(sub.bindings,[{from:planner.id,field:'subagents'}])
+  assert.ok(!project.nodes.some(n=>n.type==='decision'))
+  assert.ok(edges(project).includes('SubAgent > Writer Agent'))
+})
+
+test('a Flowise condition on a structured field routes by that field',()=>{
+  const {project,notes}=template('supervisor-worker')
+  const supervisor=named(project,'Supervisor'),check=project.nodes.find(n=>n.type==='decision')
+  assert.match(supervisor.schema,/^next \(text\): next worker to act\. One of: FINISH, SOFTWARE, REVIEWER$/m)
+  assert.equal(check.routeField,'next')
+  assert.deepEqual(check.rules.map(r=>r.topic).sort(),['*','REVIEWER','SOFTWARE'])
+  assert.ok(!notes.some(n=>/Flowise compared values/.test(n)))
+})
+
+test('Flowise tools, requests, custom functions and retrievers become Studio steps',()=>{
+  const hitl=template('human-in-the-loop').project
+  const email=hitl.nodes.find(n=>n.type==='action')
+  assert.deepEqual([email.name,email.value,email.confirm,email.to],['Send Email','Email',true,''])
+  assert.deepEqual(template('workplace-chat').project.nodes.filter(n=>n.type==='action').map(n=>n.value),['Slack message','Teams message'])
+  const api=template('interacting-with-api').project
+  const get=named(api,'get_events'),post=named(api,'create_event')
+  assert.deepEqual([get.value,get.method,get.url,get.params],['HTTP API','GET','http://localhost:5566/events?limit={{limit}}','limit: Limit the number of items to get. ?limit=10'])
+  assert.equal(post.body,'{"name":"{{name}}","date":"{{date}}","location":"{{location}}"}')
+  assert.equal(named(api,'Send HTTP Request').toolMode,'All connected')
+  const sql=template('sql-agent')
+  assert.ok(sql.notes.some(n=>/Get DB Schema: its JavaScript uses Node\.js packages/.test(n)))
+  const rag=template('agentic-rag').project
+  assert.deepEqual(edges(rag).filter(e=>e.startsWith('ai paper')).sort(),['ai paper > Generate Response','ai paper > Regenerate Question'])
+})
+
+test('a Flowise custom function without packages becomes a JavaScript code step',()=>{
+  const flow={nodes:[node('startAgentflow_0','startAgentflow','Start'),node('customFunctionAgentflow_0','customFunctionAgentflow','Shout',{customFunctionInputVariables:[{variableName:'name',variableValue:'x'}],customFunctionJavascriptFunction:'return $name.toUpperCase()'}),
+    node('llmAgentflow_0','llmAgentflow','Reply',{llmModel:'chatOpenAI',llmModelConfig:{modelName:'gpt-4.1'}})],edges:[edge('startAgentflow_0','customFunctionAgentflow_0'),edge('customFunctionAgentflow_0','llmAgentflow_0')]}
+  const [{project}]=importWorkflow(JSON.stringify(flow))
+  const step=named(project,'Shout')
+  assert.equal(step.type,'function')
+  assert.equal(step.steps[0].op,'JavaScript')
+  assert.match(step.steps[0].a,/const \$name = text\n[\s\S]*return \$name\.toUpperCase\(\)/)
   valid(project)
 })

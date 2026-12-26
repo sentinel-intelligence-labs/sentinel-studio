@@ -46,7 +46,7 @@ test('the bot answers listed people, keeps their session, and asks them before a
   bot.receive({chat:1,user:'7',name:'Alice',text:'run it'})
   const question=await until(()=>app.sent.find(m=>m.buttons))
   assert.match(question.text,/run this PowerShell command:\n\nRemove-Item x/)
-  assert.deepEqual(question.buttons.map(b=>b.label),['Allow','Deny'])
+  assert.deepEqual(question.buttons.map(b=>b.label),['Allow','Allow for this chat','Deny'])
   await bot.receive({chat:1,user:'42',button:question.buttons[0].id})
   assert.deepEqual(app.done.at(-1),{label:'Only the person who sent the message can answer this.',alert:true})
   await bot.receive({chat:1,user:'7',button:question.buttons[0].id})
@@ -209,4 +209,46 @@ test('a deployed agent answers WhatsApp messages and records them per person',as
   const turn=JSON.parse(await until(()=>{try{return fs.readFileSync(path.join(data,'transcripts.jsonl'),'utf8').split('\n').find(Boolean)}catch{}}))
   assert.equal(turn.client,'whatsapp:31612345678')
   assert.equal((await original(base+'/bot/teams',{method:'POST',body:'{}'})).status,404)
+})
+
+test('the agent\'s question shows its answers as buttons, and a written reply answers it too',async()=>{
+  const app=fakeApp()
+  app.adapter.limit=500
+  const ask=async(data,overrides)=>{
+    const answer=await overrides.approve({id:'a'},{shell:'question',command:'Which format?',choices:['Excel','CSV']})
+    return {answer:'Made it as '+answer}
+  }
+  const bot=chatBot(app.adapter,ask)
+  bot.receive({chat:1,user:'7',text:'make the report'})
+  const q=await until(()=>app.sent.find(m=>m.buttons))
+  assert.equal(q.text,'Which format?\n\nChoose an answer, or write your own.')
+  assert.deepEqual(q.buttons.map(b=>b.label),['Excel','CSV'])
+  await bot.receive({chat:1,user:'7',button:q.buttons[1].id})
+  await bot.idle()
+  assert.equal(app.sent.at(-1).text,'Made it as CSV')
+  // A written reply while it waits is the answer, not a new message.
+  bot.receive({chat:1,user:'7',text:'again'})
+  await until(()=>app.sent.filter(m=>m.buttons).length===2)
+  await bot.receive({chat:1,user:'7',text:'Both, please'})
+  await bot.idle()
+  assert.equal(app.sent.at(-1).text,'Made it as Both, please')
+})
+
+test('Allow for this chat lets the same step run again in that conversation without asking',async()=>{
+  const app=fakeApp()
+  const ask=async(data,overrides)=>({answer:String(await overrides.approve({id:'a'},{shell:'PowerShell',command:'git status'}))})
+  const bot=chatBot(app.adapter,ask)
+  bot.receive({chat:1,user:'7',text:'check'})
+  const q=await until(()=>app.sent.find(m=>m.buttons))
+  assert.deepEqual(q.buttons.map(b=>b.label),['Allow','Allow for this chat','Deny'])
+  await bot.receive({chat:1,user:'7',button:q.buttons[1].id})
+  await bot.idle()
+  assert.equal(app.done.at(-1).label,'Allowed for this chat')
+  await bot.receive({chat:1,user:'7',text:'again'})
+  await bot.idle()
+  assert.equal(app.sent.filter(m=>m.buttons).length,1)
+  assert.equal(app.sent.at(-1).text,'true')
+  // Another conversation, or /new, asks again.
+  bot.receive({chat:2,user:'7',text:'check'})
+  await until(()=>app.sent.filter(m=>m.buttons).length===2)
 })

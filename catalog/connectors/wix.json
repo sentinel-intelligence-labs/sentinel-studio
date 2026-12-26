@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.wix/mcp",
+ "title": "Wix",
+ "description": "Manage Wix sites, products, bookings and content.",
+ "version": "1.0.0",
+ "websiteUrl": "https://www.wix.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.wix.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Websites"
+  }
+ }
+}

@@ -17,6 +17,31 @@
     "input": "My jacket arrived torn yesterday. What can you do?",
     "match": "Contains",
     "expected": "photo"
+   },
+   {
+    "input": "Hi, my running shoes arrived on 2 December and I wore them twice outside, but they hurt my feet. Can I return them for a refund? Thanks, Sam",
+    "match": "AI judge",
+    "expected": "Explains that shoes worn outdoors cannot be returned, offers the 60-day comfort guarantee exchange for another size or model, and signs off as The Customer Care team."
+   },
+   {
+    "input": "My order arrived 5 days late. Do I get anything for that?",
+    "match": "AI judge",
+    "expected": "Offers the €10 voucher for parcels more than 3 days late and asks the customer to contact support with the order number."
+   },
+   {
+    "input": "The vase I ordered arrived broken. What can you do?",
+    "match": "AI judge",
+    "expected": "Asks for a photo within 7 days of delivery and promises a free replacement."
+   },
+   {
+    "input": "I returned a jacket last week. When will I get my money back?",
+    "match": "AI judge",
+    "expected": "Says refunds go to the original payment method within 5 business days after the return reaches the warehouse."
+   },
+   {
+    "input": "Can you give me a discount on my next order because I’m a student?",
+    "match": "AI judge",
+    "expected": "Says a colleague will follow up, without promising a discount."
    }
   ]
  }

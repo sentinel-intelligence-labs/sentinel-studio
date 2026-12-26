@@ -1,0 +1,34 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Dictionary",
+ "description": "Gives the meanings, word class, examples and pronunciation of an English word. Use it when the user asks what a word means or how to use it.",
+ "author": "Sentinel Studio",
+ "category": "Writing",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.dictionary",
+   "name": "Dictionary",
+   "version": "1.0",
+   "description": "Gives the meanings, word class, examples and pronunciation of an English word. Use it when the user asks what a word means or how to use it.",
+   "summary": "Reads the Free Dictionary API (dictionaryapi.dev). Approve api.dictionaryapi.dev in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "word": {
+      "type": "string",
+      "description": "One English word, such as serendipity"
+     }
+    },
+    "required": [
+     "word"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://api.dictionaryapi.dev/api/v2/entries/en/{{word}}"
+   }
+  }
+ ]
+}
