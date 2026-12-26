@@ -216,7 +216,7 @@ async function databaseRun(target,{text,values},{write,limit,signal}){
  signal?.addEventListener('abort',stop,{once:true})
  try{
    return await new Promise((resolve,reject)=>{
-     const rows=[];let columns=[],truncated=false,changed=0
+     const rows=[];let columns=[],truncated=false
      const batch='SET XACT_ABORT ON; SET ROWCOUNT '+(write?0:limit+1)+'; BEGIN TRANSACTION; '+text+'; '+(write?'COMMIT':'ROLLBACK')+' TRANSACTION;'
      const request=new Request(batch,(e,count)=>e?reject(e):resolve({columns,rows:rows.slice(0,limit),truncated:truncated||rows.length>limit,changed:count}))
      for(const [name,v] of Object.entries(values||{}))request.addParameter(name,typeof v==='number'?(Number.isInteger(v)?TYPES.BigInt:TYPES.Float):typeof v==='boolean'?TYPES.Bit:TYPES.NVarChar,v)

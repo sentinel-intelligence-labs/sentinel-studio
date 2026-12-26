@@ -4,7 +4,7 @@
 // each document is read once.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {spawn}=require('node:child_process')
-const {root,filePath,present,remaining,install,installer,helperServer}=require('./helpers')
+const {filePath,present,remaining,install,installer,helperServer}=require('./helpers')
 const {platformName}=require('./platform')
 const {config}=require('./config')
 const {search}=require('./local-models.json')

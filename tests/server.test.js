@@ -98,3 +98,39 @@ test('the local model runs on a dedicated GPU before built-in graphics, and on t
  assert.equal(local.pickDevice(list('Microsoft Basic Render Driver (512 MiB)')).id,'Vulkan0')
  assert.equal(local.pickDevice('Available devices:\n'),null)
 })
+// A fake request and response for the handler, with the body as given and the reply collected.
+async function raw(method,url,body){
+  const req=Object.assign(Readable.from(body==null?[]:[body]),{method,url,headers:{host,origin:'http://'+host,'content-type':'application/json'},socket:{remoteAddress:'127.0.0.1',localPort:4180}})
+  const result={}
+  await handle(req,{
+    headersSent:false,
+    writeHead(status){result.status=status;this.headersSent=true},
+    setHeader(){},
+    end(text){result.data=text?JSON.parse(text):null},
+    on(){}
+  })
+  return result
+}
+test('every route rejects a body that is not a JSON object before doing anything',async()=>{
+  // The routes table in server.js, read from its source so a new route is covered too.
+  const source=require('node:fs').readFileSync(require.resolve('../server'),'utf8')
+  const table=source.match(/const settingsRoutes=\{([^}]*)\}[\s\S]*?const routes=\{\.\.\.settingsRoutes,([^}]*)\}/)
+  const urls=[...(table[1]+','+table[2]).matchAll(/'(\/[a-z-]+)':/g)].map(m=>m[1])
+  assert.ok(urls.length>20)
+  for(const url of urls)for(const body of ['','null','[]','"text"','{not json'])assert.equal((await raw('POST',url,body)).status,400,url+' '+body)
+})
+test('an unexpected error in a request is answered with 500 and never left as an unhandled rejection',async t=>{
+  const security=require('../backend/security')
+  t.mock.method(security,'webFile',()=>{throw Error('broken')})
+  const quiet=t.mock.method(console,'error',()=>{})
+  let unhandled=0;const count=()=>unhandled++
+  process.on('unhandledRejection',count)
+  try{
+    const result=await raw('GET','/style.css')
+    await new Promise(r=>setImmediate(r))
+    assert.equal(result.status,500)
+    assert.match(result.data.error,/could not finish/)
+    assert.equal(unhandled,0)
+    assert.match(quiet.mock.calls[0].arguments[0],/broken/)
+  }finally{process.off('unhandledRejection',count)}
+})

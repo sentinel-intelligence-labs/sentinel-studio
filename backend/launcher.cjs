@@ -11,6 +11,7 @@ catch(e){console.error('The update could not be put in place ('+e.message+'). St
 const marker=path.join(root,'.update','restarting'),restarted=fs.existsSync(marker)
 if(restarted)fs.rmSync(marker,{force:true})
 const handler=require('../server')
+handler.keepRunning()
 function open(){
   console.log('Open '+url+' in your browser.')
   if(process.env.STUDIO_NO_OPEN==='1'||restarted)return

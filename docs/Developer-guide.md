@@ -124,6 +124,8 @@ Three protections stay with the code they protect:
 
 The "Allow online requests?" prompt, which also covers MCP and API tools, is product behaviour in `runner.js`, not a rule in these files.
 
+Errors in requests: a body that is not a JSON object gets 400 before any route runs. Routes answer their own errors with a short message. Anything they miss is logged in the Studio window and answered with 500 by `safeHandle`, and a rejected promise nobody handled is logged by `keepRunning`. Neither stops Studio, so one failing request never takes deployed agents down. `tests/server.test.js` checks both on every route.
+
 ## Paid editions
 
 This repository is Apache 2.0. Team and Enterprise features are Sentinel Studio Pro, a separate private package under a commercial license; the editions are compared on the [website](https://sentinel-intelligence.ai/en/studio/#editions).

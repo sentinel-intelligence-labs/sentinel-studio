@@ -42,7 +42,6 @@ function importForeign(){
    '<label class="field">File<input type="file" id="foreignFile" accept=".json,.py,.ts,.js,.txt"></label><label class="field">Or paste it here<textarea id="foreignText" rows="8" spellcheck="false"></textarea></label><p id="foreignError" role="alert"></p>','Import',()=>{
    try{
      const results=importWorkflow($('foreignText').value,fileName)
-     const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
      const model=startingModel()
      for(const {project} of results){
        project.nodes=project.nodes.map(n=>({...make(n.type,0,0),...n,...(n.type==='agent'&&!n.model?{model}:{})}))

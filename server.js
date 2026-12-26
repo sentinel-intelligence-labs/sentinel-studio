@@ -707,7 +707,10 @@ async function handle(req,res,teamOrigin){
    req.setEncoding('utf8')
    const most=bodyLimits[req.url]||600000
    for await(const chunk of req){body+=chunk;if(body.length>most)return json(413,{error:req.url==='/agent'?'Attached files are limited to 25 MB in all.':'Shorten the notes or question.'})}
-   const data=JSON.parse(body)
+   // A body that isn't a JSON object is the caller's mistake, not a failed model request.
+   let data
+   try{data=JSON.parse(body)}catch{return json(400,{error:'Send the request as JSON.'})}
+   if(!data||typeof data!=='object'||Array.isArray(data))return json(400,{error:'Send the request as a JSON object.'})
    const {provider,model,key,instructions,input,passages,history,action,limit,temperature,focus,stream,tools,json:format,options,setup,source,images:attached}=data
    let images
    try{images=remote.checkAttachments(attached)}catch(e){return json(400,{error:e.message})}
@@ -719,7 +722,19 @@ async function handle(req,res,teamOrigin){
    const secret=async(name,given,variable)=>{if(desktop)await desktop.keys.ready;return given||saved(name)||(!teamOrigin&&process.env[variable])}
    Object.assign(c,{data,provider,model,key,instructions,input,passages,history,action,limit,temperature,focus,stream,tools,format,options,setup,source,images,saved,secret})
    return await routes[req.url](c)
- }catch{if(res.headersSent)res.end();else json(502,{error:'Model request failed. Check the connection and try again.'})}
+ }catch(e){
+   // The cause goes to Studio's window for diagnosis; the page gets a short message without details such as keys.
+   console.error('Studio request '+req.url+' failed: '+(e?.stack||e))
+   if(res.headersSent)res.end();else json(502,{error:'Model request failed. Check the connection and try again.'})
+ }
+}
+// Node ignores the promise a request handler returns, so an error outside a route's own checks would otherwise end
+// Studio, and every agent it runs. It is logged and the request gets a 500 instead.
+function safeHandle(req,res,...rest){
+ return Promise.resolve().then(()=>handle(req,res,...rest)).catch(e=>{
+   console.error('Studio request '+req.url+' failed: '+(e?.stack||e))
+   try{if(res.headersSent)res.end();else{res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Studio could not finish this request.'}))}}catch{}
+ })
 }
 // Studio in a container (STUDIO_CONTAINER=1 without the team edition) listens on every interface inside it, so each
 // browser must first open the link with the access token printed at start; a cookie then keeps it signed in.
@@ -737,11 +752,19 @@ const containerAccess=!hosted&&process.env.STUDIO_CONTAINER==='1'?(()=>{
    res.writeHead(401,{'Content-Type':'text/plain; charset=utf-8'});res.end('Open the link with the access token from the Studio container log.');return false
  }}
 })():null
-module.exports=handle
+module.exports=safeHandle
+// A promise rejected with no handler, such as in a background schedule or chat app, is logged instead of stopping
+// Studio and every agent it runs. Called by the launcher and when server.js runs directly.
+function keepRunning(){
+ if(keepRunning.on)return;keepRunning.on=true
+ process.on('unhandledRejection',e=>console.error('Studio kept running after an unhandled error: '+(e?.stack||e)))
+}
+module.exports.keepRunning=keepRunning
 if(require.main===module){
  // The team edition is Sentinel Studio Pro, a separate commercial package installed in the pro folder.
  if(hosted&&!fs.existsSync(require('node:path').join(__dirname,'pro','team.js'))){console.error('The team edition needs Sentinel Studio Pro in the pro folder. See https://sentinel-intelligence.ai/en/studio/#editions.');process.exit(1)}
- const handler=hosted?require('./pro/team').teamHandler(handle,process.env.STUDIO_URL):handle
+ const handler=hosted?require('./pro/team').teamHandler(safeHandle,process.env.STUDIO_URL):safeHandle
+ keepRunning()
  const bind=process.env.STUDIO_CONTAINER==='1'?'0.0.0.0':'127.0.0.1'
  const server=http.createServer(handler)
  server.listen(port,bind,()=>console.log('Sentinel Studio '+(process.env.STUDIO_URL||'http://127.0.0.1:'+server.address().port+(containerAccess?'/?access='+containerAccess.token:''))))

@@ -2,11 +2,8 @@
 // local-models.json and checked after download, a runtime unpacked from its zip, a background install with progress,
 // and a server that starts on first use, answers only on this computer and stops after ten idle minutes.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net')
-const {execFile}=require('node:child_process')
-const {promisify}=require('node:util')
 const {pipeline}=require('node:stream/promises')
 const {setTimeout:delay}=require('node:timers/promises')
-const exec=promisify(execFile)
 const {config}=require('./config')
 const root=config.localFolder
 const {unpack,makeRunnable}=require('./platform')
