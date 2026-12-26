@@ -614,7 +614,10 @@ function serverSettings(env){
    if(!Number.isInteger(v)||v<min||v>max)throw Error('Set '+name+' to a whole number from '+min+' to '+max+'.')
    return v
  }
- const timeout=setting('CHAT_TIMEOUT',120,10,1800)*1000,capacity=setting('MAX_CONCURRENT',4,1,64)
+ // A chat has no time limit unless CHAT_TIMEOUT sets one. MODEL_TIMEOUT is a guard against a model call that never
+ // answers, so a stuck provider cannot hold a chat, or a trigger run nobody watches, forever.
+ const timeout=env.CHAT_TIMEOUT?setting('CHAT_TIMEOUT',0,10,86400)*1000:0,modelTimeout=setting('MODEL_TIMEOUT',1800,10,86400)*1000
+ const capacity=setting('MAX_CONCURRENT',4,1,64)
  // Spending caps in US dollars per UTC day: DAILY_BUDGET_USD for the server, CLIENT_DAILY_BUDGET_USD for each app key,
  // each signed-in person, and public visitors together, priced with MODEL_PRICES.
  const money=name=>{
@@ -639,7 +642,7 @@ function serverSettings(env){
    else if(!env[providerKey(provider)])throw Error('FALLBACK_MODEL needs '+providerKey(provider)+'.')
    return {provider,model:m[2]}
  })():null
- return {auth,admin,origins,rate,clients,trigger,timeout,capacity,budget,clientBudget,prices,fallback}
+ return {auth,admin,origins,rate,clients,trigger,timeout,modelTimeout,capacity,budget,clientBudget,prices,fallback}
 }
 
 // Today's spending, kept in spending.json, and holds for model calls still running.
@@ -691,14 +694,12 @@ async function readBody(req,most){
 function createAgentServer(env,folder){
  const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
  const file=path.join(folder,'workflow.json')
- const {auth,admin,origins,rate,clients,trigger,timeout,capacity,budget,clientBudget,prices,fallback}=serverSettings(env)
+ const {auth,admin,origins,rate,clients,trigger,timeout,modelTimeout,capacity,budget,clientBudget,prices,fallback}=serverSettings(env)
  const ledger=spendingLedger(folder,{budget,clientBudget,prices}),spent=ledger.spent
  agentConnectorStore=connectorTokenStore(folder,env)
  const digest=s=>crypto.createHash('sha256').update(s).digest()
  const permitted=(req,key)=>!!key&&securityRules().sameSecret(req.headers.authorization,'Bearer '+key)
  const client=req=>[...clients].find(([,key])=>permitted(req,key))?.[0]
- // Autonomous agents work for minutes: without CHAT_TIMEOUT their chats may run 16 minutes.
- const chatTimeout=spec=>env.CHAT_TIMEOUT||!spec.autonomous?timeout:960000
  const metrics={requests:new Map(),chats:0,failures:0,seconds:0,cost:0,input:0,output:0,fallbacks:0,capped:0}
  const sso=singleSignOn(env,auth)
  const traces=traceExporter(env)
@@ -725,7 +726,8 @@ function createAgentServer(env,folder){
    // Anonymous visitors should not run code and downloads on this server.
    if(origins.size&&spec.autonomous)throw Error('Public chat cannot include autonomous agents. Remove PUBLIC_ORIGINS or choose Automatic tools for the agent.')
    agentRunSpace(spec,env,path.join(folder,'runs'),(id,name)=>'/files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),path.join(folder,'..','sandbox'))
-   if(spec.autonomous)spec.autonomyLimits={seconds:Math.max(30,Math.min(900,chatTimeout(spec)/1000-60))}
+   // With CHAT_TIMEOUT, an autonomous agent stops a minute early to write its summary.
+   if(spec.autonomous&&timeout)spec.autonomyLimits={seconds:Math.max(5,timeout/1000-60)}
    // Documents searched by meaning are read now, so the first chat does not wait for them.
    if(spec.requirements.includes('LOCAL_EMBED_URL')){
      spec.meaning=meaningModels(env,vectors)
@@ -777,7 +779,7 @@ function createAgentServer(env,folder){
        const record={provider:request.provider,model:request.model,start:Date.now(),fallback:fallbackUsed}
        meter.calls.push(record)
        try{
-         return await generateForServer(env,request,signal,u=>{
+         return await generateForServer(env,request,signal?AbortSignal.any([signal,AbortSignal.timeout(modelTimeout)]):AbortSignal.timeout(modelTimeout),u=>{
            const t=usageTokens(u),c=usageCost(request.provider,request.model,t,prices)
            if(t){record.input=t.input;record.output=t.output;meter.input+=t.input;meter.output+=t.output}
            const cost=c??hold?.amount
@@ -826,7 +828,7 @@ function createAgentServer(env,folder){
      ;({progress,overrides:step}=chatStream(res,who))
    }else if(live)step=live
    try{
-     const response=await runConversation(active,data,AbortSignal.any([controller.signal,AbortSignal.timeout(chatTimeout(active))]),meteredGenerate(meter,who,()=>controller.abort()),env,undefined,undefined,progress,step)
+     const response=await runConversation(active,data,timeout?AbortSignal.any([controller.signal,AbortSignal.timeout(timeout)]):controller.signal,meteredGenerate(meter,who,()=>controller.abort()),env,undefined,undefined,progress,step)
      if(typeof response.answer==='string'){
        log.saveThreads(active.version,active.threads)
        try{
@@ -839,7 +841,7 @@ function createAgentServer(env,folder){
    }catch(e){
      metrics.chats++;metrics.failures++
      if(meter.capped){metrics.capped++;return [code=429,{error:'This call exceeds the remaining daily spending limit. Try a smaller request or wait for other calls to finish.'}]}
-     return [code=502,{error:/timeout|aborted/i.test(e?.name+' '+e?.message)&&!controller.signal.aborted?'The run took longer than CHAT_TIMEOUT allows.':runFailure(e?.status)}]
+     return [code=502,{error:(/^(TimeoutError|AbortError)$/.test(e?.name)||/\b(timed out|aborted)\b/i.test(e?.message))&&!controller.signal.aborted?(timeout&&Date.now()-started>=timeout-1000?'The run took longer than CHAT_TIMEOUT allows.':'The model did not answer within MODEL_TIMEOUT.'):runFailure(e?.status)}]
    }
    finally{
      metrics.seconds+=(Date.now()-started)/1000;controller.abort();inFlight--

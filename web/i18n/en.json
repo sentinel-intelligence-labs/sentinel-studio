@@ -1259,7 +1259,6 @@
   "Or import a document": "Or import a document",
   "You can also add documents, folders or web pages after creating the agent.": "You can also add documents, folders or web pages after creating the agent.",
   "Writing model": "Writing model",
-  "Runs free on this computer. If the model isn’t installed yet, the test panel offers to set it up.": "Runs free on this computer. If the model isn’t installed yet, the test panel offers to set it up.",
   "Shared writing instructions": "Shared writing instructions",
   "Review before showing the final answer": "Review before showing the final answer",
   "Test message": "Test message",
@@ -1787,6 +1786,8 @@
   "Add text": "Add text",
   "Suggesting…": "Suggesting…",
   "For every reply": "For every reply",
-  "Allow and block": "Allow and block"
+  "Allow and block": "Allow and block",
+  "Installed on this computer. Runs free.": "Installed on this computer. Runs free.",
+  "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.": "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up."
  }
 }

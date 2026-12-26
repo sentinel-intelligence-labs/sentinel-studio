@@ -256,3 +256,21 @@ test('a deployed agent says why the model provider refused, without its error te
   status=429;[code,error]=await ask()
   assert.match(error,/request limit or quota/)
 })
+
+test('a deployed chat has no time limit by default, and a model call that never answers is stopped by MODEL_TIMEOUT',{timeout:120000},async t=>{
+  const spec=remote.deploymentSpec(project({code:false}))
+  const dir=write(builder()(spec,'x'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}))
+  const held=[]
+  const model=http.createServer((req,res)=>{held.push(res)})
+  await new Promise(r=>model.listen(0,'127.0.0.1',r));t.after(()=>{held.forEach(r=>r.destroy());model.close()})
+  const {createAgentServer}=require(path.join(dir,'runtime.cjs'))
+  const server=createAgentServer({AGENT_TOKEN:key,LOCAL_MODEL_URL:'http://127.0.0.1:'+model.address().port+'/v1/chat/completions',MODEL_TIMEOUT:'10',LOG_REQUESTS:'0'},path.join(dir,'data'))
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>server.close())
+  const started=Date.now()
+  const res=await fetch('http://127.0.0.1:'+server.address().port+'/chat',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({message:'hi'})})
+  assert.equal(res.status,502)
+  assert.match((await res.json()).error,/MODEL_TIMEOUT/)
+  assert.ok(Date.now()-started>=9000)
+  assert.throws(()=>createAgentServer({AGENT_TOKEN:key,MODEL_TIMEOUT:'5'},path.join(dir,'data')),/MODEL_TIMEOUT/)
+})

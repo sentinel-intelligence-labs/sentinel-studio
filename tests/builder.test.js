@@ -96,3 +96,8 @@ test('a request that needs several lookup tools gets one agent with all of them'
  // A single lookup still becomes its own step before the writer.
  assert.equal(context.proposeBuild('Tell me the weather and summarize it').steps.join('/'),'Weather/AI response')
 })
+test('a request to write an email is not delivery; sending, notifying or posting to someone is',()=>{
+ const delivers=g=>builder.setupGaps(g).includes('Automatic delivery to another person')
+ for(const g of ['Answer refund questions and draft a polite reply email','Write a marketing email for our launch','Translate the email into French','Reply to the email the customer sent','Write a blog post on the topic'])assert.equal(delivers(g),false,g)
+ for(const g of ['Summarise each ticket and email it to the support lead','Email the weekly report to my manager','Send a daily digest to the team','Notify me when a contract is uploaded','Post the summary to Teams','Forward urgent messages to my manager'])assert.equal(delivers(g),true,g)
+})
