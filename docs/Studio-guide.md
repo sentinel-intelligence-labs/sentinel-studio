@@ -333,7 +333,7 @@ The Test panel, agents published on this computer and server packages transcribe
 
 **Hear the answers.** Select the **Chat output** block and choose under **Read answers aloud**:
 - **With the device’s own voice**: the browser reads the answer with the voices of the computer or phone. It is free and nothing is sent anywhere; how natural it sounds depends on the device.
-- **With OpenAI speech**: natural voices (coral by default; also alloy, ash, ballad, echo, fable, nova, onyx, sage, shimmer and verse) from gpt-4o-mini-tts with your OpenAI key, about 1.5 US cents a minute. Enter another model ID under **Speech model** when OpenAI releases one.
+- **With OpenAI speech**: natural voices (coral by default; also alloy, ash, ballad, echo, fable, nova, onyx, sage, shimmer and verse) from the newest speech model your OpenAI key can use. Enter a model ID under **Speech model** to keep one.
 
 Each answer then has a **Read aloud** button in the Test panel and in every chat page; press it again to stop. Answers to a voice message are read without a click unless you untick **Read the answer to a voice message without a click**. Only the words are read: Markdown marks, code, link addresses and the list of sources are left out, and a long answer stops after about 4,000 characters at the end of a sentence. A server package needs OPENAI_API_KEY for OpenAI speech, and counts it in DAILY_BUDGET_USD and CLIENT_DAILY_BUDGET_USD at 15 US dollars per million characters.
 
@@ -416,7 +416,7 @@ Each server runs one workflow. A replacement clears in-memory sessions. Back up 
 
 SETUP.md in the ZIP explains each setting. In short:
 
-- **Spending limits.** DAILY_BUDGET_USD caps the server's model spend per day, and CLIENT_DAILY_BUDGET_USD caps each app, signed-in person or the public chat. They need MODEL_PRICES for each model, as input/output or input/output/cached input; Studio writes the prices you set. Each server process reserves the maximum output and a conservative estimate of input tokens before a call. It counts the reserved amount when usage is missing from a successful response. Actual billing can differ. Set provider limits for a hard ceiling across servers.
+- **Spending limits.** DAILY_BUDGET_USD caps the server's model spend per day, and CLIENT_DAILY_BUDGET_USD caps each app, signed-in person or the public chat. Spoken answers need SPEECH_PRICE, in dollars per million characters. They need MODEL_PRICES for each model, as input/output or input/output/cached input; Studio writes the prices you set. Each server process reserves the maximum output and a conservative estimate of input tokens before a call. It counts the reserved amount when usage is missing from a successful response. Actual billing can differ. Set provider limits for a hard ceiling across servers.
 - **Schedules and webhooks.** Schedules run in the server's time zone (set TZ). TRIGGER_KEY turns on webhooks at `POST /hook/<TRIGGER_KEY>`.
 - **Triggers.** On a server, a folder trigger watches WATCH_<NAME>_FOLDER, such as WATCH_NEW_INVOICE_FOLDER for a trigger named New invoice, or else `inbox/new_invoice` in the data folder. WATCH_SECONDS sets how often folders are checked (10 by default). Email triggers need the account's settings, which Studio lists with the others.
 - **Fallback model.** FALLBACK_MODEL, such as claude:claude-haiku-5-5, answers when the main provider is down or overloaded.

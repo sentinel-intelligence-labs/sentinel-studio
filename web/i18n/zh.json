@@ -506,7 +506,6 @@
   "Read the answer to a voice message without a click": "无需点击即可朗读语音消息的回答",
   "Voice": "声音",
   "Speech model": "语音模型",
-  "About 1.5 US cents per minute of speech, counted in a deployment’s spending limits.": "每分钟语音约 1.5 美分，计入部署的支出上限。",
   "Web search": "网页搜索",
   "Available": "可用",
   "Web pages": "网页",
@@ -831,7 +830,6 @@
   "Connect this component to an agent.": "请把这个组件连接到智能体。",
   "Copied agent and resources. Connect the new agent to the workflow.": "已复制智能体及其资源。请把新智能体连接到工作流。",
   "Expand the group to edit connections.": "展开分组以编辑连接。",
-  "Enter a model ID such as gpt-4o-mini-tts.": "请输入模型 ID，例如 gpt-4o-mini-tts。",
   "Use up to 24,000 characters.": "最多使用 24,000 个字符。",
   "Choose a nonempty skill up to 24,000 characters.": "请选择一个不为空且不超过 24,000 个字符的技能。",
   "Could not read this skill file.": "无法读取这个技能文件。",
@@ -1788,6 +1786,7 @@
   "For every reply": "每次回复",
   "Allow and block": "允许和阻止",
   "Installed on this computer. Runs free.": "已安装在这台电脑上，免费运行。",
-  "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.": "在这台电脑上免费运行。模型尚未安装，测试面板会提供安装。"
+  "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.": "在这台电脑上免费运行。模型尚未安装，测试面板会提供安装。",
+  "Spending limits in a deployment count speech at SPEECH_PRICE.": "部署中的支出上限按 SPEECH_PRICE 计算语音费用。"
  }
 }

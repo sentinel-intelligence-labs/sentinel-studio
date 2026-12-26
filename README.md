@@ -42,11 +42,11 @@ Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:
 
 ## Features
 
-- **Any model.** Local models on your GPU (Gemma, Qwen and more, one click), Claude, Gemini, OpenAI, DeepSeek, OpenRouter, or any OpenAI-compatible server.
-- **Agents that finish the job.** They plan, search the web, write and run Python, use a browser, and can see the screen and use the mouse and keyboard. Big tasks split across specialist agents.
+- **Any model.** Local models on your GPU (Gemma, Qwen and more, one click), Claude, Gemini, OpenAI, DeepSeek, OpenRouter, or any OpenAI-compatible server. New agents start on a model you have installed or the newest one your key can use.
+- **Agents that finish the job.** They plan, search the web, run commands, write and run Python, use a browser, and can see the screen and use the mouse and keyboard. Big tasks split across specialist agents. No step or time limits and no cap on tools; you set limits only if you want them.
 - **Rich input and output.** PDFs, spreadsheets, Word, images, voice and video in. Tables, charts, Excel files, images, video and speech out. Talk to an agent live by voice.
 - **Your tools and accounts.** Files, shell, SQL, HTTP APIs, MCP servers, Google, Microsoft 365, Notion, Jira and GitHub.
-- **You stay in control.** Per agent: **Ask for approval**, **Approve for me** or **Full access**. Add test cases, budgets and human approval steps. When a step fails, the agent says what was not done.
+- **You stay in control.** Per agent: **Ask for approval**, **Approve for me** or **Full access**. Test cases come ready, and Studio can suggest more. Add spending limits and human approval steps. When a step fails, the agent says what was not done.
 - **What you test is what you ship.** Tests and deployments use the same settings and tools.
 - **Deploy anywhere.** On this computer with a private link for your phone, or as a server package with a chat page, API and MCP endpoint. Studio can run in the background and start when you sign in. Start agents on a schedule, from a webhook, a new file or a new email, or chat with them in Telegram, Slack, WhatsApp or Teams.
 - **English and 简体中文, light and dark.** Adding a language is one JSON file. Appearance follows your device.
@@ -63,4 +63,4 @@ Issues and pull requests are welcome. Templates are the easiest place to start. 
 
 ## License
 
-Open source under the [Apache License 2.0](LICENSE). Team features are a separate paid add-on; see [Editions](https://sentinel-intelligence.ai/en/studio/#editions).
+Open source under the [Apache License 2.0](LICENSE).

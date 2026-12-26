@@ -172,7 +172,7 @@ function speechSettings(project){
  const out=(project?.nodes||[]).find(n=>n.type==='output')
  if(!['Device voice','OpenAI'].includes(out?.speak))return null
  return {engine:out.speak,auto:out.speakAuto!==false,
-   ...(out.speak==='OpenAI'?{voice:openaiVoices.includes(out.voice)?out.voice:'coral',model:typeof out.speechModel==='string'&&/^[\w.:-]{1,80}$/.test(out.speechModel.trim())?out.speechModel.trim():'gpt-4o-mini-tts'}:{})}
+   ...(out.speak==='OpenAI'?{voice:openaiVoices.includes(out.voice)?out.voice:'coral',model:typeof out.speechModel==='string'&&/^[\w.:-]{1,80}$/.test(out.speechModel.trim())?out.speechModel.trim():''}:{})}
 }
 // The part of an answer worth hearing: no Markdown marks, code, link addresses, tables' rules or source lists, and at
 // most about 4,000 characters, ending at a sentence.
@@ -188,15 +188,27 @@ function speakableText(text){
  const cut=s.slice(0,4000),end=Math.max(cut.lastIndexOf('. '),cut.lastIndexOf('.\n'),cut.lastIndexOf('? '),cut.lastIndexOf('! '))
  return end>2000?cut.slice(0,end+1):cut
 }
-// OpenAI speech for one answer, as MP3 bytes. Prices are about 15 US dollars per million characters.
-var speechPricePerChar=15e-6
+// The newest speech model an OpenAI key lists, when the Chat output names none.
+const newestSpeech=new Map()
+async function newestSpeechModel(env,signal){
+ const key=env.OPENAI_API_KEY
+ if(newestSpeech.has(key))return newestSpeech.get(key)
+ const r=await fetch('https://api.openai.com/v1/models',{headers:{Authorization:'Bearer '+key},signal})
+ const data=await r.json().catch(()=>({}))
+ if(!r.ok)throw Error('Could not list the OpenAI speech models (HTTP '+r.status+').')
+ const pick=(data.data||[]).filter(m=>/tts/.test(m.id)).sort((a,b)=>(b.created||0)-(a.created||0)||b.id.localeCompare(a.id,undefined,{numeric:true}))[0]?.id
+ if(!pick)throw Error('This OpenAI key has no speech model. Set one under Speech model, or check the key.')
+ newestSpeech.set(key,pick)
+ return pick
+}
+// OpenAI speech for one answer, as MP3 bytes.
 async function synthesizeSpeech(text,speech,env,signal){
  if(speech?.engine!=='OpenAI')throw Error('This agent speaks with the device’s own voice.')
  if(!env.OPENAI_API_KEY)throw Error('Add an OpenAI key to speak answers, or choose the device’s voice in the Chat output settings.')
  const input=String(text||'').trim()
  if(!input||input.length>4096)throw Error('Send up to 4,096 characters to speak.')
  const res=await fetch('https://api.openai.com/v1/audio/speech',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'Content-Type':'application/json'},
-   body:JSON.stringify({model:speech.model,voice:speech.voice,input,response_format:'mp3'}),signal})
+   body:JSON.stringify({model:speech.model||await newestSpeechModel(env,signal),voice:speech.voice,input,response_format:'mp3'}),signal})
  if(!res.ok){
    const detail=await res.json().catch(()=>null)
    throw Error('OpenAI could not speak the answer ('+res.status+(detail?.error?.message?': '+String(detail.error.message).slice(0,200):'')+').')
@@ -390,4 +402,4 @@ function attachmentParts(provider,list){
    return {type:'file',file:{filename:a.name,file_data:'data:application/pdf;base64,'+a.data}}
  })
 }
-if(typeof module!=='undefined')module.exports={keyAbilities,hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,newestVideoModel,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,speechSettings,speakableText,synthesizeSpeech,speechPricePerChar,openaiVoices,withFileText,withTranscripts,checkAttachments,attachmentParts}
+if(typeof module!=='undefined')module.exports={keyAbilities,hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,newestVideoModel,newestSpeechModel,attachmentKind,transcriber,transcribeAudio,attachedFileText,htmlDocumentText,readableFile,speechSettings,speakableText,synthesizeSpeech,openaiVoices,withFileText,withTranscripts,checkAttachments,attachmentParts}

@@ -363,7 +363,7 @@ async function chooseCapabilities(agent){
  const existing=agent?attached(agent.id).filter(m=>m.type==='tool'):[]
  const preferred=agent?modelFor(agent):await everydayModel()
  if(busy)return
- const model=preferred===models[0]?(teamSession?'gpt-4.1-mini':preferredDeviceModel()):preferred
+ const model=preferred===models[0]?startingModel():preferred
  const recommended=['Calculator','Date and time','Weather','Currency','Web research','Table','Read web page']
  const allowed=assistantCapabilities().filter(m=>!existing.some(t=>t.value===m.name))
  const restricted=agent&&(graph.offline||agent.noOnline)

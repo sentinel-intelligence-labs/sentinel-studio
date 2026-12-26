@@ -506,7 +506,6 @@
   "Read the answer to a voice message without a click": "Read the answer to a voice message without a click",
   "Voice": "Voice",
   "Speech model": "Speech model",
-  "About 1.5 US cents per minute of speech, counted in a deployment’s spending limits.": "About 1.5 US cents per minute of speech, counted in a deployment’s spending limits.",
   "Web search": "Web search",
   "Available": "Available",
   "Web pages": "Web pages",
@@ -831,7 +830,6 @@
   "Connect this component to an agent.": "Connect this component to an agent.",
   "Copied agent and resources. Connect the new agent to the workflow.": "Copied agent and resources. Connect the new agent to the workflow.",
   "Expand the group to edit connections.": "Expand the group to edit connections.",
-  "Enter a model ID such as gpt-4o-mini-tts.": "Enter a model ID such as gpt-4o-mini-tts.",
   "Use up to 24,000 characters.": "Use up to 24,000 characters.",
   "Choose a nonempty skill up to 24,000 characters.": "Choose a nonempty skill up to 24,000 characters.",
   "Could not read this skill file.": "Could not read this skill file.",
@@ -1788,6 +1786,7 @@
   "For every reply": "For every reply",
   "Allow and block": "Allow and block",
   "Installed on this computer. Runs free.": "Installed on this computer. Runs free.",
-  "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.": "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up."
+  "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.": "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.",
+  "Spending limits in a deployment count speech at SPEECH_PRICE.": "Spending limits in a deployment count speech at SPEECH_PRICE."
  }
 }
