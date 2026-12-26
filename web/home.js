@@ -393,8 +393,6 @@ function proposeBuild(goal,example=null){
  const steps=[]
  const actions=[
    [/weather|temperature/i,'Weather'],[/wikipedia|wiki\b/i,'Wikipedia'],
-   [/uppercase|upper case|all caps/i,'Uppercase'],[/lowercase|lower case/i,'Lowercase'],
-   [/word count|count (?:the )?words|how many words/i,'Word count'],
    [/currenc|exchange rates?|\b(?:usd|eur|gbp|jpy|dollars?|euros?|pounds|yen)\b/i,'Currency'],
    [/time ?zones?|what time|local time|days? (?:between|until|left)|deadlines?|calendar dates?/i,'Date and time'],
    [/calculat|arithmetic|percentages?|averages?|sums? up|work out (?:the )?(?:cost|price|total)|vat\b/i,'Calculator'],
@@ -418,7 +416,7 @@ function proposeBuild(goal,example=null){
  steps.sort((a,b)=>a.index-b.index)
  const first=steps[0]?.kind
  const subject=goal.match(/\b(?:about|on|regarding)\s+(?:our |the |my |your )?([a-z][\w -]{2,40}?)(?=\s+(?:from|using|in|with|and|then)\b|[.,;]|$)/i)?.[1]
- const sample=kit?.sample||({Weather:'London',Wikipedia:'Natural history museum','Word count':'Count the words in this sentence.','Search notes':subject?'What should I know about '+subject.trim()+'?':''}[first]??'Welcome to our new studio.')
+ const sample=kit?.sample||({Weather:'London',Wikipedia:'Natural history museum','Search notes':subject?'What should I know about '+subject.trim()+'?':''}[first]??'Welcome to our new studio.')
  return {goal,kit,name:kit?.name||(subject&&first==='Search notes'&&subject.trim()[0].toUpperCase()+subject.trim().slice(1)+' assistant')||(({'Search notes':'Knowledge guide','AI response':'Writing assistant',Weather:'Weather guide',Wikipedia:'Research guide'})[first]||'Text assistant'),sample,
    topics:kit?structuredClone(kit.topics):[],steps:steps.map(s=>s.kind),review:/\b(approv\w*|review|confirm\w*)\b/i.test(goal)&&!/\b(no|without|skip)\s+(?:a |an |my |human )?(review|approval)/i.test(goal),notes:''}
 }
@@ -579,12 +577,13 @@ function previewBuild(d){
  const saved=(workspace.blocks||[]).filter(b=>b.type==='tool'&&b.value==='MCP tool'&&b.mcpName)
  d.connections=new Map(saved.map(b=>['Connected tool · '+b.name,b]))
  const kinds=[...planKinds,...d.connections.keys()],possible=planningModels()
+ if(!possible.length)possible.push(models[0])
  const topics=d.topics.map(([name,terms,body],i)=>'<details class="kitNotes" '+(d.kit.custom?'open':'')+'><summary>'+esc(name)+' · edit notes</summary><label class="field">Route words<input data-terms="'+i+'" value="'+esc(terms)+'"></label><label class="field">Reference notes<textarea rows="3" data-body="'+i+'">'+esc(body)+'</textarea></label></details>').join('')
  dialog('Review your workflow','<div id="builder"><p class="stepLine">2 of 2 · Check the steps and try a question</p><label class="field">Project name<input id="projectTitle" maxlength="60" value="'+esc(d.name)+'"></label><p id="flowPreview"></p><div id="scopeReview" aria-live="polite"></div>'+
  (topics?'<p>'+(d.kit.custom?'Add notes for each topic to get started.':'These sample policies are fictional. Replace them before sharing.')+'</p>'+topics:'')+
- '<div id="buildSteps"></div><button id="addAction" class="outline">+ Add step</button><p id="limits"></p><button class="outline" id="addWriter">Add AI answer</button>'+
+ '<div id="buildSteps"></div><button id="addAction" class="outline">+ Add step</button><p id="limits"></p><button class="outline" id="addWriter">Add agent</button>'+
  '<div id="addNotes"><label class="field">Reference notes<textarea rows="3" id="sourceNotes" placeholder="Paste facts your agent should use.">'+esc(d.notes||'')+'</textarea><small>Optional.</small></label><label class="field">Or import a document<input type="file" id="sourceFile" accept="'+noteAccept+'"></label><p class="hint">You can also add documents, folders or web pages after creating the agent.</p></div>'+
- '<div id="addModel"><label class="field">Writing model<select id="writerModel">'+possible.map((v,i)=>'<option value="'+i+'">'+esc(modelLabel(v))+'</option>').join('')+'</select></label><p class="hint" id="writerNote"></p><label class="field">Shared writing instructions<textarea rows="2" id="writerGoal">'+esc(writerInstructions)+'</textarea></label></div>'+
+ '<div id="addModel"><label class="field">Model<select id="writerModel">'+possible.map((v,i)=>'<option value="'+i+'">'+esc(v===models[0]?'No AI model':modelLabel(v))+'</option>').join('')+'</select></label><p class="hint" id="writerNote"></p><label class="field">Agent instructions<textarea rows="2" id="writerGoal">'+esc(writerInstructions)+'</textarea></label></div>'+
  '<label class="check"><input type="checkbox" id="needsReview" '+(d.review?'checked':'')+'>Review before showing the final answer</label><label class="field">Test message<input id="firstTest" maxlength="400" value="'+esc(d.sample)+'"></label><p class="danger" id="buildError" role="alert"></p></div>','Create and try',()=>{
    const error=$('buildError')
    d.name=$('projectTitle').value.trim()
@@ -598,28 +597,28 @@ function previewBuild(d){
      if(!d.name)throw Error('Name your project first.')
      if(d.topics.some(t=>!t[1]||!t[2]))throw Error('Fill in the route words and notes for both topics.')
      if(d.steps.includes('Search notes')&&d.notes.length>500000)throw Error('Reference notes are limited to 500,000 characters. Add long documents after creating the agent.')
-     if(d.steps.includes('AI response')&&!d.goal)throw Error('Add writing instructions.')
+     if(d.steps.includes('AI response')&&!d.goal)throw Error('Add agent instructions.')
      if(!d.sample)d.sample='What can you help me with?'
      const g=buildGraph(d)
      if(gaps.length)g.generatedGaps=gaps
      newProject(g)
-     // Without notes, open the knowledge block so documents can be added first.
+     // The test starts with the sample message; an empty knowledge base gets a reminder to add sources.
      const empty=g.nodes.find(n=>n.type==='knowledge'&&!n.value.trim())
-     if(empty){show(empty.id);toast('Add documents, a folder or a web page to '+empty.name+', then test your agent')}
-     else{run();if($('query'))$('query').value=sample()}
+     run();if($('query'))$('query').value=sample()
+     if(empty)toast('Add documents, a folder or a web page to '+empty.name+' for answers from your own sources.')
    }catch(e){error.textContent=e.message;error.scrollIntoView({block:'nearest'});return false}
  })
  const ready=possible.findIndex(m=>m===workspace.defaultModel||cloudModel(m)&&hasKey(provider(m))||provider(m)==='On device'&&typeof deviceAdvice!=='undefined'&&!!deviceAdvice?.models?.includes(m))
  if(ready>0)$('writerModel').value=String(ready)
  $('writerModel').onchange=()=>{
    const m=possible[+$('writerModel').value],name=providerName(provider(m))
-   $('writerNote').textContent=provider(m)==='On device'?(typeof deviceAdvice!=='undefined'&&deviceAdvice?.models?.includes(m)?'Installed on this computer. Runs free.':'Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.'):cloudModel(m)&&!hasKey(provider(m))?name+' isn’t connected yet. You can still create the agent; the test panel asks for the key before the first message.':'Sends questions and matching notes to '+name+' when you test. Charges may apply.'
+   $('writerNote').textContent=m===models[0]?'No model is connected yet. The test panel helps you set one up.':provider(m)==='On device'?(typeof deviceAdvice!=='undefined'&&deviceAdvice?.models?.includes(m)?'Installed on this computer. Runs free.':'Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.'):cloudModel(m)&&!hasKey(provider(m))?name+' isn’t connected yet. You can still create the agent; the test panel asks for the key before the first message.':'Sends questions and matching notes to '+name+' when you test. Charges may apply.'
  }
  $('writerModel').onchange()
  $('cancel').textContent='Back'
  $('cancel').onclick=()=>d.kit&&!d.kit.custom?templates():describeBuild(d.goal)
  const preview=()=>{
-   $('flowPreview').textContent=['Message',...(d.kit?['Route to specialists']:[]),...previewSteps(d.steps),...($('needsReview').checked?['Review']:[]),'Reply'].join(' → ')
+   $('flowPreview').textContent=['Chat input',...(d.kit?['Decision']:[]),...previewSteps(d.steps).map(stepName),...($('needsReview').checked?['Human approval']:[]),'Chat output'].join(' → ')
    $('scopeReview').innerHTML=gapNotice(gaps,$('needsReview').checked)
    $('confirm').textContent='Create and try'
    $('addWriter').hidden=!d.steps.some(k=>['Search notes','News search'].includes(k))||d.steps.includes('AI response')||d.steps.length>=8
@@ -629,7 +628,7 @@ function previewBuild(d){
    $('addAction').disabled=d.steps.length>=8
  }
  function render(){
-   $('buildSteps').innerHTML=d.steps.map((kind,i)=>'<div class="buildRow"><label class="field">Step '+(i+1)+'<select>'+kinds.map(k=>'<option '+(k===kind?'selected':'')+'>'+esc(k)+'</option>').join('')+'</select></label><button aria-label="Remove step '+(i+1)+'" '+(!d.kit&&d.steps.length===1?'disabled':'')+'>'+icon('Trash2',16)+'</button></div>').join('')
+   $('buildSteps').innerHTML=d.steps.map((kind,i)=>'<div class="buildRow"><label class="field">Step '+(i+1)+'<select>'+kinds.map(k=>'<option value="'+esc(k)+'" '+(k===kind?'selected':'')+'>'+esc(stepName(k))+'</option>').join('')+'</select></label><button aria-label="Remove step '+(i+1)+'" '+(!d.kit&&d.steps.length===1?'disabled':'')+'>'+icon('Trash2',16)+'</button></div>').join('')
    $('buildSteps').querySelectorAll('.buildRow').forEach((row,i)=>{
      const a=d.profiles[i]
      if(d.steps[i]==='AI response'&&a){
@@ -700,15 +699,17 @@ function previewSteps(steps){
  if(lookups.length<2)return steps
  const out=[]
  steps.forEach((k,i)=>{
-   if(lookupKinds.includes(k)){if(k===lookups[0])out.push('Assistant ('+lookups.join(', ')+(steps.includes('Search notes')?', notes':'')+')');return}
+   if(lookupKinds.includes(k)){if(k===lookups[0])out.push('Agent ('+lookups.join(', ')+(steps.includes('Search notes')?', knowledge base':'')+')');return}
    if(k==='Search notes'||k==='AI response'&&steps.slice(0,i).some(m=>lookupKinds.includes(m))&&!steps.slice(i+1).includes('AI response'))return
    out.push(k)
  })
  return out
 }
+// The wizard's steps under the names of the blocks they become on the canvas.
+const stepName=k=>({'Search notes':'Knowledge base','AI response':'Agent'})[k]||k
 // Tools that look things up. The Quick draft connects two or more of them to one agent.
 const lookupKinds=['Weather','Wikipedia','News search','Currency','Date and time','Calculator','Table','Read web page']
-const planKinds=['Search notes','News search','Weather','Wikipedia','Currency','Date and time','Calculator','Table','Read web page','Uppercase','Lowercase','Word count','AI response']
+const planKinds=['Search notes','News search','Weather','Wikipedia','Currency','Date and time','Calculator','Table','Read web page','AI response']
 // Models already installed on this computer, the recommended one first; the one Studio recommends installing when there is none.
 function installedHere(){
  const advice=typeof deviceAdvice==='undefined'?null:deviceAdvice
