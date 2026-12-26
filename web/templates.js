@@ -50,14 +50,14 @@ function templateGraph(template,model){
    return inlineSettings(g)
  }
  const t={...template.agent,name:template.name,area:template.category||'Assistant'}
- const input=make('input',0,220,{name:'Message',value:'Paste or type your request'})
+ const input=make('input',0,220,{value:'Paste or type your request'})
  const agent=make('agent',300,200,{name:t.name,role:t.area,model,instructions:t.instructions})
  if(t.requireEvidence)agent.requireEvidence=true
  if(t.fields)Object.assign(agent,{output:'JSON',schema:t.fields})
  if(t.calls)agent.calls=String(t.calls)
  if(t.hideEvidence)agent.hideEvidence=true
  if(t.tools?.length&&provider(model)!=='Local')agent.toolMode='Automatic'
- const output=make('output',600,220,{name:'Reply',value:t.fields?'Fields as JSON':'Agent response'})
+ const output=make('output',600,220,{value:t.fields?'Fields as JSON':'Agent response'})
  const parts=(t.tools||[]).map((name,i)=>{const n=make('tool',300+i*255,420,{name,value:name});delete n.table;return n})
  if(t.notes)parts.push(make('knowledge',300+parts.length*255,420,{name:t.notes.name,value:t.notes.value}))
  return {name:t.name,sample:t.sample,nodes:[input,agent,output,...parts],edges:[[input.id,agent.id],[agent.id,output.id],...parts.map(p=>[p.id,agent.id])],

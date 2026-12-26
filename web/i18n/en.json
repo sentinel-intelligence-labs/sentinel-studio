@@ -1253,11 +1253,8 @@
   "Open revised copy": "Open revised copy",
   "Review your workflow": "Review your workflow",
   "Only the steps shown will run. Add Action steps for Slack, Teams or email in the editor.": "Only the steps shown will run. Add Action steps for Slack, Teams or email in the editor.",
-  "Add AI answer": "Add AI answer",
   "Or import a document": "Or import a document",
   "You can also add documents, folders or web pages after creating the agent.": "You can also add documents, folders or web pages after creating the agent.",
-  "Writing model": "Writing model",
-  "Shared writing instructions": "Shared writing instructions",
   "Review before showing the final answer": "Review before showing the final answer",
   "Test message": "Test message",
   "Back": "Back",
@@ -1787,6 +1784,10 @@
   "Allow and block": "Allow and block",
   "Installed on this computer. Runs free.": "Installed on this computer. Runs free.",
   "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.": "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.",
-  "Spending limits in a deployment count speech at SPEECH_PRICE.": "Spending limits in a deployment count speech at SPEECH_PRICE."
+  "Spending limits in a deployment count speech at SPEECH_PRICE.": "Spending limits in a deployment count speech at SPEECH_PRICE.",
+  "Add agent": "Add agent",
+  "Agent instructions": "Agent instructions",
+  "Add agent instructions.": "Add agent instructions.",
+  "No model is connected yet. The test panel helps you set one up.": "No model is connected yet. The test panel helps you set one up."
  }
 }
