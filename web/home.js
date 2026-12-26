@@ -609,11 +609,11 @@ function previewBuild(d){
      else{run();if($('query'))$('query').value=sample()}
    }catch(e){error.textContent=e.message;error.scrollIntoView({block:'nearest'});return false}
  })
- const ready=possible.findIndex(m=>m===workspace.defaultModel||cloudModel(m)&&hasKey(provider(m)))
+ const ready=possible.findIndex(m=>m===workspace.defaultModel||cloudModel(m)&&hasKey(provider(m))||provider(m)==='On device'&&typeof deviceAdvice!=='undefined'&&!!deviceAdvice?.models?.includes(m))
  if(ready>0)$('writerModel').value=String(ready)
  $('writerModel').onchange=()=>{
    const m=possible[+$('writerModel').value],name=providerName(provider(m))
-   $('writerNote').textContent=provider(m)==='On device'?'Runs free on this computer. If the model isn’t installed yet, the test panel offers to set it up.':cloudModel(m)&&!hasKey(provider(m))?name+' isn’t connected yet. You can still create the agent; the test panel asks for the key before the first message.':'Sends questions and matching notes to '+name+' when you test. Charges may apply.'
+   $('writerNote').textContent=provider(m)==='On device'?(typeof deviceAdvice!=='undefined'&&deviceAdvice?.models?.includes(m)?'Installed on this computer. Runs free.':'Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.'):cloudModel(m)&&!hasKey(provider(m))?name+' isn’t connected yet. You can still create the agent; the test panel asks for the key before the first message.':'Sends questions and matching notes to '+name+' when you test. Charges may apply.'
  }
  $('writerModel').onchange()
  $('cancel').textContent='Back'
@@ -677,7 +677,8 @@ function setupGaps(goal){
  const services=['Shopify','Slack','Salesforce','HubSpot','Zendesk','Jira','Stripe','Gmail','Outlook','Microsoft Teams','SharePoint','Google Drive','Google Sheets','SAP','ServiceNow','WhatsApp','Discord','Notion','QuickBooks','PostgreSQL','MySQL','GitHub']
  const gaps=services.filter(s=>new RegExp('\\b'+s+'\\b','i').test(goal)).map(s=>s+' connection')
  if(/\b(?:daily|weekly|hourly|monthly|every (?:day|week|month|monday)|monitor\w*)\b/i.test(goal))gaps.push('Scheduled runs need an external scheduler connected to the deployed agent.')
- if(/\b(?:notify|forward|escalate|email|send .+ to)\b/i.test(goal))gaps.push('Automatic delivery to another person')
+ // Sending, not writing: "draft a reply email" is the agent's own answer; "email it to the team" goes to someone.
+ if(/\b(?:notify|forward|escalate|send)\b|\b(?:e-?mail|message|text) (?:it|them|to|him|her|me|us|my|our|their|everyone|every)\b|\be-?mail (?:the|a|an|this|that) (?:[\w-]+ ){0,4}to\b|\bpost (?:[\w-]+ ){0,3}(?:to|in|on) (?:slack|teams|discord|telegram|whatsapp|(?:a|the|our|my) channel|#)/i.test(goal))gaps.push('Automatic delivery to another person')
  if(/\b(?:uncertain|unsure|if|when|unless|confidence|escalat\w*)\b/i.test(goal)&&/\b(?:approv\w*|review|escalat\w*|manager|supervisor)\b/i.test(goal))gaps.push('Conditional escalation')
  if(/\b(?:order status|track (?:an |my )?order|check (?:the )?inventory)\b/i.test(goal))gaps.push('Live order or inventory lookup')
  if(/\b(?:payment|charge a card|issue (?:a )?refund|book (?:a )?\w+)\b/i.test(goal))gaps.push('Transaction or booking')
@@ -708,8 +709,13 @@ function previewSteps(steps){
 // Tools that look things up. The Quick draft connects two or more of them to one agent.
 const lookupKinds=['Weather','Wikipedia','News search','Currency','Date and time','Calculator','Table','Read web page']
 const planKinds=['Search notes','News search','Weather','Wikipedia','Currency','Date and time','Calculator','Table','Read web page','Uppercase','Lowercase','Word count','AI response']
+// Models already installed on this computer, the recommended one first; the small model to install when there is none.
+function installedHere(){
+ const advice=typeof deviceAdvice==='undefined'?null:deviceAdvice
+ return advice?.models?.length?[...new Set([advice.installed&&'device:'+advice.installed,...advice.models].filter(Boolean))]:['device:Qwen/Qwen3.5-2B']
+}
 function planningModels(){
- return [...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>n.type==='agent').map(n=>n.model)),...(!teamSession?['device:Qwen/Qwen3.5-2B']:[]),'gpt-4.1-mini','hf:Qwen/Qwen3.5-9B'].filter(m=>m&&m!==models[0]&&(!teamSession||provider(m)!=='On device')))]
+ return [...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>n.type==='agent').map(n=>n.model)),...(!teamSession?installedHere():[]),'gpt-4.1-mini','hf:Qwen/Qwen3.5-9B'].filter(m=>m&&m!==models[0]&&(!teamSession||provider(m)!=='On device')))]
 }
 function planningControls(source=null){
  // Only models that can run now: cloud models with a key, and the model on this computer.

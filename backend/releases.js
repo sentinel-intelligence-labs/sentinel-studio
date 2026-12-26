@@ -182,7 +182,8 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    try{
      if(!running.has(id))running.set(id,await compile(live(r),id))
      const settings=await runSettings()
-     return await runConversation(running.get(id),data,AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run,undefined,undefined,overrides)
+     // Runs have no time limit: calls to hosted models have their own timeout, and a closed chat stops its run.
+     return await runConversation(running.get(id),data,new AbortController().signal,(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run,undefined,undefined,overrides)
    }catch(e){return {error:e.attachments?e.message:runFailure(e?.status)}}
    finally{inflight.set(id,inflight.get(id)-1)}
  }
@@ -202,7 +203,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      try{
        if(!running.has(id))running.set(id,await compile(live(r),id))
        const settings=await runSettings()
-       const reply=await runConversation(running.get(id),{message,...(attachments?{attachments}:{})},AbortSignal.timeout(900000),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
+       const reply=await runConversation(running.get(id),{message,...(attachments?{attachments}:{})},new AbortController().signal,(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
        if(reply.error)entry.error=reply.error
        else if(typeof reply.answer==='string'&&!reply.review)entry.answer=reply.answer.slice(0,20000)
        else entry.error='The run stopped for a review, which needs a person.'
@@ -286,7 +287,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      res.on('close',()=>{if(!res.writableFinished)controller.abort()})
      inflight.set(id,(inflight.get(id)||0)+1)
      try{
-       const reply=await runConversation(spec,data,AbortSignal.any([controller.signal,AbortSignal.timeout(900000)]),(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
+       const reply=await runConversation(spec,data,controller.signal,(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
        return [reply.error?409:200,reply]
      }catch(e){return [502,{error:e.code?'Check the Studio data folder.':e.message}]}
      finally{inflight.set(id,inflight.get(id)-1);controller.abort()}
@@ -389,7 +390,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      }
      try{
        let response
-       try{response=await runConversation(spec,data,AbortSignal.any([controller.signal,AbortSignal.timeout(900000)]),(r,s)=>generate(r,s,settings),settings,require('./functions.cjs').run,undefined,progress,step)}
+       try{response=await runConversation(spec,data,controller.signal,(r,s)=>generate(r,s,settings),settings,require('./functions.cjs').run,undefined,progress,step)}
        catch(e){if(!step)throw e;res.end(JSON.stringify({error:e.code?'Check the Studio data folder.':e.message})+'\n');return}
        if(remember&&response.session){
          const history=[...(spec.threads.get(response.session)?.history||[])].filter(([key])=>teams.has(key))

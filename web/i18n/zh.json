@@ -1259,7 +1259,6 @@
   "Or import a document": "或导入文档",
   "You can also add documents, folders or web pages after creating the agent.": "创建智能体后也可以添加文档、文件夹或网页。",
   "Writing model": "写作模型",
-  "Runs free on this computer. If the model isn’t installed yet, the test panel offers to set it up.": "在这台电脑上免费运行。如果模型尚未安装，测试面板会提供安装。",
   "Shared writing instructions": "共享的写作指令",
   "Review before showing the final answer": "在显示最终答案前审阅",
   "Test message": "测试消息",
@@ -1787,6 +1786,8 @@
   "Add text": "添加文字",
   "Suggesting…": "正在建议…",
   "For every reply": "每次回复",
-  "Allow and block": "允许和阻止"
+  "Allow and block": "允许和阻止",
+  "Installed on this computer. Runs free.": "已安装在这台电脑上，免费运行。",
+  "Runs free on this computer. It isn’t installed yet; the test panel offers to set it up.": "在这台电脑上免费运行。模型尚未安装，测试面板会提供安装。"
  }
 }

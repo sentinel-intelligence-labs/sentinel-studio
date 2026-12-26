@@ -63,7 +63,7 @@ footer{border-top:1px solid var(--line);padding:12px;justify-content:space-betwe
 .port:hover,.port.ready{background:#3265fa;outline:4px solid #3267f226}
 .node.note{background:#fff6c6;white-space:pre-wrap;padding:14px;overflow:auto}
 .node.active{outline:4px solid #9ac8ff;animation:pulse .8s infinite alternate}
-.node.done:after{content:'âœ“';position:absolute;right:-8px;top:-9px;background:#13a876;color:white;border-radius:50%;padding:2px 5px;border:2px solid white}
+.node.done:after{content:'\2713';position:absolute;right:-8px;top:-9px;background:#13a876;color:white;border-radius:50%;padding:2px 5px;border:2px solid white}
 @keyframes pulse{to{outline-color:#3265fa}}
 :is(#panel,#settings) .heading{border-bottom:1px solid var(--line)}
 .flex{gap:9px}.section{padding:20px;border-bottom:1px solid var(--line)}
