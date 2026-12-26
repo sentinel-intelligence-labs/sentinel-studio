@@ -1,0 +1,35 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Hacker News search",
+ "description": "Searches Hacker News stories and discussions, with points, comment counts and dates. Use it for what developers and tech founders are saying about a product, company or technology.",
+ "author": "Sentinel Studio",
+ "category": "Research",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.hacker-news",
+   "name": "Hacker News search",
+   "version": "1.0",
+   "description": "Searches Hacker News stories and discussions, with points, comment counts and dates. Use it for what developers and tech founders are saying about a product, company or technology.",
+   "summary": "Reads Hacker News through the Algolia search API. Approve hn.algolia.com in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "What to search for, such as llama.cpp or remote work"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://hn.algolia.com/api/v1/search?query={{query}}&tags=story&hitsPerPage=8&attributesToRetrieve=title,url,points,num_comments,created_at,objectID&attributesToHighlight=%5B%5D",
+    "pick": "hits"
+   }
+  }
+ ]
+}

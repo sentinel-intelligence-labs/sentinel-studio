@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.dropbox/mcp",
+ "title": "Dropbox",
+ "description": "Search, read and organise files in Dropbox.",
+ "version": "1.0.0",
+ "websiteUrl": "https://www.dropbox.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.dropbox.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Files"
+  }
+ }
+}

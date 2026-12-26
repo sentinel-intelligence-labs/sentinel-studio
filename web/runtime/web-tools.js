@@ -2,6 +2,8 @@
 // Slack, Teams, email and webhook actions.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
+// Signed-in MCP servers (mcp-auth.js): loaded only on the server, where a named server may need a renewed token.
+const mcpTokenSource=()=>typeof mcpAccessToken==='function'?mcpAccessToken:require('./mcp-auth').mcpAccessToken
 // Server-side only. MCP servers and their tokens come from server settings, never from the project.
 // name is an approved tool on the STUDIO_MCP_URL server (MCP tool blocks), or a request for a named server
 // (tool plugins): {servers:true}, {server,list:true} or {server,tool,write}.
@@ -77,12 +79,21 @@ async function mcpRequest(env,name,input,signal){
  const timeout=AbortSignal.any([signal,AbortSignal.timeout(named?30000:20000)].filter(Boolean))
  const url=securityRules().checkAddress(address,'Use HTTPS or a loopback MCP server.')
  const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'}
+ // A server signed in with OAuth renews its access token from the refresh token in the settings, once per 401.
+ const server=named?String(name.server).toUpperCase():'',renewable=named&&!!env['STUDIO_MCP_SERVER_'+server+'_REFRESH_TOKEN']
+ if(renewable)token=await mcpTokenSource()(env,server,timeout)
  if(token)headers.Authorization='Bearer '+token
- let id=0
+ let id=0,renewed=false
  async function send(method,params,notify=false,tolerant=false){
    const request={jsonrpc:'2.0',method,params}
    if(!notify)request.id=++id
    const res=await fetch(url,{headers,method:'POST',redirect:'error',signal:timeout,body:JSON.stringify(request)})
+   if(res.status===401&&renewable&&!renewed){
+     await res.body?.cancel();renewed=true
+     headers.Authorization='Bearer '+await mcpTokenSource()(env,server,timeout,true)
+     return send(method,params,notify,tolerant)
+   }
+   if(res.status===401)throw Error((named?server:'The MCP server')+' asks to sign in. '+(named?'Sign in to '+server+' in Keys & connections → MCP servers, or set its token.':'Check STUDIO_MCP_TOKEN.'))
    if(!res.ok)throw Error('MCP request failed ('+res.status+').')
    if(method==='initialize'&&res.headers.has('mcp-session-id'))headers['Mcp-Session-Id']=res.headers.get('mcp-session-id')
    if(notify){await res.body?.cancel();return}

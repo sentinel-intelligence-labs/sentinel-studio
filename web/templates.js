@@ -6,7 +6,7 @@
 //   agent.notes      a knowledge block with sample content the user replaces with their own
 //   agent.fields     structured output, one "name (text|list|number|yes/no): description" per line
 //   agent.hideEvidence  leave tool results out of the answer, for drafts people send on
-//   agent.tests      test cases for Test → Run tests; match is Contains, Excludes, Equals, In order or Valid JSON
+//   agent.tests      test cases for Test → Run tests; match is Contains, Excludes, Equals, In order, Valid JSON or AI judge
 const userTemplatesHere=()=>!teamSession&&location.protocol==='http:'
 // The templates people saved or imported, for Explore templates. The catalog's are in the Library (library.js).
 async function templateCatalog(){
@@ -106,10 +106,22 @@ async function requestCatalog(action,extra={}){
  if(!response.ok)throw Error(data.error)
  return data
 }
-const catalogKinds={template:['LayoutTemplate','Template'],tool:['Wrench','Tool'],skill:['BookOpen','Skill']}
+const catalogKinds={template:['LayoutTemplate','Template'],tool:['Wrench','Tool'],skill:['BookOpen','Skill'],connector:['Cable','Connector']}
+// The MCP server name a connector is saved under: its title in capitals, such as HUGGING_FACE.
+const mcpServerName=title=>String(title||'').toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40)||'MCP'
+// MCP servers in Keys & connections, read when the Library opens, so connectors know whether they are connected.
+let mcpServers=new Set()
 // What an item can do, read from its own file: what it reaches, what it changes and what it needs.
 function catalogEffects(item,content){
  if(item.kind==='skill')return [['Instructions only. An agent reads them when they fit the task; they cannot run anything themselves.']]
+ if(item.kind==='connector'){
+   const remote=(content?.remotes||[]).find(r=>r?.type==='streamable-http')
+   let host=''
+   try{host=new URL(remote.url).host}catch{throw Error('This connector has no https address.')}
+   return [['Adds '+host+' to Keys & connections as '+mcpServerName(content.title)+'.'],
+     ['If it needs a sign-in, your browser opens it. The sign-in stays on this computer, never in projects.'],
+     ['Then pick the tools agents may use.']]
+ }
  if(item.kind==='tool'){
    const list=content?.sentinelToolPack===1?content.tools:Array.isArray(content)?content:[content]
    if(!Array.isArray(list)||!list.length||list.length>100)throw Error('A tool file holds 1 to 100 tools.')
@@ -144,14 +156,15 @@ function catalogInstalled(){
 function catalogState(item){
  const had=catalogInstalled()[item.id]
  if(!had||had.kind!==item.kind)return 'none'
- const present=item.kind==='tool'?(had.tools||[]).some(id=>myTools().some(t=>t.id===id)):item.kind==='skill'?(workspace.blocks||[]).some(b=>b.type==='skill'&&b.name===had.name):!!had.file
+ const present=item.kind==='connector'?mcpServers.has(had.name):item.kind==='tool'?(had.tools||[]).some(id=>myTools().some(t=>t.id===id)):item.kind==='skill'?(workspace.blocks||[]).some(b=>b.type==='skill'&&b.name===had.name):!!had.file
  if(!present)return 'none'
  return had.sha256===item.sha256?'installed':'update'
 }
 async function removeFromCatalog(item){
  const had=catalogInstalled()[item.id]
  if(!had)return
- if(had.kind==='tool'){workspace.tools=myTools().filter(t=>!(had.tools||[]).includes(t.id))}
+ if(had.kind==='connector'){if(mcpServers.has(had.name)){await mcpCall({action:'mcp-forget',name:had.name});mcpServers.delete(had.name)}}
+ else if(had.kind==='tool'){workspace.tools=myTools().filter(t=>!(had.tools||[]).includes(t.id))}
  else if(had.kind==='skill'){workspace.blocks=(workspace.blocks||[]).filter(b=>!(b.type==='skill'&&b.name===had.name));library()}
  else await userTemplates('delete',{file:had.file})
  delete catalogInstalled()[item.id]

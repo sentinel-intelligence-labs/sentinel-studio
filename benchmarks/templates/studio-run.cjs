@@ -29,23 +29,33 @@ const only=process.env.ONLY?process.env.ONLY.split(',').map(Number):questions.ma
    for(const i of only){
      const item=questions[i-1],q=typeof item==='string'?item:item.question
      await p.evaluate(()=>templates());await p.locator('[data-ready]',{hasText:template}).first().click()
-     // General assistant opens its set-up dialog: keep it autonomous, as one agent without specialists.
-     if(template==='General assistant'){await p.waitForSelector('#capabilities');await p.uncheck('#delegateTasks');await p.click('#confirm')}
+     // General assistant opens its set-up dialog. Benchmarks keep one agent without specialists, commands or browser, as in
+     // the baseline; ALL=1 turns all three on.
+     if(template==='General assistant'){await p.waitForSelector('#capabilities');if(!process.env.ALL){await p.uncheck('#delegateTasks');await p.uncheck('#useShell');await p.uncheck('#useBrowser')}else{await p.check('#delegateTasks');await p.check('#useShell');await p.check('#useBrowser')}await p.click('#confirm')}
      await p.waitForSelector('.node.agent')
      if(item.files)await p.setInputFiles('#dataInput',item.files.map(f=>path.join(process.env.DATA_DIR||path.join(__dirname,'data'),f)))
      await p.fill('#query',q);await p.click('#send')
-     const t0=Date.now();let totals=''
+     const t0=Date.now();let totals='';const asked=[];let approvals=0
      for(let k=0;k<900;k++){
        await p.waitForTimeout(2000)
        // Skip the optional Tavily key, allow online requests and approve the Deep research plan unchanged.
        if(await p.$('#modal[open]'))await p.click(await p.$('#serviceAsk')?'#modal[open] #cancel':'#modal[open] #confirm')
+       // Nobody watches a benchmark: the agent's questions get "decide yourself", and steps it asks to run are allowed. Both are counted.
+       const ask=await p.$('#chat form.askOwn input')
+       if(ask){asked.push(await p.evaluate(e=>e.closest('.actQuestion').querySelector('b').textContent,ask));await ask.fill('Nobody can answer now. Decide yourself and continue.');await ask.press('Enter')}
+       const allow=await p.$('#chat [data-approve][data-allow]')
+       if(allow){approvals++;await allow.click()}
        totals=await p.evaluate(()=>[...document.querySelectorAll('.totals')].at(-1)?.textContent||'').catch(()=>totals)||totals
        if(k>2&&!await p.evaluate(()=>busy))break
      }
      const seconds=Math.round((Date.now()-t0)/1000)
      // The final totals, kept with the folded steps after the run.
-     totals=await p.evaluate(()=>[...document.querySelectorAll('.runTotals')].at(-1)?.textContent||'').catch(()=>totals)||totals
+     totals=await p.evaluate(()=>[...document.querySelectorAll('#chat .runActivity summary')].at(-1)?.textContent||'').catch(()=>totals)||totals
+     // Each step the run showed, to see where the time went.
+     const steps=await p.evaluate(()=>[...([...document.querySelectorAll('#chat .runActivity')].at(-1)?.querySelectorAll('.actList > *')||[])].map(r=>r.querySelector('summary,.codeHead,b')?.textContent.trim().replace(/\s+/g,' ').slice(0,120)).filter(Boolean)).catch(()=>[])
      const report=await p.evaluate(()=>messages.filter(m=>m[0]==='msg').at(-1)?.[1]||'')
+     // What the run showed besides its answer: a plan checklist and a list of changed files.
+     const shown=await p.evaluate(()=>({plan:document.querySelector('#chat .actPlan')?.textContent.slice(0,300)||'',changes:document.querySelectorAll('#chat .changeFile').length}))
      const chart=/^Download · .+ → \S+\.(png|svg|jpe?g)$/m.test(report)
      // Keep the charts: the run's workspace goes with the temporary data folder.
      for(const [n,link] of [...report.matchAll(/^Download · .+ → (\S+\.(?:png|svg|jpe?g))$/gm)].map((m,k)=>[k,m[1]])){
@@ -59,7 +69,7 @@ const only=process.env.ONLY?process.env.ONLY.split(',').map(Number):questions.ma
        const r=await p.request.get('http://127.0.0.1:'+port+link),to=path.join(__dirname,prefix+'-files','q'+i+'-'+path.basename(decodeURIComponent(link)))
        fs.mkdirSync(path.dirname(to),{recursive:true});fs.writeFileSync(to,await r.body());files.push(path.relative(__dirname,to))
      }
-     fs.writeFileSync(path.join(__dirname,prefix+'-'+i+'.json'),JSON.stringify({tool:'Sentinel Studio · '+template+(process.env.MODEL?' · '+process.env.MODEL:''),question:q,seconds,totals,report,chart,files},null,1))
+     fs.writeFileSync(path.join(__dirname,prefix+'-'+i+'.json'),JSON.stringify({tool:'Sentinel Studio · '+template+(process.env.MODEL?' · '+process.env.MODEL:''),question:q,seconds,totals,report,chart,files,asked,approvals,...shown,steps},null,1))
      console.log(prefix+' '+i,seconds+'s',report.split(/\s+/).length+' words',totals)
    }
  }finally{await browser.close();server.kill();await once(server,'exit');fs.rmSync(dir,{recursive:true,force:true,maxRetries:5})}

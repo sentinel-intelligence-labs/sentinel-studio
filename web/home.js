@@ -84,12 +84,43 @@ function writeProjects(){
    lastSaved=text;markSaved()
  }catch{saveProblem('Browser storage is full or unavailable. Back up your projects before closing Studio.',true)}
 }
+// On the desktop, long document texts go to the data folder once, and the saved workspace names them by their
+// SHA-256 (see backend/storage.js). storedDocuments remembers which texts the folder has.
+const documentSize=20000,storedDocuments=new Map()
+async function storeDocument(text){
+ if(storedDocuments.has(text))return storedDocuments.get(text)
+ const response=await fetch('/documents',{method:'POST',headers:studioHeaders(),body:text,signal:AbortSignal.timeout(60000)})
+ if(!response.ok)throw Error()
+ const {id}=await response.json()
+ storedDocuments.set(text,id)
+ return id
+}
+async function diskText(text){
+ if(!diskSession||text.length<documentSize)return text
+ const data=JSON.parse(text),blocks=[]
+ const walk=v=>{
+   if(Array.isArray(v))v.forEach(walk)
+   else if(v&&typeof v==='object'){
+     if(v.type==='knowledge'&&typeof v.value==='string'&&v.value.length>=documentSize)blocks.push(v)
+     Object.values(v).forEach(x=>{if(x&&typeof x==='object')walk(x)})
+   }
+ }
+ walk(data)
+ if(!blocks.length)return text
+ const texts=new Set(blocks.map(b=>b.value))
+ for(const b of blocks){b.valueRef=await storeDocument(b.value);delete b.value;delete b.missing}
+ for(const old of storedDocuments.keys())if(!texts.has(old))storedDocuments.delete(old)
+ return JSON.stringify(data)
+}
 async function syncTeam(){
  if(writing||blocked||!dirty)return
  const text=queued,remote=teamSession||diskSession
  writing=true
  try{
-   const result=await fetch('/workspace',{method:'POST',headers:{...studioHeaders(),'If-Match':remote.version},body:text,signal:AbortSignal.timeout(15000)})
+   const save=async()=>fetch('/workspace',{method:'POST',headers:{...studioHeaders(),'If-Match':remote.version},body:await diskText(text),signal:AbortSignal.timeout(15000)})
+   let result=await save()
+   // The documents folder lost a text Studio thought it had: store them again.
+   if(result.status===422&&diskSession){storedDocuments.clear();result=await save()}
    if(result.status===409||result.status===401){
      blocked=true
      return saveProblem(result.status===409?'Another window saved a newer workspace. Download your changes, then reload.':'Your session ended. Download your changes, then sign in again.')
@@ -193,11 +224,12 @@ function openHome(){
 const noteTypes=['txt','md','markdown','csv','tsv','json','html','htm','pdf','docx','xlsx','pptx','png','jpg','jpeg','webp','bmp','tif','tiff']
 const noteAccept=noteTypes.map(t=>'.'+t).join(',')
 const imageTypes=['png','jpg','jpeg','webp','bmp','tif','tiff']
-const ocrLanguageNames={eng:'English',nld:'Dutch',deu:'German',fra:'French',spa:'Spanish',ita:'Italian',por:'Portuguese',pol:'Polish',tur:'Turkish',ukr:'Ukrainian',rus:'Russian',ara:'Arabic',hin:'Hindi',chi_sim:'Chinese (simplified)',chi_tra:'Chinese (traditional)',jpn:'Japanese',kor:'Korean'}
-// The languages OCR reads, chosen in a knowledge block's settings: the chosen language, and English as well.
-function ocrLanguages(){
- const code=workspace.ocrLanguage||'eng'
- return code==='eng'?['eng']:[code,'eng']
+// The languages OCR reads in scans and images: the languages of this browser and of Studio, at most two, and
+// English. Nobody has to choose; OCR fetches each language's data the first time it is needed.
+const ocrCodes={nl:'nld',de:'deu',fr:'fra',es:'spa',it:'ita',pt:'por',pl:'pol',tr:'tur',uk:'ukr',ru:'rus',ar:'ara',hi:'hin',ja:'jpn',ko:'kor'}
+function ocrLanguages(languages=[...(navigator.languages||[navigator.language]),studioLanguage.code]){
+ const codes=languages.map(l=>{const [base,region]=String(l||'').toLowerCase().split('-');return base==='zh'?(['tw','hk','mo','hant'].includes(region)?'chi_tra':'chi_sim'):ocrCodes[base]}).filter(Boolean)
+ return [...new Set(codes)].slice(0,2).concat('eng')
 }
 async function ocrImage(blob,signal){
  if(location.protocol==='file:')throw Error('Start Studio through its launcher to read scanned pages.')
@@ -619,7 +651,7 @@ function previewBuild(d){
  }
  if(d.tests?.length){
    const section=document.createElement('details')
-   section.innerHTML='<summary>Suggested tests ('+d.tests.length+') &middot; review before using</summary><p>Expected text must appear exactly. Clear an input to omit a test. You can change the checks in Tests &amp; limits.</p>'
+   section.innerHTML='<summary>Suggested tests ('+d.tests.length+') &middot; review before using</summary><p>Expected text must appear exactly. Clear an input to omit a test. You can change the checks in Test settings.</p>'
    for(const t of d.tests)for(const key of ['input','expected']){
      const label=document.createElement('label'),field=document.createElement('input')
      label.className='field';label.textContent=key==='input'?'Test input':'Expected text'
@@ -740,7 +772,7 @@ function servers(){
 // open: 'api' or 'servers' expands that section, for callers that send people here for one thing.
 function connections(onReturn,open){
  const connected=[...['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Hugging Face'].filter(hasKey).map(providerName),...[...customEndpoints].map(n=>n.replace(/_/g,' ')+' (custom endpoint)')]
- dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p class="'+(connected.length?'':'danger')+'">'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No model key connected yet.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your account on this computer.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Hosts your HTTP tools may call, and their secrets. Secrets are never saved in projects.</p><label class="field">Approved hosts<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea><small>One per line, *.example.com includes subdomains.</small></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name<input id="credName" maxlength="40" placeholder="CRM"><small>Used as the credential name in tools.</small></label><label class="field">Header<input id="credHeader" maxlength="60" placeholder="X-API-Key"><small>Optional, Bearer token in Authorization if blank.</small></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name<input id="mcpName" maxlength="40" placeholder="GITHUB"><small>Letters, numbers or _.</small></label><label class="field">Connects through<select id="mcpKind"><option value="url">A web address (Streamable HTTP)</option><option value="command">A program on this computer (stdio)</option></select></label><div id="mcpUrlFields"><label class="field">Address<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token<input id="mcpToken" type="password" autocomplete="off"><small>Optional, sent as a Bearer token.</small></label></div><div id="mcpCommandFields" hidden><label class="field">Command<input id="mcpCommand" autocomplete="off" placeholder="npx -y @modelcontextprotocol/server-filesystem C:/Shared"><small>The program and its arguments.</small></label><label class="field">Variables<textarea id="mcpEnv" rows="2" autocomplete="off" placeholder="GITHUB_PERSONAL_ACCESS_TOKEN=..."></textarea><small>Optional, KEY=value per line, saved encrypted.</small></label><p class="hint">Studio starts the program when an agent first uses it and stops it after ten idle minutes. It runs with your account’s access, so add only servers you trust. npx works without installing Node: Studio downloads npm the first time. Python servers run with uvx once uv is installed.</p></div><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL (and optionally _TOKEN), or STUDIO_MCP_SERVER_NAME_COMMAND (and optionally _ENV) for a program, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details>'+
+ dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p class="'+(connected.length?'':'danger')+'">'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No model key connected yet.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your account on this computer.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Hosts your HTTP tools may call, and their secrets. Secrets are never saved in projects.</p><label class="field">Approved hosts<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea><small>One per line, *.example.com includes subdomains.</small></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name<input id="credName" maxlength="40" placeholder="CRM"><small>Used as the credential name in tools.</small></label><label class="field">Header<input id="credHeader" maxlength="60" placeholder="X-API-Key"><small>Optional, Bearer token in Authorization if blank.</small></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name<input id="mcpName" maxlength="40" placeholder="GITHUB"><small>Letters, numbers or _.</small></label><label class="field">Connects through<select id="mcpKind"><option value="url">A web address (Streamable HTTP)</option><option value="command">A program on this computer (stdio)</option></select></label><div id="mcpUrlFields"><label class="field">Address<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token<input id="mcpToken" type="password" autocomplete="off"><small>Optional, sent as a Bearer token. Leave it empty to sign in if the server asks.</small></label></div><div id="mcpCommandFields" hidden><label class="field">Command<input id="mcpCommand" autocomplete="off" placeholder="npx -y @modelcontextprotocol/server-filesystem C:/Shared"><small>The program and its arguments.</small></label><label class="field">Variables<textarea id="mcpEnv" rows="2" autocomplete="off" placeholder="GITHUB_PERSONAL_ACCESS_TOKEN=..."></textarea><small>Optional, KEY=value per line, saved encrypted.</small></label><p class="hint">Studio starts the program when an agent first uses it and stops it after ten idle minutes. It runs with your account’s access, so add only servers you trust. npx works without installing Node: Studio downloads npm the first time. Python servers run with uvx once uv is installed.</p></div><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL (and optionally _TOKEN), or STUDIO_MCP_SERVER_NAME_COMMAND (and optionally _ENV) for a program, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details>'+
    accountsSection(open)+'<details class="hubSection" '+(open==='databases'?'open':'')+'><summary>Databases</summary><p>Let agents look up data in PostgreSQL, MySQL or MariaDB, SQL Server or SQLite. Connection strings stay '+(diskSession&&!teamSession?'encrypted on this computer':'on the server')+' and are never saved in projects. Agents only read, in a read-only transaction, unless you allow changes.</p>'+
    (diskSession&&!teamSession?'<div id="dbList"></div><details><summary>Add a database</summary><label class="field">Name<input id="dbName" maxlength="40" placeholder="SALES"><small>Letters, numbers or _.</small></label>'+
      '<label class="field">Connection string, or the full path of a SQLite file<input id="dbUrl" type="password" autocomplete="off" placeholder="postgres://reader:password@db.example.com:5432/sales"></label>'+

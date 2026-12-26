@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.paypal/mcp",
+ "title": "PayPal",
+ "description": "Invoices, orders, payments and disputes in PayPal.",
+ "version": "1.0.0",
+ "websiteUrl": "https://www.paypal.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.paypal.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Payments"
+  }
+ }
+}

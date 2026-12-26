@@ -42,6 +42,82 @@ test('the reranker reads at most twelve candidates from the keyword and meaning 
   assert.deepEqual(models.calls.find(c=>c[0]==='rerank'),['rerank',12])
 })
 
+test('a knowledge block sets its passage size and overlap; without them passages stay as they were',async()=>{
+  const sentence=i=>'Rule '+i+' says the team keeps the office tidy and calm.'
+  const text=Array.from({length:60},(_,i)=>sentence(i)).join(' ')
+  const plain=documentPassages({type:'knowledge',name:'Rules',value:text})
+  assert.ok(plain.every(p=>p.text.length<=760))
+  // The default repeats the last sentence of the window before.
+  assert.equal(plain[1].text.split('. ')[0]+'.',plain[0].text.split('. ').pop())
+  const big=documentPassages({type:'knowledge',name:'Rules',value:text,chunkSize:'1500',chunkOverlap:'0'})
+  assert.ok(big.length<plain.length)
+  assert.ok(big.every(p=>p.text.length<=1500))
+  assert.ok(!big[1].text.startsWith(big[0].text.split('. ').pop().replace(/\.$/,'')))
+  // Overlap repeats as many whole sentences as fit.
+  const overlapping=documentPassages({type:'knowledge',name:'Rules',value:text,chunkSize:600,chunkOverlap:130})
+  const tail=overlapping[0].text.split(/(?<=\.) /).slice(-2).join(' ')
+  assert.ok(overlapping[1].text.startsWith(tail))
+  // Out-of-range settings are kept within limits: 200 to 3,000 characters, overlap at most half.
+  assert.ok(documentPassages({type:'knowledge',name:'Rules',value:text,chunkSize:10}).every(p=>p.text.length<=300))
+  // Try a search asks for each passage's scores.
+  const [hit]=await knowledgeSearch(passages,'Where can I park? garage',fake(),{details:true})
+  assert.deepEqual(Object.keys(hit.scores),['keywords','meaning','reranker'])
+  assert.ok(hit.scores.keywords>0&&hit.scores.meaning===1&&hit.scores.reranker===0.9)
+  assert.equal((await knowledgeSearch(passages,'garage',fake()))[0].scores,undefined)
+})
+
+test('search vectors can live in PostgreSQL with pgvector, so a restart does not read documents again',async t=>{
+  const {setDatabaseDrivers,vectorDatabase}=require('../web/runtime/database')
+  t.after(()=>setDatabaseDrivers(null))
+  // A stand-in for the pg driver that keeps one table in memory.
+  const table=new Map(),statements=[]
+  class Client{
+    constructor(options){this.options=options}
+    async connect(){if(/refuse/.test(this.options.connectionString))throw Error('connection refused to '+this.options.connectionString)}
+    async end(){}
+    async query(q){
+      const text=typeof q==='string'?q:q.text,values=q.values||[]
+      statements.push(text.split(' ').slice(0,3).join(' '))
+      if(/^SELECT hash/.test(text))return {rows:[...table].filter(([k])=>k.startsWith(values[0]+'|')).map(([k,e])=>({hash:k.split('|')[1],embedding:e}))}
+      if(/^INSERT/.test(text)){for(let i=1;i<values.length;i+=2){const k=values[0]+'|'+values[i];if(!table.has(k))table.set(k,values[i+1])}}
+      return {rows:[]}
+    }
+  }
+  setDatabaseDrivers(async name=>{assert.equal(name,'pg');return {Client}})
+  let embedded=0
+  const server=http.createServer((req,res)=>{let body='';req.on('data',c=>body+=c);req.on('end',()=>{const {input}=JSON.parse(body);embedded+=input.length;res.end(JSON.stringify({data:input.map((_,index)=>({index,embedding:[0.5,0.25,index]}))}))})})
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  t.after(()=>server.close())
+  const env={LOCAL_EMBED_URL:'http://127.0.0.1:'+server.address().port}
+  const first=vectorDatabase('postgres://db/one',env.LOCAL_EMBED_URL)
+  await meaningModels(env,first).embed(['alpha','beta'])
+  await first.save()
+  assert.equal(embedded,2)
+  assert.ok(statements.includes('CREATE EXTENSION IF')&&statements.includes('CREATE TABLE IF'))
+  assert.equal(table.size,2)
+  assert.match([...table.values()][0],/^\[0.5,0.25,0\]$/)
+  // After a restart the vectors come from the database; only the new passage is read.
+  const second=vectorDatabase('postgres://db/one',env.LOCAL_EMBED_URL)
+  const [alpha]=await meaningModels(env,second).embed(['alpha','gamma'])
+  assert.deepEqual(Array.from(alpha),[0.5,0.25,0])
+  assert.equal(embedded,3)
+  await second.close()
+  // Another embedding server keeps its own vectors.
+  await meaningModels(env,vectorDatabase('postgres://db/one','http://other:8091')).embed(['alpha'])
+  assert.equal(embedded,4)
+  // A database that cannot be used leaves vectors in memory, with one message that hides the address.
+  const errors=[],log=console.error
+  console.error=m=>errors.push(m)
+  try{
+    const memory=vectorDatabase('postgres://user:secret@refuse/db',env.LOCAL_EMBED_URL)
+    await meaningModels(env,memory).embed(['delta'])
+    await memory.save()
+  }finally{console.error=log}
+  assert.equal(errors.length,1)
+  assert.match(errors[0],/STUDIO_VECTOR_URL.*kept in memory/)
+  assert.doesNotMatch(errors[0],/secret/)
+})
+
 test('meaning models batch and cache passage vectors and tell the embedding model what a question is for',async t=>{
   const seen=[]
   const server=http.createServer(async(req,res)=>{

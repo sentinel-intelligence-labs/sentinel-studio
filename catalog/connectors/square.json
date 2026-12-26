@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.squareup/mcp",
+ "title": "Square",
+ "description": "Payments, orders, catalog and customers in Square.",
+ "version": "1.0.0",
+ "websiteUrl": "https://squareup.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.squareup.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Payments"
+  }
+ }
+}

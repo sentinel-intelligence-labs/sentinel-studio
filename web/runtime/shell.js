@@ -107,18 +107,18 @@ function shellApprovals(){return globalThis.studioShellApprovals??=new Map()}
 function askInChat(write,closed,owner,request,id){
  return new Promise(resolve=>{
    const ask=require('node:crypto').randomBytes(16).toString('hex'),waiting=shellApprovals()
-   const done=allow=>{if(!waiting.has(ask))return;clearTimeout(timer);waiting.delete(ask);write({act:'asked',id,ask,allow});resolve(allow)}
+   const done=allow=>{if(!waiting.has(ask))return;clearTimeout(timer);waiting.delete(ask);write({act:'asked',id,ask,allow:!!allow,...(typeof allow==='string'?{answer:allow}:{})});resolve(allow)}
    const timer=setTimeout(()=>done(false),600000)
    waiting.set(ask,{done,owner})
    closed(()=>done(false))
-   write({act:'ask',id,ask,shell:request.shell,command:String(request.command).slice(0,4000),background:!!request.background})
+   write({act:'ask',id,ask,shell:request.shell,command:String(request.command).slice(0,4000),background:!!request.background,rule:(typeof createWorkflow==='function'?createWorkflow:require('./engine')).approvalKey(request),...(Array.isArray(request.choices)?{choices:request.choices.slice(0,6).map(c=>String(c).slice(0,100))}:{})})
  })
 }
-// The chat page's Allow or Deny. Returns [status, reply].
+// The chat page's Allow or Deny, or the answer to the agent's question. Returns [status, reply].
 function answerApproval(data,owner){
  const entry=typeof data?.ask==='string'&&shellApprovals().get(data.ask)
  if(!entry||entry.owner!==owner)return [404,{error:'This command is no longer waiting.'}]
- entry.done(data.allow===true)
+ entry.done(typeof data.answer==='string'?data.answer.slice(0,2000):data.allow===true)
  return [200,{ok:true}]
 }
 if(typeof module!=='undefined')module.exports={createShell,shellKinds,shellEnv,shellCommand,killTree,findBash,askInChat,answerApproval,shellApprovals}

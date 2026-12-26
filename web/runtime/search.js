@@ -14,8 +14,16 @@ function stemWord(w){
 function relatedWord(w){return conceptsByWord.get(w)||w}
 // Splits a knowledge block into passages of a few sentences. Long paragraphs and PDF pages become overlapping windows
 // so one match cannot flood the model context. Labels keep the page and heading for citations: "Handbook · p. 12 · Leave".
+// A block may set its passage size (chunkSize, 200 to 3,000 characters) and how much of the end of one window starts
+// the next (chunkOverlap, 0 to half the size). Without them a window is about 700 characters, a paragraph up to 900
+// stays whole, and a window repeats the last sentence of the one before when it is short.
+function passageSettings(c){
+ const size=Number(c.chunkSize),overlap=Number(c.chunkOverlap)
+ const window=Number.isFinite(size)&&size>0?Math.max(200,Math.min(3000,Math.round(size))):700
+ return {window,whole:c.chunkSize?window:900,overlap:c.chunkOverlap===undefined||c.chunkOverlap===''||!Number.isFinite(overlap)?null:Math.max(0,Math.min(Math.floor(window/2),Math.round(overlap)))}
+}
 function documentPassages(c){
- const pieces=[]
+ const pieces=[],{window,whole,overlap}=passageSettings(c),longest=Math.max(window+100,800)
  let page='',heading=''
  for(const block of String(c.value||'').split(/\n\s*\n/)){
    let text=block.trim()
@@ -26,13 +34,18 @@ function documentPassages(c){
    if(title)heading=title[1].trim().slice(0,80)
    if(title&&!text.includes('\n'))continue
    const where=[page,heading].filter(Boolean).join(' · ')
-   if(text.length<=900){pieces.push({text,where});continue}
-   const sentences=text.split(/(?<=[.!?])\s+/).flatMap(s=>s.length>800?s.match(/[^]{1,800}(?:\s|$)|[^]{1,800}/g):[s])
+   if(text.length<=whole){pieces.push({text,where});continue}
+   const sentences=text.split(/(?<=[.!?])\s+/).flatMap(s=>s.length>longest?s.match(new RegExp('[^]{1,'+longest+'}(?:\\s|$)|[^]{1,'+longest+'}','g')):[s])
    let current=[]
    for(const s of sentences){
-     if(current.length&&current.join(' ').length+s.length>700){
+     if(current.length&&current.join(' ').length+1+s.length>window){
        pieces.push({text:current.join(' '),where})
-       current=current.slice(-1).filter(last=>last.length<300)
+       if(overlap===null)current=current.slice(-1).filter(last=>last.length<300)
+       else{
+         const kept=[]
+         for(let i=current.length-1,used=0;i>=0&&used+current[i].length<=overlap;i--){used+=current[i].length+1;kept.unshift(current[i])}
+         current=kept
+       }
      }
      current.push(s.trim())
    }
@@ -73,23 +86,25 @@ const meaningLimit=4,meaningFloor=0.003
 const rerankCount=12
 // Hybrid search: the keyword ranking and the embedding ranking are merged by reciprocal rank fusion, so a passage near
 // the top of either becomes a candidate, and the reranker orders the best few. models is meaningModels(env).
-async function knowledgeSearch(passages,q,models,{signal}={}){
+// details adds each passage's scores, as Try a search shows them: keywords (BM25, 0 when no word matches), meaning
+// (cosine closeness to the question, -1 to 1) and reranker (0 to 1).
+async function knowledgeSearch(passages,q,models,{signal,details=false}={}){
  if(!passages.length||!String(q).trim())return []
  const [question,vectors]=await Promise.all([models.query(q,signal),models.embed(passages.map(p=>p.text),signal)])
- const keyword=keywordRanking(passages,q).map(p=>p.index)
+ const ranked=keywordRanking(passages,q),keyword=ranked.map(p=>p.index),keywordScore=new Map(ranked.map(p=>[p.index,p.score]))
  const closeness=vectors.map(v=>v.reduce((sum,x,i)=>sum+x*question[i],0))
  const semantic=passages.map((_,i)=>i).sort((a,b)=>closeness[b]-closeness[a])
  const fused=new Map()
  for(const ranking of [keyword,semantic])ranking.slice(0,50).forEach((i,rank)=>fused.set(i,(fused.get(i)||0)+1/(60+rank)))
  const candidates=[...fused].sort((a,b)=>b[1]-a[1]).slice(0,rerankCount).map(([i])=>i)
  const scores=await models.rerank(q,candidates.map(i=>passages[i].text),signal)
- return candidates.map((i,k)=>({text:passages[i].text,source:passages[i].source,score:scores[k]}))
+ return candidates.map((i,k)=>({text:passages[i].text,source:passages[i].source,score:scores[k],...(details?{scores:{keywords:keywordScore.get(i)||0,meaning:closeness[i],reranker:scores[k]}}:{})}))
    .sort((a,b)=>b.score-a.score).filter((p,i,all)=>p.score>=Math.max(meaningFloor,all[0].score/10)).slice(0,meaningLimit)
 }
 
 // The embedding and reranking servers. Desktop Studio passes env.searchUrls, which starts its own; a deployment sets
 // LOCAL_EMBED_URL and LOCAL_RERANK_URL to llama.cpp servers. cache keeps passage vectors by a hash of their text, so a
-// document is read once: a Map, or Studio's store in the data folder (get, set and an optional save).
+// document is read once: a Map, Studio's store in the data folder, or a database (get, set, and optional save and ready).
 function meaningModels(env,cache=new Map()){
  async function post(kind,path,body,signal){
    const urls=typeof env.searchUrls==='function'?await env.searchUrls(signal):{embed:env.LOCAL_EMBED_URL,rerank:env.LOCAL_RERANK_URL}
@@ -104,6 +119,7 @@ function meaningModels(env,cache=new Map()){
  return {
    // Vectors for passages, from the cache or the server in batches.
    async embed(texts,signal){
+     if(cache.ready)await cache.ready
      const keys=texts.map(hash),missing=[...new Set(keys)].filter(k=>!cache.get(k))
      const byKey=new Map(keys.map((k,i)=>[k,texts[i]]))
      for(let at=0;at<missing.length;at+=32){

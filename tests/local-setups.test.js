@@ -84,6 +84,30 @@ test('setups become llama.cpp settings: device, GPU layers, context per request 
  assert.equal(missing.device.id,'Vulkan1');assert.match(missing.note,/not found/)
 })
 
+test('speed options: 8-bit context memory when the context would not fit, and reusing text from the conversation',()=>{
+  // 5 GB of weights and 128 KiB of KV cache per token, on a card with 12 GB free.
+  const m={id:'Qwen/Qwen3.5-9B',thinks:true,files:[{name:'not-downloaded.gguf',size:5e9}],facts:{kvPerToken:131072}}
+  const gpu={id:'Vulkan1',name:'NVIDIA GeForce RTX 4080 Laptop GPU',free:12e9}
+  const has=(setup,device=gpu)=>local.serverArgs(m,{layers:'auto',parallel:1,...setup},device)
+  assert.ok(!has({context:8192}).includes('-ctk'))
+  const long=has({context:65536})
+  assert.equal(long[long.indexOf('-ctk')+1],'q8_0');assert.equal(long[long.indexOf('-ctv')+1],'q8_0')
+  // A setup can ask for either; the processor keeps full precision unless asked.
+  assert.ok(!has({context:65536,kv:'f16'}).includes('-ctk'))
+  assert.ok(has({context:8192,kv:'q8_0'}).includes('-ctk'))
+  assert.ok(!has({context:65536},null).includes('-ctk'))
+  // Two requests at once need twice the context memory.
+  assert.ok(has({context:32768,parallel:2}).includes('-ctk'));assert.ok(!has({context:32768}).includes('-ctk'))
+  const lookup=has({context:8192,lookup:true})
+  assert.equal(lookup[lookup.indexOf('--spec-type')+1],'ngram-simple')
+  assert.ok(!has({context:8192}).includes('--spec-type'))
+  const base={name:'Fast rewrite',model:'Qwen/Qwen3.5-2B',device:'auto',context:16384,layers:'all',parallel:1}
+  assert.deepEqual([local.checkSetup({...base,kv:'q8_0',lookup:true}).kv,local.checkSetup({...base,kv:'q8_0',lookup:true}).lookup],['q8_0',true])
+  assert.equal(local.checkSetup({...base,kv:'auto'}).kv,undefined)
+  assert.equal(local.checkSetup({...base,lookup:'yes'}).lookup,undefined)
+  assert.throws(()=>local.checkSetup({...base,kv:'q4_0'}),/Context memory/)
+})
+
 test('your own GGUF file can be added and removed without deleting it',async()=>{
  const file=path.join(folder,'My Model-Q5_K_M.gguf')
  ggufFile(file,sample)

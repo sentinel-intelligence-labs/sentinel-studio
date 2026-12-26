@@ -10,7 +10,7 @@
    "url": "templates/weekly-status-report.json",
    "category": "Everyone",
    "icon": "StickyNote",
-   "sha256": "945d338e5bacd91528b3911e4e10a9506002482a5882ed9cf555efd01050cf24",
+   "sha256": "7fd4544b9f15294535247d84985088faf4f8b3f56ad1cc7d62a9985ecae5fc84",
    "reviewed": true
   },
   {
@@ -33,7 +33,7 @@
    "url": "templates/business-trip-and-expense-helper.json",
    "category": "Travel and expenses",
    "icon": "Send",
-   "sha256": "ebafd0e48f1f154c7cc7c616de391c1b8e7d16d54a89310da4a81953f5ffd01c",
+   "sha256": "350ad616e30664b54b66f680eca33494127670da745d98a35f176458593c3d47",
    "reviewed": true
   },
   {
@@ -45,7 +45,7 @@
    "url": "templates/contract-key-terms.json",
    "category": "Legal and procurement",
    "icon": "FileText",
-   "sha256": "ad904117303e320db3d513b116cf3decb8043ee1b69fadca90ba36bbec37388a",
+   "sha256": "ec35647af7cc06099c9deb26de5591f259dc00c93a54d0a5ca97f87b6daa552f",
    "reviewed": true
   },
   {
@@ -57,7 +57,7 @@
    "url": "templates/customer-email-reply.json",
    "category": "Customer service",
    "icon": "MessageSquareReply",
-   "sha256": "bf9b0dd3b6aa8d28e8f8ea2df21093ff7792622047c00e3786a6c04cab5832fa",
+   "sha256": "2ec4bdc445248e5675277c89a587997168d4367fc83cd19eb33eef47eb95d18d",
    "reviewed": true
   },
   {
@@ -69,7 +69,7 @@
    "url": "templates/invoice-and-receipt-extractor.json",
    "category": "Finance and administration",
    "icon": "Files",
-   "sha256": "46a679d1932cc9c5325e9d986f0840bc28a57456837a37c4817b44863dda1cb6",
+   "sha256": "7cd1b256de7cd5c8750526f055ffebd3d8cb1cbb4536373e5a70789069ff4f65",
    "reviewed": true
   },
   {
@@ -81,7 +81,7 @@
    "url": "templates/market-and-competitor-brief.json",
    "category": "Sales and marketing",
    "icon": "Search",
-   "sha256": "7756cb355df7e7b3e6a813437dd70cd50e8ec3c1b2c986913d38597e76bca724",
+   "sha256": "222bc2b74521d2cad88ba8216f72dd4c56f191eee237c451fc8b5eb42147ac4c",
    "reviewed": true
   },
   {
@@ -93,7 +93,7 @@
    "url": "templates/meeting-notes-to-actions.json",
    "category": "Everyone",
    "icon": "StickyNote",
-   "sha256": "5c56fe01547f4c1ba804ef69b38b98f78dfa69e1112650da6096bfb1939c2918",
+   "sha256": "dee10cdb7b35fe88e7ebe696dac5db98ab2693a802d97d542e8c98f14badf0de",
    "reviewed": true
   },
   {
@@ -105,7 +105,7 @@
    "url": "templates/paper-revision.json",
    "category": "Research and education",
    "icon": "SquarePen",
-   "sha256": "88c7eac6274bd91ab8a31d45384b25aff080b2d0cb960c123104d7f4f1f2f6e8",
+   "sha256": "bd48ee86b339ca9da1ec753ba8b7f175ba33cc0a57a77e2a22add1745aac4d43",
    "reviewed": true
   },
   {
@@ -117,7 +117,7 @@
    "url": "templates/policy-and-handbook-q-a.json",
    "category": "HR and operations",
    "icon": "BookOpenText",
-   "sha256": "3bf502a2253d7e4a1570f028d40100eb1e2166330bb157d4e9953518a40ab9b8",
+   "sha256": "110ca02b899dd8d7790e621fa85fe806d3e054f5994ea56f05ceb3075883ad86",
    "reviewed": true
   },
   {
@@ -129,7 +129,7 @@
    "url": "templates/rewrite-and-translate.json",
    "category": "Everyone",
    "icon": "SquarePen",
-   "sha256": "33f9c8b58c8592bec3aaf6c111c817c02b89564e802e72ab25bd3893129f70cb",
+   "sha256": "7caf37029c7004fd19c35e5f91e2371cac5740b0d905d2b368d7b444caff0ce2",
    "reviewed": true
   },
   {
@@ -141,7 +141,7 @@
    "url": "templates/spreadsheet-analyst.json",
    "category": "Finance and sales operations",
    "icon": "Database",
-   "sha256": "6fe12e38b9961fa6c75ff1a25e9a26280792a5d497b3f100c7f4915376536dbe",
+   "sha256": "0247f4a4670d147247d7bc6942f97c1fcf048b682cbb3bc049da366ac175eafa",
    "reviewed": true
   },
   {
@@ -186,6 +186,534 @@
    "url": "tools/wikipedia-summary.json",
    "category": "Research",
    "sha256": "fc4887f358318d7d43f55104180759f2ba6c0711384a98177a40879b2b4a7558",
+   "reviewed": true
+  },
+  {
+   "id": "studio.airtable",
+   "kind": "connector",
+   "name": "Airtable",
+   "description": "Read and update records in your Airtable bases.",
+   "author": "Sentinel Studio",
+   "url": "connectors/airtable.json",
+   "category": "Data",
+   "sha256": "247ea748f8ad198b637d9c8c473ccd86b07a330f34131e7b27a85b2de03e2a70",
+   "reviewed": true
+  },
+  {
+   "id": "studio.canva",
+   "kind": "connector",
+   "name": "Canva",
+   "description": "Find, create and export designs in Canva.",
+   "author": "Sentinel Studio",
+   "url": "connectors/canva.json",
+   "category": "Design",
+   "sha256": "97a0e0790619c1dca88e857a653f67857054f06b1f985a09b6a941a17a5b839b",
+   "reviewed": true
+  },
+  {
+   "id": "studio.clickup",
+   "kind": "connector",
+   "name": "ClickUp",
+   "description": "Tasks, lists, docs and comments in ClickUp.",
+   "author": "Sentinel Studio",
+   "url": "connectors/clickup.json",
+   "category": "Project management",
+   "sha256": "1e5fc100c604dab1c3ab5fc67a284c78bab14c4c3eb8ece1ec74601b02f6ff2c",
+   "reviewed": true
+  },
+  {
+   "id": "studio.cloudflare-docs",
+   "kind": "connector",
+   "name": "Cloudflare docs",
+   "description": "Search Cloudflare’s developer documentation. No sign-in.",
+   "author": "Sentinel Studio",
+   "url": "connectors/cloudflare-docs.json",
+   "category": "Developer",
+   "sha256": "2c99144753d0bbe27fe1cb8d3ea3f28bb2f59d3ec129c950383f7357eec762a9",
+   "reviewed": true
+  },
+  {
+   "id": "studio.context7",
+   "kind": "connector",
+   "name": "Context7",
+   "description": "Current documentation and code examples for programming libraries. No sign-in.",
+   "author": "Sentinel Studio",
+   "url": "connectors/context7.json",
+   "category": "Developer",
+   "sha256": "0fbe3b8a8ee318d7abb397ab8cf705a7aad2c724429179bb80ca143929941e10",
+   "reviewed": true
+  },
+  {
+   "id": "studio.deepwiki",
+   "kind": "connector",
+   "name": "DeepWiki",
+   "description": "Ask about any public GitHub repository’s code and documentation. No sign-in.",
+   "author": "Sentinel Studio",
+   "url": "connectors/deepwiki.json",
+   "category": "Developer",
+   "sha256": "c0608d0cd1259592044b29c38dae134c60769f06423a9b6d9db02daf4efcc7af",
+   "reviewed": true
+  },
+  {
+   "id": "studio.dropbox",
+   "kind": "connector",
+   "name": "Dropbox",
+   "description": "Search, read and organise files in Dropbox.",
+   "author": "Sentinel Studio",
+   "url": "connectors/dropbox.json",
+   "category": "Files",
+   "sha256": "adfdd1f4000a69751fd6ee9ad73829480a39136d5f763460081789a6bcc33634",
+   "reviewed": true
+  },
+  {
+   "id": "studio.figma",
+   "kind": "connector",
+   "name": "Figma",
+   "description": "Read Figma files, frames and design tokens.",
+   "author": "Sentinel Studio",
+   "url": "connectors/figma.json",
+   "category": "Design",
+   "sha256": "5e6a95a4c83f6e092bc3c8618108c1f8c16145ff4864557b39916d959d1763a1",
+   "reviewed": true
+  },
+  {
+   "id": "studio.gitlab",
+   "kind": "connector",
+   "name": "GitLab",
+   "description": "Projects, issues, merge requests and pipelines on GitLab.com.",
+   "author": "Sentinel Studio",
+   "url": "connectors/gitlab.json",
+   "category": "Developer",
+   "sha256": "5f8bedcdeb84bbdeeb2d72ca83325c15d10941286dd3815f98f8179f3f261716",
+   "reviewed": true
+  },
+  {
+   "id": "studio.hugging-face",
+   "kind": "connector",
+   "name": "Hugging Face",
+   "description": "Search models, datasets, Spaces and papers on Hugging Face. No sign-in for public data.",
+   "author": "Sentinel Studio",
+   "url": "connectors/hugging-face.json",
+   "category": "Developer",
+   "sha256": "cd21b623180bf2c1caca1b518e8353ba318d8a6607042f7af39815cdbe7e6278",
+   "reviewed": true
+  },
+  {
+   "id": "studio.intercom",
+   "kind": "connector",
+   "name": "Intercom",
+   "description": "Conversations, contacts and help articles in Intercom.",
+   "author": "Sentinel Studio",
+   "url": "connectors/intercom.json",
+   "category": "Customer service",
+   "sha256": "c377107a083bf99b3287b5d352338cd91aaa5e95c5ac263320ecd441ed494afe",
+   "reviewed": true
+  },
+  {
+   "id": "studio.linear",
+   "kind": "connector",
+   "name": "Linear",
+   "description": "Issues, projects and cycles in Linear: find, create and update issues.",
+   "author": "Sentinel Studio",
+   "url": "connectors/linear.json",
+   "category": "Project management",
+   "sha256": "ee5b73a0ce3e0a27b9c22fabe63a6c0590c05df3944fa342ed05cd0cfecf9210",
+   "reviewed": true
+  },
+  {
+   "id": "studio.miro",
+   "kind": "connector",
+   "name": "Miro",
+   "description": "Read and add to Miro boards.",
+   "author": "Sentinel Studio",
+   "url": "connectors/miro.json",
+   "category": "Design",
+   "sha256": "fde78f3ce88b47e9bff05ce72efc0d31104667d15d491c9421124c5da0e91fb3",
+   "reviewed": true
+  },
+  {
+   "id": "studio.monday",
+   "kind": "connector",
+   "name": "monday.com",
+   "description": "Boards, items and updates in monday.com.",
+   "author": "Sentinel Studio",
+   "url": "connectors/monday.json",
+   "category": "Project management",
+   "sha256": "8ae236549075ff6a29f573f53c95f74b7009d60d4bb7c1b202e26a911c9b09e9",
+   "reviewed": true
+  },
+  {
+   "id": "studio.neon",
+   "kind": "connector",
+   "name": "Neon",
+   "description": "Manage Neon Postgres projects and run SQL.",
+   "author": "Sentinel Studio",
+   "url": "connectors/neon.json",
+   "category": "Developer",
+   "sha256": "af789604456c86eec2651da3489df12225c7e44c0d97ed64f10d868418b62f23",
+   "reviewed": true
+  },
+  {
+   "id": "studio.notion",
+   "kind": "connector",
+   "name": "Notion",
+   "description": "Search, read and edit pages and databases in your Notion workspace.",
+   "author": "Sentinel Studio",
+   "url": "connectors/notion.json",
+   "category": "Docs and notes",
+   "sha256": "f0a7ea0c3e0bc5ca402cb21bca1269d3187a17aaea10de3c93f68593bbe27ebc",
+   "reviewed": true
+  },
+  {
+   "id": "studio.paypal",
+   "kind": "connector",
+   "name": "PayPal",
+   "description": "Invoices, orders, payments and disputes in PayPal.",
+   "author": "Sentinel Studio",
+   "url": "connectors/paypal.json",
+   "category": "Payments",
+   "sha256": "0aa364a5c87d68b9a879ad8e46e05c676ae95cdf0f038dc3247bea95f2fc4841",
+   "reviewed": true
+  },
+  {
+   "id": "studio.sentry",
+   "kind": "connector",
+   "name": "Sentry",
+   "description": "Errors, issues and performance data from Sentry.",
+   "author": "Sentinel Studio",
+   "url": "connectors/sentry.json",
+   "category": "Developer",
+   "sha256": "151d698d2708f74335e9cc46b43b56b7a3f32da60b30a956e9e50fdca536df94",
+   "reviewed": true
+  },
+  {
+   "id": "studio.square",
+   "kind": "connector",
+   "name": "Square",
+   "description": "Payments, orders, catalog and customers in Square.",
+   "author": "Sentinel Studio",
+   "url": "connectors/square.json",
+   "category": "Payments",
+   "sha256": "88e7994d283811dbdcf5a6b6263435753891e31a7539fbbf829c73885f2faa9c",
+   "reviewed": true
+  },
+  {
+   "id": "studio.stripe",
+   "kind": "connector",
+   "name": "Stripe",
+   "description": "Customers, payments, invoices and subscriptions in Stripe.",
+   "author": "Sentinel Studio",
+   "url": "connectors/stripe.json",
+   "category": "Payments",
+   "sha256": "719bd4a10ead2d19e1ecb00508d8d87b9ec3d5d6f2dc0fee4ec16f519788e180",
+   "reviewed": true
+  },
+  {
+   "id": "studio.supabase",
+   "kind": "connector",
+   "name": "Supabase",
+   "description": "Manage Supabase projects, databases and functions.",
+   "author": "Sentinel Studio",
+   "url": "connectors/supabase.json",
+   "category": "Developer",
+   "sha256": "16219fd28feedaa41f75c9714b9e6cf378af66e956bb58b037bea98bf75b8377",
+   "reviewed": true
+  },
+  {
+   "id": "studio.todoist",
+   "kind": "connector",
+   "name": "Todoist",
+   "description": "Tasks, projects and due dates in Todoist.",
+   "author": "Sentinel Studio",
+   "url": "connectors/todoist.json",
+   "category": "Project management",
+   "sha256": "3fe6dfb0ce4d3b3097f975643f18eaafb43766c5c7eb612b25145dbe60bd1a92",
+   "reviewed": true
+  },
+  {
+   "id": "studio.vercel",
+   "kind": "connector",
+   "name": "Vercel",
+   "description": "Projects, deployments and logs on Vercel.",
+   "author": "Sentinel Studio",
+   "url": "connectors/vercel.json",
+   "category": "Developer",
+   "sha256": "5437cd552e0aaeed2cfd6135bc4c4d8a01a52744dc2c4468e615d182718f501b",
+   "reviewed": true
+  },
+  {
+   "id": "studio.webflow",
+   "kind": "connector",
+   "name": "Webflow",
+   "description": "Sites, pages and CMS collections in Webflow.",
+   "author": "Sentinel Studio",
+   "url": "connectors/webflow.json",
+   "category": "Websites",
+   "sha256": "35273db5ea460de207eb3374cb0fb1aaf129021c6edbe03444137beb74f62500",
+   "reviewed": true
+  },
+  {
+   "id": "studio.wix",
+   "kind": "connector",
+   "name": "Wix",
+   "description": "Manage Wix sites, products, bookings and content.",
+   "author": "Sentinel Studio",
+   "url": "connectors/wix.json",
+   "category": "Websites",
+   "sha256": "bdaf4a440b61618aa6a021ad0514ccfdf9eb587ae23cec6951a44d1c26070b1b",
+   "reviewed": true
+  },
+  {
+   "id": "studio.air-quality",
+   "kind": "tool",
+   "name": "Air quality",
+   "description": "Finds a place and gives its current air quality: the European air quality index, fine particles (PM2.5 and PM10), ozone and nitrogen dioxide. Use it when the user asks about air quality or pollution.",
+   "author": "Sentinel Studio",
+   "url": "tools/air-quality.json",
+   "category": "Data",
+   "sha256": "78cf7c8ed2387a8cf3384a04fad304dc219f8d9f2344103b4129197d1d865a36",
+   "reviewed": true
+  },
+  {
+   "id": "studio.book-search",
+   "kind": "tool",
+   "name": "Book search",
+   "description": "Finds books by title, author or subject in Open Library, with authors, first publication year and number of editions. Use it when the user asks about books.",
+   "author": "Sentinel Studio",
+   "url": "tools/book-search.json",
+   "category": "Research",
+   "sha256": "c7c424ec7593c76d92ccfe039c6da60b9884559c94e1a6c932b558ad5386bfae",
+   "reviewed": true
+  },
+  {
+   "id": "studio.code-review",
+   "kind": "skill",
+   "name": "Code review",
+   "description": "Review code changes for bugs, security problems and missing tests, and report findings with their location and a fix. Use it when the user asks to review code, a diff or a pull request.",
+   "author": "Sentinel Studio",
+   "url": "skills/code-review.md",
+   "category": "Development",
+   "sha256": "fa8000c38418290e2fa12cb1704325cbf2cc72de46c2a9e17793b05dafb857a9",
+   "reviewed": true
+  },
+  {
+   "id": "studio.crypto-prices",
+   "kind": "tool",
+   "name": "Crypto prices",
+   "description": "Gives the current price of a cryptocurrency, with its 24-hour change and market cap, from CoinGecko. Use it when the user asks what a coin is worth.",
+   "author": "Sentinel Studio",
+   "url": "tools/crypto-prices.json",
+   "category": "Data",
+   "sha256": "f6733796ac90d95d0b597f7eecf910f1681901c60f7fcee92229bc3084b61a7d",
+   "reviewed": true
+  },
+  {
+   "id": "studio.data-analysis",
+   "kind": "skill",
+   "name": "Data analysis",
+   "description": "Analyse a table or CSV file step by step, check the data before trusting it, and report findings with numbers and caveats. Use it when the user shares data and asks what it shows.",
+   "author": "Sentinel Studio",
+   "url": "skills/data-analysis.md",
+   "category": "Data",
+   "sha256": "d75bb4a1a0c337df0953695b31b9365e4f77446e6cd3c165a80a9d50322a4c67",
+   "reviewed": true
+  },
+  {
+   "id": "studio.decision-memo",
+   "kind": "skill",
+   "name": "Decision memo",
+   "description": "Lay out a decision with its options, criteria, trade-offs and a clear recommendation. Use it when the user must choose between options or asks for pros and cons.",
+   "author": "Sentinel Studio",
+   "url": "skills/decision-memo.md",
+   "category": "Business",
+   "sha256": "3ae405b68a8b4c7a3b51dc1503295db6792149802e3d9f07a97e6e51223d356b",
+   "reviewed": true
+  },
+  {
+   "id": "studio.dictionary",
+   "kind": "tool",
+   "name": "Dictionary",
+   "description": "Gives the meanings, word class, examples and pronunciation of an English word. Use it when the user asks what a word means or how to use it.",
+   "author": "Sentinel Studio",
+   "url": "tools/dictionary.json",
+   "category": "Writing",
+   "sha256": "d7e2a36d173d41eef70f906425a344d5065a4614754095d114c95cd00ef406b2",
+   "reviewed": true
+  },
+  {
+   "id": "studio.discernment-nudge",
+   "kind": "skill",
+   "name": "Discernment nudge",
+   "description": "After a substantive answer the user may act on (advice, plans, estimates, analysis, drafts), add 2-3 short follow-up questions that help them check facts, probe the reasoning and notice missing context.",
+   "author": "Anthropic",
+   "url": "skills/discernment-nudge.md",
+   "category": "Writing",
+   "sha256": "d02b6b859ac42e89a2ccc674031dbd98bd495f57f1fc1cbed8a8bd49b555cf8d",
+   "reviewed": true
+  },
+  {
+   "id": "studio.executive-summary",
+   "kind": "skill",
+   "name": "Executive summary",
+   "description": "Turn a long document, report or thread into a short summary a decision maker can read in a minute. Use it when the user asks for a summary, a TL;DR or a briefing.",
+   "author": "Sentinel Studio",
+   "url": "skills/executive-summary.md",
+   "category": "Writing",
+   "sha256": "97684469f776c061eb5058e383334532f02e9b567fec009045ae751977d6eb93",
+   "reviewed": true
+  },
+  {
+   "id": "studio.faithful-translation",
+   "kind": "skill",
+   "name": "Faithful translation",
+   "description": "Translate a text into another language so it reads naturally and keeps the exact meaning, tone and formatting. Use it when the user asks for a translation.",
+   "author": "Sentinel Studio",
+   "url": "skills/faithful-translation.md",
+   "category": "Writing",
+   "sha256": "ecdeecd64acd34ae71ce0e762461249da5740a9c9fda0eea2936d9924862ffa4",
+   "reviewed": true
+  },
+  {
+   "id": "studio.food-facts",
+   "kind": "tool",
+   "name": "Food facts",
+   "description": "Looks up a food product by its barcode in Open Food Facts: name, brand, ingredients, allergens, Nutri-Score and nutrition per 100 g. Use it when the user gives a barcode or asks what is in a product.",
+   "author": "Sentinel Studio",
+   "url": "tools/food-facts.json",
+   "category": "Data",
+   "sha256": "a2120e17eade436c39baabd90e25df78e521367abf7c98c13afd785653bef1e7",
+   "reviewed": true
+  },
+  {
+   "id": "studio.frontend-design",
+   "kind": "skill",
+   "name": "Frontend design",
+   "description": "Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one: aesthetic direction, typography, and choices that do not read as templated defaults.",
+   "author": "Anthropic",
+   "url": "skills/frontend-design.md",
+   "category": "Design",
+   "sha256": "364f218940196ae5d13161179b326a9ac46bbbfbf3291d660e9beb7e45c318a1",
+   "reviewed": true
+  },
+  {
+   "id": "studio.github-repository",
+   "kind": "tool",
+   "name": "GitHub repository",
+   "description": "Gives the facts about a public GitHub repository: description, stars, forks, open issues, licence, language and last update. Use it to compare or check open-source projects.",
+   "author": "Sentinel Studio",
+   "url": "tools/github-repository.json",
+   "category": "Development",
+   "sha256": "9811ca357e15fdabc17b4726d28ecc7b0ed12403a96ca876ed6970797cb1b872",
+   "reviewed": true
+  },
+  {
+   "id": "studio.hacker-news",
+   "kind": "tool",
+   "name": "Hacker News search",
+   "description": "Searches Hacker News stories and discussions, with points, comment counts and dates. Use it for what developers and tech founders are saying about a product, company or technology.",
+   "author": "Sentinel Studio",
+   "url": "tools/hacker-news.json",
+   "category": "Research",
+   "sha256": "5b90444891ed36d1e63a2a9e65aa5fe05d0ff0d6c50b15222377028c7b3b5b11",
+   "reviewed": true
+  },
+  {
+   "id": "studio.internal-communications",
+   "kind": "skill",
+   "name": "Internal communications",
+   "description": "Write internal communications in proven formats: status reports, leadership updates, 3P updates (progress, plans, problems), company newsletters, FAQs, incident reports and project updates.",
+   "author": "Anthropic",
+   "url": "skills/internal-communications.md",
+   "category": "Business",
+   "sha256": "7cfda466c59efc6fd7f090c4f73345c6d3ab922b83cf0e1356013d772ccd2268",
+   "reviewed": true
+  },
+  {
+   "id": "studio.job-application",
+   "kind": "skill",
+   "name": "Job application",
+   "description": "Tailor a CV and cover letter to a specific job advert using only the applicant's real experience. Use it when the user wants to apply for a job or improve a CV or cover letter.",
+   "author": "Sentinel Studio",
+   "url": "skills/job-application.md",
+   "category": "Career",
+   "sha256": "d941f32beb99ceb7f44dbbb8f86f62a2d881cc80043596106b3eb0030acc5902",
+   "reviewed": true
+  },
+  {
+   "id": "studio.proofreading",
+   "kind": "skill",
+   "name": "Proofreading",
+   "description": "Correct spelling, grammar, punctuation and consistency in a text while keeping the writer's voice. Use it when the user asks to proofread, check or polish a text.",
+   "author": "Sentinel Studio",
+   "url": "skills/proofreading.md",
+   "category": "Writing",
+   "sha256": "55114d23cc85784cd3259dab1c2f2010abf60c2fac27479ff550cc677ecbf78b",
+   "reviewed": true
+  },
+  {
+   "id": "studio.release-notes",
+   "kind": "skill",
+   "name": "Release notes",
+   "description": "Turn commit messages, pull requests or a change list into clear release notes for users. Use it when the user asks for release notes, a changelog or a \"what's new\" text.",
+   "author": "Sentinel Studio",
+   "url": "skills/release-notes.md",
+   "category": "Development",
+   "sha256": "ffd65208438043f3e2a96e7d6ab88b4d3aec6b98c1296d3065fbb3c96cc747a7",
+   "reviewed": true
+  },
+  {
+   "id": "studio.research-with-sources",
+   "kind": "skill",
+   "name": "Research with sources",
+   "description": "Answer research questions with facts that are checked against sources and cited, and say clearly what is uncertain. Use it when the user asks to research, look up or verify something.",
+   "author": "Sentinel Studio",
+   "url": "skills/research-with-sources.md",
+   "category": "Research",
+   "sha256": "8ef8b909b15edd1bc8f9a3a22c40605c23049d04aa70689afb3cccd72227efee",
+   "reviewed": true
+  },
+  {
+   "id": "studio.systematic-debugging",
+   "kind": "skill",
+   "name": "Systematic debugging",
+   "description": "Use when encountering any bug, test failure or unexpected behaviour, before proposing fixes: find the root cause in four phases before changing anything.",
+   "author": "Jesse Vincent (obra/superpowers)",
+   "url": "skills/systematic-debugging.md",
+   "category": "Development",
+   "sha256": "8ad07433ee0323cbf7078144fbe89194841dd2a553ecf68c2c544f4148493902",
+   "reviewed": true
+  },
+  {
+   "id": "studio.test-driven-development",
+   "kind": "skill",
+   "name": "Test-driven development",
+   "description": "Use when implementing any feature or bugfix, before writing implementation code: write a failing test first, watch it fail, then write the minimal code to pass.",
+   "author": "Jesse Vincent (obra/superpowers)",
+   "url": "skills/test-driven-development.md",
+   "category": "Development",
+   "sha256": "1f619a666f223515bbdfc5599c05835079d92f790cb62818e7548010d44917f1",
+   "reviewed": true
+  },
+  {
+   "id": "studio.unit-converter",
+   "kind": "tool",
+   "name": "Unit converter",
+   "description": "Converts between units of length, mass, volume, area, speed, data size and temperature, including metric, US and UK units. Use it for exact conversions.",
+   "author": "Sentinel Studio",
+   "url": "tools/unit-converter.json",
+   "category": "Data",
+   "sha256": "8c8a83f956f0863f334e74195988563c8e3743b3c7ffa3629e6e8a46328ab286",
+   "reviewed": true
+  },
+  {
+   "id": "studio.verification-before-completion",
+   "kind": "skill",
+   "name": "Verification before completion",
+   "description": "Use when about to claim work is complete, fixed or passing: run the verification and confirm its output before making any success claim. Evidence before assertions, always.",
+   "author": "Jesse Vincent (obra/superpowers)",
+   "url": "skills/verification-before-completion.md",
+   "category": "Development",
+   "sha256": "6f4c3904c76d9c5d19ab99bec14a1fd14de400a3c14b3ec26ba5590f0ab329ea",
    "reviewed": true
   }
  ]

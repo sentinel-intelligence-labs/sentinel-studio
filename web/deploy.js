@@ -31,7 +31,7 @@ function zipFiles(files){
 // The files of a deployed agent's runtime.cjs, in the order Studio's page loads them. Each works alone in Node and
 // together in one script, as in the page; add a new runtime file here.
 const runtimeFiles=['runtime/security.js',...['weather','calculator','date-time','table','read-web-page','currency','index'].map(f=>'runtime/tools/'+f+'.js'),
- 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','web-tools','schedules','imap','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/computer.js','runtime/pdf.js','runtime/workspace.js']
+ 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','mcp-auth','web-tools','schedules','imap','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/computer.js','runtime/pdf.js','runtime/workspace.js']
 async function runtimeSources(){
  return Object.fromEntries(await Promise.all(runtimeFiles.map(async f=>{
    const res=await fetch(f,{cache:'no-store'})
@@ -53,7 +53,7 @@ function packageFiles(spec,origin,{testCases=[],prices={},pdfjs,runtime:sources=
  const priced=[...new Set(spec.project.nodes.filter(n=>n.model&&['agent','decision'].includes(n.type)).map(n=>w.provider(n.model)+'/'+w.modelId(n.model)))].filter(k=>prices[k])
  const number=v=>String(Number(Number(v).toFixed(6)))
  // A custom endpoint's key is optional: its line is there to fill in when the server needs one.
- const vars=[...spec.requirements.flatMap(k=>/^CUSTOM_.+_URL$/.test(k)?[k+'=',k.replace(/_URL$/,'_KEY')+'=']:/^STUDIO_MCP_SERVER_.+_URL$/.test(k)?['# The '+k.slice(18,-4)+' MCP server: its address (and _TOKEN), or the program that runs it with _COMMAND (and _ENV for its variables).',k+'=',k.replace(/_URL$/,'_TOKEN')+'=','# '+k.replace(/_URL$/,'_COMMAND')+'=npx -y <package>']:
+ const vars=[...spec.requirements.flatMap(k=>/^CUSTOM_.+_URL$/.test(k)?[k+'=',k.replace(/_URL$/,'_KEY')+'=']:/^STUDIO_MCP_SERVER_.+_URL$/.test(k)?['# The '+k.slice(18,-4)+' MCP server: its address (and _TOKEN), or the program that runs it with _COMMAND (and _ENV for its variables).',k+'=',k.replace(/_URL$/,'_TOKEN')+'=','# Signed in with OAuth instead: Keys & connections → MCP servers → Copy server settings gives these.','# '+k.replace(/_URL$/,'_REFRESH_TOKEN')+'=','# '+k.replace(/_URL$/,'_CLIENT_ID')+'=','# '+k.replace(/_URL$/,'_COMMAND')+'=npx -y <package>']:
    /^STUDIO_DB_.+_URL$/.test(k)?['# The '+k.slice(10,-4)+' database: postgres://user:password@host:5432/name, mysql://…, sqlserver://… or the path of a SQLite file. Tools only read unless _WRITE=1.',k+'=','# '+k.replace(/_URL$/,'_WRITE')+'=1']:
    k==='STUDIO_MICROSOFT_REFRESH_TOKEN'?[k+'=','# STUDIO_MICROSOFT_TENANT=organizations']:accountNotes[k]?[accountNotes[k],k+'=']:[k+'=']),...(priced.length?['MODEL_PRICES='+priced.map(k=>k+'='+number(prices[k].input)+'/'+number(prices[k].output)+(prices[k].cached!=null?'/'+number(prices[k].cached):'')).join(',')]:[])].join('\n')
  // Every runtime file goes in whole, in the order Studio's page loads them, so a new helper needs no extra step.
@@ -106,7 +106,13 @@ This package contains the workflow, prompts and connected knowledge in data/work
 
     node setup.cjs${spec.autonomous?`
 
-   This workflow has an autonomous agent. It searches the web (DuckDuckGo, or Tavily when TAVILY_API_KEY is set) and downloads public pages and files from this server, so allow outbound HTTPS.${spec.autonomous.code?' It runs Python in a WebAssembly sandbox without internet access. Install the sandbox (about 150 MB, every file checked against a pinned SHA-256; it includes NumPy, pandas and matplotlib, run by Deno with no network and access to the task folder only; SciPy, scikit-learn, statsmodels, polars and seaborn download from cdn.jsdelivr.net and files.pythonhosted.org the first time a program imports them):\n\n    node sandbox-install.cjs\n\n   Docker builds do this for you. Set SANDBOX_DIR if you keep the sandbox elsewhere.':''}${spec.autonomous.packages?' The agent may add pure-Python packages to a task: it downloads them from pypi.org and files.pythonhosted.org and checks each against the SHA-256 PyPI publishes.':''}${spec.autonomous.skills?' The agent may read skill files (SKILL.md) from the addresses set in Studio'+(spec.autonomous.github?' and from raw.githubusercontent.com':'')+'. Set GITHUB_TOKEN to raise GitHub\'s limit of 60 requests an hour.':''} Each task works in its own folder under data/runs, removed after a day. Files the agent shares download from /files/<random id>/... without a token: anyone who has a link can download that file until it expires. Autonomous chats may take up to 15 minutes; CHAT_TIMEOUT shortens that. Public website chat is not available for this workflow.`:''}
+   This workflow has an autonomous agent. It searches the web (DuckDuckGo, or Tavily when TAVILY_API_KEY is set) and downloads public pages and files from this server, so allow outbound HTTPS.${spec.autonomous.code?' It runs Python in a WebAssembly sandbox without internet access. Install the sandbox (about 150 MB, every file checked against a pinned SHA-256; it includes NumPy, pandas and matplotlib, run by Deno with no network and access to the task folder only; SciPy, scikit-learn, statsmodels, polars and seaborn download from cdn.jsdelivr.net and files.pythonhosted.org the first time a program imports them):\n\n    node sandbox-install.cjs\n\n   Docker builds do this for you. Set SANDBOX_DIR if you keep the sandbox elsewhere.':''}${spec.autonomous.packages?' The agent may add pure-Python packages to a task: it downloads them from pypi.org and files.pythonhosted.org and checks each against the SHA-256 PyPI publishes.':''} Each task works in its own folder under data/runs, removed after a day. Files the agent shares download from /files/<random id>/... without a token: anyone who has a link can download that file until it expires. Autonomous chats may take up to 15 minutes; CHAT_TIMEOUT shortens that. Public website chat is not available for this workflow.`:''}${spec.scripts&&!spec.autonomous?.code?`
+
+   This workflow has Python or JavaScript steps. They run in a code sandbox without files or network. Install it once (wasmtime, CPython and QuickJS for WebAssembly, each checked against its pinned SHA-256):
+
+    node sandbox-install.cjs
+
+   Docker builds do this for you. Set SANDBOX_DIR if you keep the sandbox elsewhere.`:''}
 
 2. Open the new .env file on the server. AGENT_TOKEN lets a user chat. DEPLOY_TOKEN lets an operator replace the workflow. Never give chat users the deployment token. Remove DEPLOY_TOKEN to disable updates. Keep .env out of source control. STUDIO_ORIGIN must match your Studio browser address exactly, including its port.
 
@@ -124,6 +130,8 @@ SQL tools in this workflow use ${spec.requirements.filter(k=>/^STUDIO_DB_/.test(
 Account tools in this workflow use ${[...new Set(spec.project.nodes.filter(n=>n.plugin?.runs?.kind==='connector').map(n=>connectorServices[n.plugin.runs.service]?.name).filter(Boolean))].join(', ')||'connected accounts'}. Fill in their lines in .env. For Google and Microsoft 365, sign in once in Studio on your computer under Keys & connections → Accounts, then choose Copy server settings: the lines hold the OAuth client and a refresh token, so keep them as secret as a password. The agent renews its access with the refresh token; Microsoft’s renewed token is kept in data/connector-tokens.json. Notion needs an integration secret, Jira and Confluence an API token with the site and account email, GitHub a personal access token. Tools that create drafts, issues or comments wait for a person to approve each run, so they work in chats, not in schedules or webhooks.
 `:''}
 Knowledge searched by meaning needs llama.cpp's server twice on this host, once with each model Studio used to test it: llama-server -m Qwen3-Embedding-0.6B-Q8_0.gguf --embedding --pooling last --host 127.0.0.1 --port 8091 -c 8192 -b 8192 -ub 8192, and llama-server -m qwen3-reranker-0.6b-q8_0.gguf --reranking --host 127.0.0.1 --port 8092 -c 8192 -b 8192 -ub 8192. Then set LOCAL_EMBED_URL=http://127.0.0.1:8091 and LOCAL_RERANK_URL=http://127.0.0.1:8092. The models are at https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF and https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF.
+
+The agent reads its documents with the embedding model when it starts and keeps the passage vectors in memory. To keep them across restarts and share them between copies of the agent, set STUDIO_VECTOR_URL to a PostgreSQL database with the pgvector extension, such as postgres://user:password@host:5432/name; the agent makes a table named studio_passage_vectors. With Node, run npm install --omit=dev once for the pg driver; Docker builds do this for you. Vectors are kept per LOCAL_EMBED_URL, so after changing the model behind the same address, empty the table.
 ${speechSettings(spec.project)?.engine==='OpenAI'?`
 This agent reads answers aloud with OpenAI speech (voice ${speechSettings(spec.project).voice}, ${speechSettings(spec.project).model}). Set OPENAI_API_KEY; the spending limits count it at 15 US dollars per million characters.
 `:''}
@@ -174,7 +182,7 @@ Each answer is recorded in data/transcripts.jsonl with its message, answer, time
 
     curl -H "Authorization: Bearer $DEPLOY_TOKEN" https://agent.example.com/admin/transcripts -o transcripts.jsonl
 
-In Studio, open Tests & limits and choose Import chats to turn them into test cases.
+In Studio, open Test settings and choose Import chats to turn them into test cases.
 
 ## Chat API
 
@@ -206,9 +214,9 @@ If you do not already run an HTTPS proxy, the package includes one that obtains 
 ## Running in production
 
 - **Several apps.** Set ACCESS_KEYS to name:key pairs separated by commas, for example ACCESS_KEYS=support-site:<random key>,crm:<random key>, with keys of at least 32 characters. Each app sends its own key as a Bearer token. Transcripts and logs record the app name, and removing a pair revokes that app. AGENT_TOKEN keeps working as the "default" client.
-- **Schedules and webhooks.** Schedules saved in Studio (Deploy → Schedules) run the workflow with their message in the server's time zone; set TZ, for example TZ=Europe/Amsterdam. Set TRIGGER_KEY to a random key of at least 32 letters, digits, - or _ to accept webhooks at POST /hook/<TRIGGER_KEY>: JSON with a "message" field, any other JSON event, or plain text starts a run and the server answers 202 at once. Both count toward the spending limits and appear in transcripts with the client schedule or webhook. Workflows with a Human approval step can't be scheduled.
-- **Triggers.** Triggers saved in Studio (Deploy → Triggers) start a run by themselves. A folder trigger checks a folder every 10 seconds (WATCH_SECONDS changes this) and runs the workflow with each new file attached once it stops changing: on the server the folder is WATCH_<NAME>_FOLDER, for example WATCH_NEW_INVOICE_FOLDER=/srv/invoices for a trigger named New invoice, or else inbox/new_invoice in the data folder. An email trigger checks the Gmail or Outlook inbox of the connected account every minute and runs the workflow with each new email. For any other mailbox, set WATCH_<NAME>_IMAP, for example WATCH_NEW_ORDER_IMAP=imaps://orders%40example.com:app-password@imap.example.com/INBOX (imap://… uses STARTTLS); mail stays unread, and attached files go to the agent when it accepts them. Files and emails that were there before the trigger started are left alone, and the data folder's triggers.json remembers which were handled. Runs count toward the spending limits and appear in transcripts with the client trigger.
-- **Chat apps.** Chat apps saved in Studio (Deploy → Chat apps) answer people in their own app, with sessions, attachments and approvals as on the chat page, and appear in transcripts as telegram:<id>, slack:<id>, whatsapp:<number> or teams:<id>, so CLIENT_DAILY_BUDGET applies to each person. Telegram (TELEGRAM_BOT_TOKEN) polls and Slack (SLACK_BOT_TOKEN and an xapp- SLACK_APP_TOKEN with Socket Mode) connects out, so neither needs a public address. WhatsApp posts to https://<server>/bot/whatsapp: set WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_APP_SECRET (each request's signature is checked) and WHATSAPP_VERIFY_TOKEN, and WHATSAPP_API_VERSION to change the Graph API version (default v23.0). Teams posts to https://<server>/bot/teams: set TEAMS_APP_ID, TEAMS_APP_PASSWORD and TEAMS_TENANT_ID of a single-tenant Azure Bot; each request's Bot Framework token is checked. Files an autonomous agent shares are sent in the chat (Telegram, Slack, WhatsApp) or linked from PUBLIC_URL. A chat app with nobody listed lets anyone who finds the bot chat, so it can't include autonomous agents.
+- **Schedules and webhooks.** Schedules saved in Studio (Deploy → Automations) run the workflow with their message in the server's time zone; set TZ, for example TZ=Europe/Amsterdam. Set TRIGGER_KEY to a random key of at least 32 letters, digits, - or _ to accept webhooks at POST /hook/<TRIGGER_KEY>: JSON with a "message" field, any other JSON event, or plain text starts a run and the server answers 202 at once. Both count toward the spending limits and appear in transcripts with the client schedule or webhook. Workflows with a Human approval step can't be scheduled.
+- **Triggers.** Triggers saved in Studio (Deploy → Automations) start a run by themselves. A folder trigger checks a folder every 10 seconds (WATCH_SECONDS changes this) and runs the workflow with each new file attached once it stops changing: on the server the folder is WATCH_<NAME>_FOLDER, for example WATCH_NEW_INVOICE_FOLDER=/srv/invoices for a trigger named New invoice, or else inbox/new_invoice in the data folder. An email trigger checks the Gmail or Outlook inbox of the connected account every minute and runs the workflow with each new email. For any other mailbox, set WATCH_<NAME>_IMAP, for example WATCH_NEW_ORDER_IMAP=imaps://orders%40example.com:app-password@imap.example.com/INBOX (imap://… uses STARTTLS); mail stays unread, and attached files go to the agent when it accepts them. Files and emails that were there before the trigger started are left alone, and the data folder's triggers.json remembers which were handled. Runs count toward the spending limits and appear in transcripts with the client trigger.
+- **Chat apps.** Chat apps saved in Studio (Deploy → Automations) answer people in their own app, with sessions, attachments and approvals as on the chat page, and appear in transcripts as telegram:<id>, slack:<id>, whatsapp:<number> or teams:<id>, so CLIENT_DAILY_BUDGET applies to each person. Telegram (TELEGRAM_BOT_TOKEN) polls and Slack (SLACK_BOT_TOKEN and an xapp- SLACK_APP_TOKEN with Socket Mode) connects out, so neither needs a public address. WhatsApp posts to https://<server>/bot/whatsapp: set WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_APP_SECRET (each request's signature is checked) and WHATSAPP_VERIFY_TOKEN, and WHATSAPP_API_VERSION to change the Graph API version (default v23.0). Teams posts to https://<server>/bot/teams: set TEAMS_APP_ID, TEAMS_APP_PASSWORD and TEAMS_TENANT_ID of a single-tenant Azure Bot; each request's Bot Framework token is checked. Files an autonomous agent shares are sent in the chat (Telegram, Slack, WhatsApp) or linked from PUBLIC_URL. A chat app with nobody listed lets anyone who finds the bot chat, so it can't include autonomous agents.
 - **Long runs.** CHAT_TIMEOUT sets the seconds a chat may run (default 120, up to 1800). Multi-agent research often needs 300 to 900. MAX_CONCURRENT sets how many chats run at once (default 4, up to 64). Extra requests get 429.
 - **Logs.** Each request writes one JSON line to standard output with time, route, status, duration and client name, never message content. Set LOG_REQUESTS=0 to turn this off.
 - **Health and metrics.** GET /health is a liveness check. GET /ready returns 503 while shutting down or when the data folder is not writable. GET /metrics returns Prometheus counters for requests, chats, failures and time spent. It needs DEPLOY_TOKEN, or METRICS_TOKEN if set.
@@ -232,25 +240,28 @@ Anyone on those sites can chat, so only expose knowledge and tools that are safe
 The runtime does not record detailed Studio traces. Hosted providers and your infrastructure may have their own logging policies.
 `
  const cases=testCases.filter(c=>String(c.input||'').trim()).slice(0,200).map(({input,expected,match})=>({input,expected:expected||'',match:match||'Contains'}))
- const code=!!spec.autonomous?.code
+ const code=!!spec.autonomous?.code,sandbox=code||!!spec.scripts
  // SQL tools need the driver for each database's engine; SQLite is built into Node. An unknown database gets them all.
  const pins={pg:'8.23.1',mysql2:'3.27.0',tedious:'20.6.0'},driverOf={postgres:'pg',mysql:'mysql2',sqlserver:'tedious',sqlite:null}
  const dbNames=spec.requirements.map(k=>k.match(/^STUDIO_DB_(.+)_URL$/)?.[1]).filter(Boolean)
- const drivers=[...new Set(dbNames.flatMap(n=>n in databases&&databases[n] in driverOf?[driverOf[databases[n]]]:Object.values(driverOf)).filter(Boolean))].sort()
+ // Search by meaning can keep its vectors in PostgreSQL (STUDIO_VECTOR_URL), so the package brings the pg driver too.
+ const drivers=[...new Set([...dbNames.flatMap(n=>n in databases&&databases[n] in driverOf?[driverOf[databases[n]]]:Object.values(driverOf)),...spec.requirements.includes('LOCAL_EMBED_URL')?['pg']:[]].filter(Boolean))].sort()
  const packageJson=JSON.stringify({name:'sentinel-agent',private:true,description:'Generated by Sentinel Studio',scripts:{start:'node agent.cjs'},engines:{node:'>=22.16'},dependencies:Object.fromEntries(drivers.map(d=>[d,pins[d]]))},null,2)+'\n'
- const install=`// Installs the code sandbox for autonomous agents into ./sandbox: wasmtime, CPython for WebAssembly and openpyxl,
-// each checked against its pinned SHA-256. Run it once after extracting, and again after updating Node or moving servers.
+ const install=`// Installs the code sandbox into ./sandbox: wasmtime, CPython and QuickJS for WebAssembly and openpyxl, each checked
+// against its pinned SHA-256. Run it once after extracting, and again after updating Node or moving servers.
 const {installSandbox}=require('./runtime.cjs')
-installSandbox(require('node:path').join(__dirname,'sandbox')).then(()=>console.log('Code sandbox installed and verified.')).catch(e=>{console.error(e.message);process.exit(1)})
+installSandbox(require('node:path').join(__dirname,'sandbox')${code?'':',{data:false}'}).then(()=>console.log('Code sandbox installed and verified.')).catch(e=>{console.error(e.message);process.exit(1)})
 `
- return {...pdf,...(code?{'sandbox-install.cjs':install}:{}),'agent.cjs':server,'runtime.cjs':runtime,'test.cjs':runTests,...(cases.length?{'tests.json':JSON.stringify(cases,null,2)+'\n'}:{}),'chat.html':chatPage('server',[chartSpec,answerParts,chartNumber,chartSvg].join('\n'),spec.project.name||'Agent',chatStarters(spec.project),acceptedInputs(spec.project),spec.project.page,speechSettings(spec.project)),'setup.cjs':init,'package.json':packageJson,'data/workflow.json':JSON.stringify(spec.project),'SETUP.md':setup,
- '.gitignore':'.env\ndata/threads.json\ndata/transcripts.jsonl\n'+(spec.autonomous?'data/runs/\nsandbox/\n':''),'.dockerignore':'*\n!agent.cjs\n!runtime.cjs\n!chat.html\n!Dockerfile\n!package.json\n'+(code?'!sandbox-install.cjs\n':'')+(pdfFiles?'!vendor/\n':''),
- 'Dockerfile':(code||browsing?'FROM node:22-bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends '+[code?'xz-utils':'',browsing?'chromium fonts-liberation':''].filter(Boolean).join(' ')+' && rm -rf /var/lib/apt/lists/*\n'+(browsing?'# The container isolates Chromium, whose own sandbox cannot start in most container services.\nENV BROWSER_PATH=/usr/bin/chromium BROWSER_NO_SANDBOX=1\n':'')+'WORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html '+(code?'sandbox-install.cjs ':'')+'./\n'+(code?'RUN node sandbox-install.cjs\n':''):'FROM node:22-alpine\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html ./\n')+(drivers.length?'COPY package.json ./\nRUN npm install --omit=dev --ignore-scripts --no-audit --no-fund\n':'')+(pdfFiles?'COPY vendor/ ./vendor/\n':'')+'ENV BIND_ADDRESS=0.0.0.0\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch(\'http://127.0.0.1:\'+(process.env.PORT||8080)+\'/ready\').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"\nCMD ["node","agent.cjs"]\n',
+ return {...pdf,...(sandbox?{'sandbox-install.cjs':install}:{}),'agent.cjs':server,'runtime.cjs':runtime,'test.cjs':runTests,...(cases.length?{'tests.json':JSON.stringify(cases,null,2)+'\n'}:{}),'chat.html':chatPage('server',[chartSpec,answerParts,chartNumber,chartSvg].join('\n'),spec.project.name||'Agent',chatStarters(spec.project),acceptedInputs(spec.project),spec.project.page,speechSettings(spec.project),pageChoices(spec.project)),'setup.cjs':init,'package.json':packageJson,'data/workflow.json':JSON.stringify(spec.project),'SETUP.md':setup,
+ '.gitignore':'.env\ndata/threads.json\ndata/transcripts.jsonl\n'+(spec.autonomous?'data/runs/\n':'')+(sandbox?'sandbox/\n':''),'.dockerignore':'*\n!agent.cjs\n!runtime.cjs\n!chat.html\n!Dockerfile\n!package.json\n'+(sandbox?'!sandbox-install.cjs\n':'')+(pdfFiles?'!vendor/\n':''),
+ 'Dockerfile':(sandbox||browsing?'FROM node:22-bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends '+[sandbox?'xz-utils':'',browsing?'chromium fonts-liberation':''].filter(Boolean).join(' ')+' && rm -rf /var/lib/apt/lists/*\n'+(browsing?'# The container isolates Chromium, whose own sandbox cannot start in most container services.\nENV BROWSER_PATH=/usr/bin/chromium BROWSER_NO_SANDBOX=1\n':'')+'WORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html '+(sandbox?'sandbox-install.cjs ':'')+'./\n'+(sandbox?'RUN node sandbox-install.cjs\n':''):'FROM node:22-alpine\nWORKDIR /app\nCOPY agent.cjs runtime.cjs chat.html ./\n')+(drivers.length?'COPY package.json ./\nRUN npm install --omit=dev --ignore-scripts --no-audit --no-fund\n':'')+(pdfFiles?'COPY vendor/ ./vendor/\n':'')+'ENV BIND_ADDRESS=0.0.0.0\nEXPOSE 8080\nUSER node\nHEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD node -e "fetch(\'http://127.0.0.1:\'+(process.env.PORT||8080)+\'/ready\').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"\nCMD ["node","agent.cjs"]\n',
  'compose.yaml':'services:\n  agent:\n    build: .\n    restart: unless-stopped\n    env_file: .env\n    environment:\n      BIND_ADDRESS: "0.0.0.0"\n    ports:\n      - "127.0.0.1:8080:8080"\n    volumes:\n      - ./data:/app/data\n    stop_grace_period: 40s\n  https:\n    image: caddy:2\n    profiles: ["https"]\n    restart: unless-stopped\n    environment:\n      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}\n    depends_on: [agent]\n    ports:\n      - "80:80"\n      - "443:443"\n    volumes:\n      - ./Caddyfile:/etc/caddy/Caddyfile:ro\n      - caddy-data:/data\nvolumes:\n  caddy-data:\n',
  'Caddyfile':'# Serves the agent over HTTPS with an automatic certificate. Set DOMAIN in .env.\n{$DOMAIN} {\n\treverse_proxy agent:8080\n}\n'}
 }
 
 const desktopPublishing=()=>!teamSession&&location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname)
+// The chat page's Tools and skills, with the automations people see there but cannot change.
+const pageChoices=project=>{const offered=createWorkflow.adjustable(project),notes=automationNotes(project);return offered&&notes.length?{...offered,automations:notes}:offered}
 async function releaseRequest(data){
  const response=await fetch('/releases',{method:'POST',headers:studioHeaders(),body:JSON.stringify(data)})
  if(response.status===403||response.status===404)throw Error('Restart the Studio server to enable local deployment.')
@@ -272,6 +283,8 @@ function deploymentsTab(selectedId){
 }
 function manageDeployments(list,selectedId){
  const inPanel=list.classList.contains('inPanel')
+ // A webhook just added opens to show its address.
+ let hookAdded=false
  async function refresh(){
    const {items}=await releaseRequest({action:'list'})
    const net=await fetch('/network').then(r=>r.json()).catch(()=>({addresses:[]}))
@@ -288,6 +301,9 @@ function manageDeployments(list,selectedId){
    const pick=list.querySelector('.dmPick select')
    if(pick)pick.onchange=()=>{selectedId=pick.value;refresh().catch(e=>list.textContent=e.message)}
    const card=list.querySelector('.dmDetail'),status=card.querySelector('.dmStatusLine')
+   card.querySelector('.dmRunWays').append(automationsBox(r.automation,deploymentRuns(r),{local:true,next:name=>r.schedules?.find(s=>s.name===name)?.next,
+     webhook:{on:!!r.hook,open:hookAdded,address:location.origin+'/apps/'+r.id+'/hook/'+r.hook,async set(on){await releaseRequest({id:r.id,revision:r.revision,action:on?'hook':'unhook'});hookAdded=on;await refresh()}}}))
+   hookAdded=false
    // A message shows beside the button it is about: in its box, at the bottom, or under the top actions.
    const say=(button,text)=>{
      const box=button.closest('.dmFoot,.dmFeature')
@@ -300,10 +316,9 @@ function manageDeployments(list,selectedId){
      try{
        if(action==='copy'){await navigator.clipboard.writeText(location.origin+'/apps/'+r.id);say(button,'Link copied.');return}
        if(action==='copyShare'){await navigator.clipboard.writeText(button.dataset.link);say(button,'Network link copied. Send it only to people who should use this agent.');return}
-       if(action==='copyHook'){await navigator.clipboard.writeText(card.querySelector('.hookAddress').value);say(button,'Address copied. Anyone who has it can start this agent.');return}
        if(action==='copyMcp'){await navigator.clipboard.writeText(card.querySelector('.mcpSettings').textContent);say(button,'Settings copied. Paste them into the app\'s MCP settings.');return}
        // Changes that end chats or stop a link ask once more on the same button.
-       const confirm={delete:r.status==='Live'?'Stop and delete it?':'Delete all versions?',restore:'Restore v'+button.dataset.version+'? Open chats end',pause:'Pause? Open chats end',share:'Share? Anyone with the link can chat',unshare:'Turn off? The link stops working',disconnect:'Turn off? Apps lose access',unhook:'Turn off? The address stops working'}[action]
+       const confirm={delete:r.status==='Live'?'Stop and delete it?':'Delete all versions?',restore:'Restore v'+button.dataset.version+'? Open chats end',pause:'Pause? Open chats end',share:'Share? Anyone with the link can chat',unshare:'Turn off? The link stops working',disconnect:'Turn off? Apps lose access'}[action]
        if(confirm&&!button.dataset.confirm){button.dataset.confirm='true';button.textContent=confirm;button.classList.add('confirming');return}
        button.disabled=true
        await releaseRequest({id:r.id,revision:r.revision,action,number:Number(button.dataset.version)})
@@ -329,13 +344,9 @@ function releaseDetail(r,net){
    feature('Share on your network','People on the same Wi-Fi or office network chat through a private link. Chats use this computer\'s model keys.',!!r.share,'share','unshare',
      links.length?links.map(l=>'<div class="dmCopy"><input readonly value="'+esc(l)+'" aria-label="Network link"><button class="outline" data-op="copyShare" data-link="'+esc(l)+'">Copy</button></div>').join('')+'<small>'+(net.listening?'':'Restart Studio if the link does not open. ')+'Windows may ask once whether to allow Node.js on private networks: choose Allow.</small>':'<small>This computer has no network address. Connect to a network to share.</small>')+
    feature('Use in other apps','Cursor, VS Code, Claude Code and other MCP apps on this computer can call this agent as a tool.',!!r.mcp,'connect','disconnect',
-     '<pre class="mcpSettings">'+esc(mcpSettings(r))+'</pre><button class="outline" data-op="copyMcp">Copy settings</button><small>Paste them into the app\'s MCP settings. The key in them gives access to this agent: keep it private. Turn off and on again for a new key.</small>')+
-   feature('Start from a webhook','Scripts and tools on this computer start a run by sending a POST request to a private address.',!!r.hook,'hook','unhook',
-     '<div class="dmCopy"><input readonly class="hookAddress" value="'+esc(location.origin+'/apps/'+r.id+'/hook/'+r.hook)+'" aria-label="Webhook address"><button class="outline" data-op="copyHook">Copy</button></div><small>Send JSON such as {"message": "…"}, any other JSON or plain text. Anyone with the address can start the agent. Results appear under Automatic runs.</small>'):''
- const runs=r.schedules?.length||r.triggers?.length||r.channels?.length||r.runs?.length?'<h4>Automatic runs</h4>'+(r.schedules||[]).map(s=>'<div class="dmRow"><span>'+esc(s.name)+'</span><small>'+(s.next?'Next '+when(s.next):'Paused')+'</small></div>').join('')+
-   (r.triggers||[]).map(t=>'<div class="dmRow"><span>'+esc(t.name)+'</span><small>'+(r.status==='Live'?'Watching '+esc(t.watches):'Paused')+'</small></div>').join('')+
-   (r.channels||[]).map(c=>'<div class="dmRow"><span>'+esc(c.name)+'</span><small>'+(r.status==='Live'?'Answering '+(c.people?c.people+(c.people===1?' person':' people'):'anyone'):'Paused')+'</small></div>').join('')+
-   (r.runs?.length?'<details class="dmMore"><summary>Recent runs · '+r.runs.length+'</summary>'+r.runs.map(x=>'<div class="runRow"><small>'+when(x.date)+' · '+esc(x.source)+'</small><div class="msg">'+(x.error?esc('Stopped: '+x.error):chatText(x.answer))+'</div></div>').join('')+'</details>':''):''
+     '<pre class="mcpSettings">'+esc(mcpSettings(r))+'</pre><button class="outline" data-op="copyMcp">Copy settings</button><small>Paste them into the app\'s MCP settings. The key in them gives access to this agent: keep it private. Turn off and on again for a new key.</small>'):''
+ const runs='<h4>Automations</h4><div class="dmRunWays"></div>'+
+   (r.runs?.length?'<details class="dmMore"><summary>Recent runs · '+r.runs.length+'</summary>'+r.runs.map(x=>'<div class="runRow"><small>'+when(x.date)+' · '+esc(x.source)+'</small><div class="msg">'+(x.error?esc('Stopped: '+x.error):chatText(x.answer))+'</div></div>').join('')+'</details>':'')
  const versions='<h4>Versions</h4>'+[...r.versions].reverse().map(v=>'<div class="dmRow"><span><b>v'+v.number+'</b> '+when(v.date)+(v.note?'<small class="dmVersionNote">'+esc(v.note)+'</small>':'')+'</span>'+(r.live===v.number?'<small>Current</small>':'<button class="outline" data-op="restore" data-version="'+v.number+'">Restore</button>')+'</div>').join('')
  const history='<details class="dmMore"><summary>Activity history · '+r.events.length+'</summary>'+[...r.events].reverse().map(e=>'<div class="dmRow"><span>'+esc(e.action)+' · v'+e.version+'</span><small>'+when(e.date)+'</small></div>').join('')+'</details>'
  const foot='<div class="dmFoot">'+(live?'<button class="outline" data-op="pause">Pause</button>':'')+'<button class="outline danger" data-op="delete">Delete</button></div>'
@@ -345,137 +356,134 @@ function mcpSettings(r){
  const name=String(r.name||'agent').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'agent'
  return JSON.stringify({mcpServers:{[name]:{type:'http',url:location.origin+'/apps/'+r.id+'/mcp',headers:{Authorization:'Bearer '+r.mcp}}}},null,2)
 }
-// Schedules run the deployed agent with a fixed message, such as a morning briefing. They are saved with the project
-// and start when it is published, here or on a server.
-function scheduleBox(changed){
- const box=document.createElement('details');box.id='scheduleBox'
- const rows=(graph.schedules||[]).map(s=>({...s}))
- const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
- const options=(list,value)=>list.map(([v,l])=>'<option value="'+v+'"'+(String(value)===String(v)?' selected':'')+'>'+l+'</option>').join('')
- function draw(){
-   box.innerHTML='<summary>Schedules · '+(graph.schedules?.length||'none')+'</summary><p>Run this agent automatically with a fixed message. Results appear under Recent runs in Deployments.</p>'+
-     rows.map((s,i)=>'<div class="scheduleRow" data-i="'+i+'"><label class="field">Name<input data-k="name" maxlength="60" value="'+esc(s.name||'')+'"></label><label class="field">Runs<select data-k="every">'+options([['day','Every day'],['weekday','Monday to Friday'],['week','Every week'],['hours','Every few hours']],s.every)+'</select></label>'+
-       (s.every==='hours'?'<label class="field">Every<select data-k="hours">'+options([1,2,3,4,6,8,12].map(h=>[h,h+(h>1?' hours':' hour')]),s.hours)+'</select></label>':
-         (s.every==='week'?'<label class="field">On<select data-k="day">'+options(days.map((d,k)=>[k,d]),s.day)+'</select></label>':'')+'<label class="field">At<input type="time" data-k="at" value="'+esc(s.at||'08:00')+'"></label>')+
-       '<label class="field">Message<textarea data-k="message" rows="2" maxlength="4000">'+esc(s.message||'')+'</textarea></label><button class="outline" data-remove="'+i+'">Remove</button></div>').join('')+
-     '<div class="releaseButtons">'+(rows.length<10?'<button class="outline" data-add>+ Add schedule</button>':'')+'<button class="outline" data-save>Save schedules</button></div><p class="scheduleStatus" role="status"></p>'
-   const status=box.querySelector('.scheduleStatus')
-   box.querySelectorAll('[data-k]').forEach(el=>el[el.tagName==='SELECT'?'onchange':'oninput']=()=>{
-     const s=rows[el.closest('.scheduleRow').dataset.i]
-     s[el.dataset.k]=el.value
-     if(el.dataset.k==='every'){s.at??='08:00';s.day??=1;s.hours??=4;draw();box.open=true}
-   })
-   box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{rows.splice(Number(b.dataset.remove),1);draw();box.open=true})
-   const add=box.querySelector('[data-add]')
-   if(add)add.onclick=()=>{rows.push({name:'',every:'weekday',at:'08:00',day:1,hours:4,message:''});draw();box.open=true}
-   box.querySelector('[data-save]').onclick=()=>{
-     try{
-       const clean=rows.length?checkSchedules(rows):undefined
-       if(clean&&graph.nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('Scheduled runs can\'t stop for a person to approve. Remove the Human approval steps, or turn off confirmation on Action steps.')
-       checkpoint()
-       if(clean)graph.schedules=clean;else delete graph.schedules
-       save();changed?.(clean)
-       box.querySelector('summary').textContent='Schedules · '+(clean?.length||'none')
-       status.textContent=clean?'Saved. Publish the agent for the schedules to start.':'Schedules removed. Publish the agent to stop them.'
-     }catch(e){status.textContent=e.message}
-   }
- }
- draw()
- return box
+// Automations: one list of what starts the agent by itself (runtime/automations.js). A local deployment keeps its own
+// in Deployments; a server package carries the project's, set in Deploy. Each type has an editor here.
+// store(lists) saves {schedules, triggers, channels} and returns what to tell. local: on this computer.
+// webhook: {on, address, set(on)} for a local deployment's webhook. next(name): the next run of a schedule.
+const automationDays=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
+const automationOptions=(list,value)=>list.map(([v,l])=>'<option value="'+v+'"'+(String(value)===String(v)?' selected':'')+'>'+l+'</option>').join('')
+const automationMessage=(a,placeholder='')=>'<label class="field">Message<textarea data-k="message" rows="2" maxlength="4000" placeholder="'+placeholder+'">'+esc(a.message||'')+'</textarea></label>'
+const automationEditors={
+ schedule:{
+   blank:()=>({name:'',every:'weekday',at:'08:00',day:1,hours:4,message:''}),
+   detail:a=>a.every==='hours'?'Every '+(Number(a.hours)>1?a.hours+' hours':'hour'):a.every==='week'?'Every '+automationDays[Number(a.day)||0]+' at '+a.at:a.every==='weekday'?'Monday to Friday at '+a.at:'Every day at '+a.at,
+   fields:a=>'<label class="field">Name<input data-k="name" maxlength="60" value="'+esc(a.name||'')+'"></label><label class="field">Runs<select data-k="every" data-redraw>'+automationOptions([['day','Every day'],['weekday','Monday to Friday'],['week','Every week'],['hours','Every few hours']],a.every)+'</select></label>'+
+     (a.every==='hours'?'<label class="field">Every<select data-k="hours">'+automationOptions([1,2,3,4,6,8,12].map(h=>[h,h+(h>1?' hours':' hour')]),a.hours)+'</select></label>':
+       (a.every==='week'?'<label class="field">On<select data-k="day">'+automationOptions(automationDays.map((d,k)=>[k,d]),a.day)+'</select></label>':'')+'<label class="field">At<input type="time" data-k="at" value="'+esc(a.at||'08:00')+'"></label>')+
+     automationMessage(a)},
+ folder:{
+   blank:()=>({name:'',folder:'',message:''}),
+   detail:(a,local)=>local?a.folder||'No folder yet':'WATCH_'+triggerSlug({name:a.name||'New file'})+'_FOLDER',
+   fields:(a,local)=>'<label class="field">Name<input data-k="name" maxlength="60" value="'+esc(a.name||'')+'"></label>'+
+     (local?'<label class="field">Folder on this computer<input data-k="folder" maxlength="500" placeholder="C:\\Users\\you\\Invoices" value="'+esc(a.folder||'')+'"></label>':'<p class="hint"><small>On the server, set WATCH_'+esc(triggerSlug({name:a.name||'New file'}))+'_FOLDER to the folder to watch.</small></p>')+
+     automationMessage(a,'A new file arrived. Work on it.')},
+ email:{
+   blank:()=>({name:'',service:'google',words:'',message:''}),
+   detail:a=>({google:'Gmail',microsoft:'Outlook',imap:'Another mailbox'})[a.service]+(a.words?' · '+a.words:''),
+   fields:(a,local)=>'<label class="field">Name<input data-k="name" maxlength="60" value="'+esc(a.name||'')+'"></label><label class="field">Inbox<select data-k="service" data-redraw>'+automationOptions([['google','Gmail'],['microsoft','Outlook'],['imap','Another mailbox (IMAP)']],a.service)+'</select><small>'+(a.service==='imap'?'Any provider with IMAP. Mail stays unread, and attached files go to the agent when it accepts them.':'Uses the account connected in Keys &amp; connections → Accounts.')+'</small></label>'+
+     (a.service==='imap'?mailboxFields(a,local):'')+'<label class="field">Only emails with these words (optional)<input data-k="words" maxlength="200" value="'+esc(a.words||'')+'"></label>'+automationMessage(a,'A new email arrived. Work on it.')},
+ channel:{
+   blank:()=>({users:''}),
+   detail:a=>{const n=String(a.users||'').split(',').filter(s=>s.trim()).length;return n?n+(n===1?' person':' people'):'Anyone who finds the bot'},
+   fields:(a,local)=>{
+     const kind=channelKinds[a.type],setup={
+       telegram:'Create a bot with @BotFather. '+(local?'Save its token in Keys &amp; connections → Services.':'Set TELEGRAM_BOT_TOKEN on the server.'),
+       slack:'Create a Slack app with Socket Mode on, the scopes app_mentions:read, chat:write, im:history, files:read and files:write, and the events app_mention and message.im. '+(local?'Save its bot token (xoxb-…) and app token (xapp-…) in Keys &amp; connections → Services.':'Set SLACK_BOT_TOKEN and SLACK_APP_TOKEN on the server.'),
+       whatsapp:'In Meta for Developers, set the webhook to https://&lt;your server&gt;/bot/whatsapp with your WHATSAPP_VERIFY_TOKEN and subscribe to messages. Set WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN.',
+       teams:'Create an Azure Bot (single tenant) with the messaging endpoint https://&lt;your server&gt;/bot/teams and turn on its Microsoft Teams channel. Set TEAMS_APP_ID, TEAMS_APP_PASSWORD and TEAMS_TENANT_ID.'}[a.type]
+     return (setup?'<p class="hint"><small>'+setup+'</small></p>':'')+'<label class="field">Who may chat<textarea data-k="users" rows="2" maxlength="20000" placeholder="Each '+kind.user+', separated by commas">'+esc(a.users||'')+'</textarea><small>Leave empty to let anyone who finds the bot chat. Someone who isn\'t listed is told their '+kind.user+' to send you. Same sessions, attachments and approvals as the chat page; /new starts over.</small></label>'
+   }}
 }
+const automationEditor=type=>automationEditors[type]||(channelKinds[type]?automationEditors.channel:null)
 // Where an IMAP trigger's mailbox comes from: saved on this computer, or WATCH_<NAME>_IMAP on a server.
-function mailboxFields(t){
+function mailboxFields(t,local){
  const slug=triggerSlug({name:t.name||'New email'}),saved=typeof savedKeys!=='undefined'&&savedKeys.has('imap:'+slug)
- const server='<small>On a server, set WATCH_'+esc(slug)+'_IMAP=imaps://user:password@imap.example.com (encode @ in the user name as %40).</small>'
- if(!desktopPublishing())return '<p class="hint">'+server+'</p>'
+ if(!local)return '<p class="hint"><small>On the server, set WATCH_'+esc(slug)+'_IMAP=imaps://user:password@imap.example.com (encode @ in the user name as %40).</small></p>'
  return '<div class="mailboxFields"><label class="field">Mail server<input data-m="server" maxlength="200" placeholder="imap.example.com" autocomplete="off"></label><label class="field">Email address or user name<input data-m="user" maxlength="200" autocomplete="off"></label>'+
    '<label class="field">Password<input data-m="password" type="password" maxlength="200" autocomplete="off"><small>Many providers need an app password for IMAP.</small></label><label class="field">Folder<input data-m="mailbox" maxlength="100" placeholder="INBOX" autocomplete="off"></label>'+
-   '<button class="outline" data-mailbox>'+(saved?'Replace mailbox':'Save mailbox on this computer')+'</button><small>'+(saved?'Saved on this computer for '+esc(t.name||'New email')+'. ':'Saved in the key store for this trigger name. ')+'</small>'+server+'</div>'
+   '<button class="outline" data-mailbox>'+(saved?'Replace mailbox':'Save mailbox on this computer')+'</button><small>'+(saved?'Saved on this computer for '+esc(t.name||'New email')+'.':'Saved in the key store for this trigger name.')+'</small></div>'
 }
-// Triggers start the deployed agent when a file arrives in a folder or an email arrives (runtime/triggers.js). They are
-// saved with the project and start when it is published, here or on a server.
-function triggerBox(changed){
- const box=document.createElement('details');box.id='triggerBox'
- const rows=(graph.triggers||[]).map(t=>({...t}))
- const options=(list,value)=>list.map(([v,l])=>'<option value="'+v+'"'+(String(value)===String(v)?' selected':'')+'>'+l+'</option>').join('')
+function automationsBox(lists,store,{local,webhook,next=()=>null}={}){
+ const box=document.createElement('div');box.className='automations'
+ // Each row: the automation, whether it is saved, and whether it is open for editing.
+ const edit=a=>({...a,...(a.users?{users:[].concat(a.users).join(', ')}:{})})
+ const saved=a=>({a:edit(a),orig:edit(a),saved:true})
+ let rows=automationsOf(lists).map(saved),message=''
+ const typeOf=id=>automationTypes.find(t=>t.id===id)
  function draw(){
-   box.innerHTML='<summary>Triggers · '+(graph.triggers?.length||'none')+'</summary><p>Start this agent when a file arrives in a folder or an email arrives. Files and emails that are already there are left alone. Results appear under Recent runs in Deployments.</p>'+
-     rows.map((t,i)=>'<div class="scheduleRow triggerRow" data-i="'+i+'"><label class="field">Name<input data-k="name" maxlength="60" value="'+esc(t.name||'')+'"></label><label class="field">Starts when<select data-k="kind">'+options([['folder','A file arrives in a folder'],['email','An email arrives']],t.kind)+'</select></label>'+
-       (t.kind==='folder'?'<label class="field">Folder on this computer<input data-k="folder" maxlength="500" placeholder="C:\\Users\\you\\Invoices" value="'+esc(t.folder||'')+'"><small>On a server, set WATCH_'+esc(triggerSlug({name:t.name||'Trigger'}))+'_FOLDER instead.</small></label>':
-         '<label class="field">Inbox<select data-k="service">'+options([['google','Gmail'],['microsoft','Outlook'],['imap','Another mailbox (IMAP)']],t.service)+'</select><small>'+(t.service==='imap'?'Any provider with IMAP. Mail stays unread, and attached files go to the agent when it accepts them.':'Uses the account connected in Keys &amp; connections → Accounts.')+'</small></label>'+
-         (t.service==='imap'?mailboxFields(t):'')+'<label class="field">Only emails with these words (optional)<input data-k="words" maxlength="200" value="'+esc(t.words||'')+'"></label>')+
-       '<label class="field">Message<textarea data-k="message" rows="2" maxlength="4000" placeholder="'+(t.kind==='folder'?'A new file arrived. Work on it.':'A new email arrived. Work on it.')+'">'+esc(t.message||'')+'</textarea></label><button class="outline" data-remove="'+i+'">Remove</button></div>').join('')+
-     '<div class="releaseButtons">'+(rows.length<10?'<button class="outline" data-add>+ Add trigger</button>':'')+'<button class="outline" data-save>Save triggers</button></div><p class="scheduleStatus" role="status"></p>'
+   const all=[...rows,...(webhook?.on?[{a:{type:'webhook'},saved:true,open:webhook.open}]:[])]
+   box.innerHTML=(all.length?'':'<p class="hint">Nothing starts this agent by itself yet.</p>')+all.map((row,i)=>{
+     const t=typeOf(row.a.type),e=automationEditor(row.a.type),hook=row.a.type==='webhook'
+     const detail=hook?'Started by a POST request':e.detail(row.a,local)+(row.a.type==='schedule'&&next(row.a.name)?' · next '+new Date(next(row.a.name)).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}):'')
+     return '<details class="autoRow"'+(row.open||!row.saved?' open':'')+' data-i="'+i+'"><summary>'+icon(t.icon,16)+'<span><b>'+esc(hook?t.title:row.a.name||t.title)+'</b><small>'+esc(row.saved?detail:'Not saved yet')+'</small></span></summary><div class="autoBody">'+
+       (hook?'<div class="dmCopy"><input readonly class="hookAddress" value="'+esc(webhook.address)+'" aria-label="Webhook address"><button class="outline" data-copy>Copy</button></div><small>Send JSON such as {"message": "…"}, any other JSON or plain text. Anyone with the address can start the agent.</small>':e.fields(row.a,local))+
+       '<div class="releaseButtons"><button class="outline" data-remove>'+(hook?'Turn off':row.saved?'Remove':'Cancel')+'</button>'+(hook?'':'<button class="primary" data-save>Save</button>')+'</div></div></details>'
+   }).join('')+'<button class="outline" data-add>'+icon('Plus',15)+'Add automation</button><p class="scheduleStatus" role="status">'+esc(message)+'</p>'
+   message=''
    const status=box.querySelector('.scheduleStatus')
-   box.querySelectorAll('[data-k]').forEach(el=>el[el.tagName==='SELECT'?'onchange':'oninput']=()=>{
-     const t=rows[el.closest('.triggerRow').dataset.i]
-     t[el.dataset.k]=el.value
-     if(el.dataset.k==='kind'||el.dataset.k==='service'){if(t.kind==='email')t.service??='google';draw();box.open=true}
+   box.querySelectorAll('.autoRow').forEach(el=>{
+     const i=Number(el.dataset.i),row=all[i]
+     el.ontoggle=()=>{if(row.a.type==='webhook')webhook.open=el.open;else row.open=el.open}
+     el.querySelectorAll('[data-k]').forEach(f=>f[f.tagName==='SELECT'?'onchange':'oninput']=()=>{row.a[f.dataset.k]=f.value;if(f.dataset.redraw!==undefined){row.open=true;draw()}})
+     // The mailbox address is a secret: kept in this computer's key store, never in the project.
+     el.querySelector('[data-mailbox]')?.addEventListener('click',async()=>{
+       const get=k=>el.querySelector('[data-m="'+k+'"]').value
+       try{await changeSavedKey('save','imap:'+triggerSlug({name:row.a.name||'New email'}),imapUrl(get('server'),get('user'),get('password'),get('mailbox')));row.open=true;draw()}catch(e){status.textContent=e.message}
+     })
+     el.querySelector('[data-copy]')?.addEventListener('click',async()=>{await navigator.clipboard.writeText(webhook.address);status.textContent='Address copied. Anyone who has it can start this agent.'})
+     el.querySelector('[data-save]')?.addEventListener('click',()=>save(rows.map(r=>r===row?r.a:r.saved?r.orig:null).filter(Boolean)))
+     const remove=el.querySelector('[data-remove]')
+     remove.onclick=async()=>{
+       if(row.a.type==='webhook'){
+         if(!remove.dataset.confirm){remove.dataset.confirm='1';remove.textContent='Turn off? The address stops working';remove.classList.add('confirming');return}
+         try{await webhook.set(false)}catch(e){status.textContent=e.message}
+         return
+       }
+       if(!row.saved){rows=rows.filter(r=>r!==row);draw();return}
+       save(rows.filter(r=>r!==row&&r.saved).map(r=>r.orig),'Removed.')
+     }
    })
-   box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{rows.splice(Number(b.dataset.remove),1);draw();box.open=true})
-   // The mailbox address is a secret: kept in this computer's key store, never in the project.
-   box.querySelectorAll('[data-mailbox]').forEach(b=>b.onclick=async()=>{
-     const row=b.closest('.triggerRow'),t=rows[row.dataset.i],get=k=>row.querySelector('[data-m="'+k+'"]').value
-     try{
-       const url=imapUrl(get('server'),get('user'),get('password'),get('mailbox'))
-       await changeSavedKey('save','imap:'+triggerSlug({name:t.name||'New email'}),url)
-       draw();box.open=true
-     }catch(e){status.textContent=e.message}
-   })
-   const add=box.querySelector('[data-add]')
-   if(add)add.onclick=()=>{rows.push({name:'',kind:'folder',folder:'',message:''});draw();box.open=true}
-   box.querySelector('[data-save]').onclick=()=>{
-     try{
-       const clean=rows.length?checkTriggers(rows):undefined
-       if(clean&&graph.nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('Runs started by a trigger can\'t stop for a person to approve. Remove the Human approval steps, or turn off confirmation on Action steps.')
-       checkpoint()
-       if(clean)graph.triggers=clean;else delete graph.triggers
-       save();changed?.(clean)
-       box.querySelector('summary').textContent='Triggers · '+(clean?.length||'none')
-       status.textContent=clean?'Saved. Publish the agent for the triggers to start.':'Triggers removed. Publish the agent to stop them.'
-     }catch(e){status.textContent=e.message}
-   }
+   box.querySelector('[data-add]').onclick=e=>menu(e.currentTarget,automationTypes.filter(t=>local?!t.server&&(t.id!=='webhook'||webhook&&!webhook.on):!t.local).map(t=>[t.icon,t.title,async()=>{
+     if(t.id==='webhook'){try{await webhook.set(true)}catch(err){status.textContent=err.message}return}
+     rows.push({a:{type:t.id,...automationEditor(t.id).blank()},saved:false});draw()
+     box.querySelector('.autoRow:last-of-type input,.autoRow:last-of-type textarea')?.focus()
+   }]))
+ }
+ // Saving checks the whole list, as the runtime will, then stores it.
+ async function save(list,done){
+   const status=box.querySelector('.scheduleStatus'),buttons=box.querySelectorAll('button')
+   try{
+     const raw=automationLists(list),clean={}
+     for(const [k,check] of [['schedules',checkSchedules],['triggers',checkTriggers],['channels',checkChannels]])if(raw[k]?.length)clean[k]=check(raw[k])
+     buttons.forEach(b=>b.disabled=true)
+     const text=await store(clean)
+     rows=automationsOf(clean).map(saved)
+     message=done||text;draw()
+   }catch(e){status.textContent=e.message;buttons.forEach(b=>b.disabled=false)}
  }
  draw()
  return box
 }
-// Chat apps let people talk to the deployed agent in Telegram, Slack, WhatsApp or Microsoft Teams (runtime/channels.js).
-// Only the list of people is saved with the project; tokens stay in Keys & connections or the server's settings.
-function channelBox(changed){
- const box=document.createElement('details');box.id='channelBox'
- const rows=(graph.channels||[]).map(c=>({kind:c.kind,users:(c.users||[]).join(', ')}))
- const setup={
-   telegram:'Create a bot with @BotFather. On this computer, save its token in Keys &amp; connections → Services; on a server, set TELEGRAM_BOT_TOKEN.',
-   slack:'Create a Slack app with Socket Mode on, the scopes app_mentions:read, chat:write, im:history, files:read and files:write, and the events app_mention and message.im. Save its bot token (xoxb-…) and app token (xapp-…) in Keys &amp; connections → Services, or set SLACK_BOT_TOKEN and SLACK_APP_TOKEN on a server.',
-   whatsapp:'Server only. In Meta for Developers, set the webhook to https://&lt;your server&gt;/bot/whatsapp with your WHATSAPP_VERIFY_TOKEN and subscribe to messages. Set WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN.',
-   teams:'Server only. Create an Azure Bot (single tenant) with the messaging endpoint https://&lt;your server&gt;/bot/teams and turn on its Microsoft Teams channel. Set TEAMS_APP_ID, TEAMS_APP_PASSWORD and TEAMS_TENANT_ID.'}
- function draw(){
-   const free=Object.keys(channelKinds).filter(k=>!rows.some(r=>r.kind===k))
-   box.innerHTML='<summary>Chat apps · '+(graph.channels?.length?graph.channels.map(c=>channelKinds[c.kind].title).join(', '):'none')+'</summary><p>People chat with this agent in their own app, with the same sessions, attachments and approvals as the chat page. Send /new to start over.</p>'+
-     rows.map((c,i)=>'<div class="scheduleRow channelRow" data-i="'+i+'"><b>'+channelKinds[c.kind].title+'</b><small>'+setup[c.kind]+'</small><label class="field">Who may chat<textarea data-k="users" rows="2" maxlength="20000" placeholder="Each '+channelKinds[c.kind].user+', separated by commas">'+esc(c.users)+'</textarea><small>Leave empty to let anyone who finds the bot chat. Someone who isn\'t listed is told their '+channelKinds[c.kind].user+' to send you.</small></label><button class="outline" data-remove="'+i+'">Remove</button></div>').join('')+
-     '<div class="releaseButtons">'+(free.length?'<select data-new aria-label="Chat app">'+free.map(k=>'<option value="'+k+'">'+channelKinds[k].title+'</option>').join('')+'</select><button class="outline" data-add>+ Add chat app</button>':'')+'<button class="outline" data-save>Save chat apps</button></div><p class="scheduleStatus" role="status"></p>'
-   const status=box.querySelector('.scheduleStatus')
-   box.querySelectorAll('[data-k]').forEach(el=>el.oninput=()=>{rows[el.closest('.channelRow').dataset.i].users=el.value})
-   box.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{rows.splice(Number(b.dataset.remove),1);draw();box.open=true})
-   const add=box.querySelector('[data-add]')
-   if(add)add.onclick=()=>{rows.push({kind:box.querySelector('[data-new]').value,users:''});draw();box.open=true}
-   box.querySelector('[data-save]').onclick=()=>{
-     try{
-       const clean=rows.length?checkChannels(rows):undefined
-       if(clean?.some(c=>!c.users)&&graph.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))throw Error('A chat app open to everyone cannot include autonomous agents. List the people who may chat, or choose Automatic tools for the agent.')
-       checkpoint()
-       if(clean)graph.channels=clean;else delete graph.channels
-       save();changed?.(clean)
-       box.querySelector('summary').textContent='Chat apps · '+(clean?clean.map(c=>channelKinds[c.kind].title).join(', '):'none')
-       status.textContent=clean?'Saved. Publish the agent for the chat apps to start.':'Chat apps removed. Publish the agent to stop them.'
-     }catch(e){status.textContent=e.message}
-   }
+// A server package carries the project's automations. They are checked like a deployment.
+function keepRuns(project){
+ return async lists=>{
+   const next={...graph};automationRuns.forEach(k=>{if(lists[k])next[k]=lists[k];else delete next[k]})
+   deploymentSpec(withLibrary(next))
+   checkpoint()
+   automationRuns.forEach(k=>{if(lists[k]){graph[k]=lists[k];project[k]=lists[k]}else{delete graph[k];delete project[k]}})
+   save()
+   return 'Saved. They start when you deploy to the server.'
  }
- draw()
- return box
+}
+// A local deployment keeps its own; changes apply at once.
+function deploymentRuns(r){
+ return async lists=>{
+   Object.assign(r,await releaseRequest({id:r.id,revision:r.revision,action:'automate',automations:Object.fromEntries(automationRuns.map(k=>[k,lists[k]||[]]))}))
+   return r.status==='Live'?'Saved. Running now.':'Saved. They start when you resume.'
+ }
 }
 async function publishPanel({project,requirements,online,body,status,action,active}){
- body.innerHTML='<h3>Publish a chat from this computer</h3><p>Runs here while Studio is open. Share a link with people on your network, or choose a server to reach anyone.</p>'
+ body.innerHTML='<h3>Publish a chat from this computer</h3><p>Runs here while Studio is open. Share a link with people on your network, or choose a server to reach anyone.</p><p class="hint">Automations, such as schedules and chat apps, are set in Deployments after publishing.</p>'
  action.disabled=true;action.textContent='Publish agent'
  if(requirements.some(k=>/^STUDIO_MCP_/.test(k))){
    status.textContent='MCP tools need a server deployment. Choose a server or remove the MCP tool.'
@@ -501,12 +509,12 @@ async function publishPanel({project,requirements,online,body,status,action,acti
      const name=title.value.trim()
      action.disabled=true;status.textContent='Publishing…'
      try{
-       const r=await releaseRequest({action:'publish',id:existing?.id,revision:existing?.revision,project:{...project,name},note:note.value.trim()})
+       const {schedules,triggers,channels,...own}=project
+       const r=await releaseRequest({action:'publish',id:existing?.id,revision:existing?.revision,project:{...own,name},note:note.value.trim()})
        if(!active())return
-       body.innerHTML='<h3>'+esc(r.name)+' is live · v'+r.live+'</h3><p>The link stays the same when you publish an update.</p><label class="field">Local chat link<input readonly value="'+esc(location.origin+'/apps/'+r.id)+'"></label><div class="releaseButtons"><a target="_blank" class="openAgent" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" id="manageReleases">Share, versions and more</button></div>'
+       body.innerHTML='<h3>'+esc(r.name)+' is live · v'+r.live+'</h3><p>The link stays the same when you publish an update.</p><label class="field">Local chat link<input readonly value="'+esc(location.origin+'/apps/'+r.id)+'"></label><div class="releaseButtons"><a target="_blank" class="openAgent" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" id="manageReleases">Schedules, sharing and more</button></div>'
        $('manageReleases').onclick=()=>deploymentsTab(r.id)
-       // Once live, the publishing checklist has done its job.
-       $('deploySetup')?.querySelector('.readiness')?.remove();action.hidden=true;status.textContent=''
+       action.hidden=true;status.textContent=''
      }catch(e){if(active()){status.textContent=e.message;action.disabled=false}}
    }
  }catch(e){if(active())status.textContent=e.message}
@@ -543,7 +551,7 @@ function designChatPage(after){
  const preview=()=>{
    const page=pageDesign(collect())||{}
    $('pgLogoImg').hidden=$('pgLogoClear').hidden=!d.logo;if(d.logo)$('pgLogoImg').src=d.logo
-   $('pgPreview').srcdoc=chatPage('preview','',graph.name,chatStarters({...graph,page}),acceptedInputs(graph),page,speechSettings(graph))
+   $('pgPreview').srcdoc=chatPage('preview','',graph.name,chatStarters({...graph,page}),acceptedInputs(graph),page,speechSettings(graph),pageChoices({...graph,page}))
    keep()
  }
  $('modal').querySelectorAll('.pageFields input:not([type=file]),.pageFields select').forEach(x=>x.oninput=preview)
@@ -591,12 +599,7 @@ function deploy(standalone){
  deployPanel(`<div id="deploySetup">
   <div class="deployTabs">${desktopPublishing()?'<button id="thisComputer">This computer</button>':''}<button id="fresh">New server</button><button id="existing">Existing server</button></div>
   <div id="destination"></div>
-  <details id="includes"><summary>What’s included · ${notes.length} knowledge base${notes.length===1?'':'s'}</summary>
-    <p>Includes instructions, prompts, models, notes and skills. Check for private information first.</p>
-    <p>API key fields, chat history, traces, sticky notes and model downloads are excluded.</p>
-    ${agents.map(n=>'<p>'+esc(n.name)+' · '+esc(modelLabel(modelFor(n)))+'</p>').join('')}
-    ${notes.map(n=>'<p>'+esc(n.name)+' · '+n.value.length+' characters</p>').join('')}
-  </details>
+  <div id="runWays"><h3>Automations</h3></div>
   <div class="deployFooter">
     <div id="deployStatus" role="status"></div>
     <div class="actions"><button class="outline" id="designPage" title="Design what people see when they open the agent">${icon('Pencil',14)}Customize chat page</button><button class="primary" id="deployAction"></button></div>
@@ -604,10 +607,7 @@ function deploy(standalone){
  </div>`)
  // The deployment prepared when the panel opened takes the new design too.
  $('designPage').onclick=()=>designChatPage(()=>{const page=pageDesign(graph.page);if(page)project.page=page;else delete project.page})
- $('includes').before(readiness(project))
- $('includes').after(scheduleBox(clean=>{if(clean)project.schedules=clean;else delete project.schedules}))
- $('scheduleBox').after(triggerBox(clean=>{if(clean)project.triggers=clean;else delete project.triggers}))
- $('triggerBox').after(channelBox(clean=>{if(clean)project.channels=clean;else delete project.channels}))
+ $('runWays').append(automationsBox(graph,keepRuns(project)))
  const status=$('deployStatus'),action=$('deployAction'),body=$('destination'),setup=$('deploySetup')
  const needs=settings.length?'<p><b>Set on the server</b> · '+settings.map(esc).join(', ')+'.</p>':'<p>Runs without provider keys.</p>'
  const cloud=requirements.some(k=>!localServices.includes(k))
@@ -616,15 +616,14 @@ function deploy(standalone){
  let generation=0
  function select(existing){
    const current=++generation
-   if(existing!=='desktop'&&usesCode(project)){
-     action.hidden=true;status.textContent='Python and JavaScript steps require This computer. Standalone server packages do not include desktop interpreters.';body.replaceChildren();return
-   }
    action.hidden=false
    $('thisComputer')?.classList.toggle('on',existing==='desktop')
    $('fresh').classList.toggle('on',existing===false)
    $('existing').classList.toggle('on',existing===true)
    status.replaceChildren()
    action.disabled=false
+   // On this computer they are set per deployment, in Deployments.
+   $('runWays').hidden=existing==='desktop'
    if(existing==='desktop')return publishPanel({project,requirements,online,body,status,action,active:()=>setup.isConnected&&generation===current})
    if(!existing){
      body.innerHTML=`<h3>1 · Prepare a server</h3>
@@ -729,7 +728,7 @@ function deploy(standalone){
 }
 
 async function teamReleases(project){
- dialog('Team releases','<div id="releasePanel"><p>Loading releases...</p></div>')
+ dialog('Team releases','<div id="releasePanel"><p>Loading releases…</p></div>')
  const root=$('releasePanel')
  const request=async data=>{
    const res=await fetch('/team-releases',{method:'POST',headers:studioHeaders(),body:JSON.stringify(data)})
@@ -772,7 +771,7 @@ async function teamReleases(project){
    const input=field('Message',16000),actions=add('div','','teamActions')
    let session
    async function turn(data){
-     const busy=add('p','Running...', '',history)
+     const busy=add('p','Running…', '',history)
      input.disabled=true
      actions.inert=true
      try{
@@ -855,7 +854,7 @@ async function teamReleases(project){
      a.href=URL.createObjectURL(new Blob([entries.map(e=>JSON.stringify(e)).join('\n')+'\n'],{type:'application/x-ndjson'}))
      a.download='team-transcripts.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
    })
-   add('p','Chats contain what people typed. Protect downloaded files. In Studio, open Tests & limits and choose Import chats to turn them into tests.')
+   add('p','Chats contain what people typed. Protect downloaded files. In Studio, open Test settings and choose Import chats to turn them into tests.')
    for(const e of recent){
      const card=add('div','','teamCard')
      add('strong',(e.state||({ok:'Completed',failed:'Failed',blocked:'Blocked'})[e.outcome])+' · '+(names.get(e.release)||e.release),'',card)
@@ -915,7 +914,7 @@ async function teamReleases(project){
 }
 
 // Deployment checks want a model call cap and test questions. Fill them in once, so Deploy works in one click;
-// both stay editable under Tests & limits in the run panel's Test tab and in the full Tests & limits dialog.
+// both stay editable in Test settings.
 const defaultModelCalls=100
 function prefillRelease(g){
  let changed=false
@@ -926,24 +925,32 @@ function prefillRelease(g){
  }
  return changed
 }
-function releaseSettings(){
- if(prefillRelease(graph))save()
+// The Test tab's Test cases view: run the test questions through the workflow and see each answer. Test settings
+// holds the questions, their checks and the limits.
+function testCasesPanel(){
  const box=document.createElement('div')
- box.className='releaseSettings'
- const cases=(graph.testCases||[]).filter(c=>String(c.input||'').trim())
- box.innerHTML='<p>Used when you test and deploy this workflow.</p><div class="hLimits">'+
-   ['models','tools'].map(k=>'<label class="field">'+(k==='models'?'Model calls':'Tool calls')+' per run<input type="number" min="0" max="500" data-cap="'+k+'" value="'+esc(graph.budget?.[k]??'')+'" placeholder="No limit"></label>').join('')+'</div>'+
-   '<p>'+cases.length+' test question'+(cases.length===1?'':'s')+(cases.length?' · '+esc(cases[0].input.slice(0,80))+(cases.length>1?' …':''):'')+'</p>'+
-   '<button class="outline full" id="editTests">More test configurations</button>'
- for(const input of box.querySelectorAll('[data-cap]'))input.onchange=()=>{
-   const v=input.value.trim(),k=input.dataset.cap
-   if(v&&!(Number.isInteger(+v)&&+v>=0&&+v<=500)){input.value=graph.budget?.[k]??'';toast('Use a whole number from 0 to 500.');return}
-   checkpoint()
-   graph.budget={...graph.budget}
-   if(v)graph.budget[k]=+v;else delete graph.budget[k]
-   save()
+ box.className='section testCases'
+ const test=session().lastCheck,current=test&&test.signature===JSON.stringify(graph),cases=workflowDefaults(graph)
+ box.innerHTML='<p class="hint">'+(cases.length===1?'1 test question':cases.length+' test questions')+' · '+esc(testDisclosure(graph))+'</p>'+
+   '<div class="releaseButtons"><button class="outline" id="configureTests">'+icon('Settings2',15)+'Test settings</button><button class="primary" id="runTests">'+icon('Play',15)+'Run tests</button></div>'+
+   '<p id="testStatus" role="status"'+(current&&test.failed?' class="danger"':'')+'>'+(current?esc(testSummary(test)):'')+'</p><div id="testResults"></div><button hidden id="downloadTests" class="outline">Download results</button>'
+ const run=box.querySelector('#runTests'),settings=box.querySelector('#configureTests'),status=box.querySelector('#testStatus')
+ settings.onclick=()=>openHarness(()=>{if(box.isConnected)box.replaceWith(testCasesPanel())})
+ let control
+ run.onclick=async()=>{
+   if(control)return control.abort()
+   const stop=control=new AbortController()
+   // Leaving the view stops the run.
+   const observer=new MutationObserver(()=>{if(!box.isConnected||box.closest('[hidden]'))stop.abort()})
+   observer.observe($('panel'),{subtree:true,childList:true})
+   run.innerHTML=icon('Square',14)+'Stop';settings.disabled=true;status.className='';status.textContent='Starting…'
+   try{
+     const result=await runTestBatch({status,results:box.querySelector('#testResults'),downloadButton:box.querySelector('#downloadTests'),signal:stop.signal})
+     if(!result){status.textContent='';return}
+     status.textContent=testSummary(result);status.classList.toggle('danger',!!result.failed)
+   }catch(e){status.textContent=stop.signal.aborted?'Test stopped.':e.message}
+   finally{observer.disconnect();control=null;run.innerHTML=icon('Play',15)+'Run tests';settings.disabled=false}
  }
- box.querySelector('#editTests').onclick=()=>openHarness()
  return box
 }
 function readiness(project){
@@ -964,11 +971,7 @@ function readiness(project){
  (project.nodes.some(n=>n.type==='action')?'<p>Actions · '+project.nodes.filter(n=>n.type==='action').map(n=>esc(n.name)+(n.confirm===false?' (sends automatically)':' (asks first)')).join(', ')+'</p>':'')+
  (manual?'<p>Approval happens in the chat. The person using it reviews the draft.</p>':'')+
  launchChecklist(project,test,current)+
- '<p id="releaseCheck">'+(current?testSummary(test):'No current test results for this version.')+'</p>'+
- '<button class="outline" id="testBeforeDeploy">Run workflow tests</button> <button id="configureTests">Edit tests</button>'+
  gapNotice(graph.generatedGaps,false)
- quickTest(box)
- if(current&&test.failed)box.querySelector('#releaseCheck').className='danger'
  return box
 }
 async function checkLocalRequirements(project,body,active){
@@ -1011,10 +1014,12 @@ function launchChecklist(project,test,current){
  const cloudProviders=[...new Set(ai.map(n=>provider(modelFor(n))).filter(p=>!['On device','Local'].includes(p)))]
  if(!teamSession)for(const p of cloudProviders)add(hasKey(p),hasKey(p)?esc(p)+' key ready on this computer':'Add your '+esc(p)+' key in Models, or set it on the server you deploy to')
  const cases=(graph.testCases||[]).filter(c=>c.input?.trim()).length
- add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones in Test & deploy → Manual test → Tests & limits for better coverage':'Add test questions in Test & deploy → Manual test → Tests & limits (optional)',true)
+ add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones under Test → Test cases':'Add test questions under Test → Test cases (optional)',true)
  add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version (optional)':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass',!current)
- if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat in Tests & limits to control cost')
+ if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat under Test → Test cases to control cost')
  if(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))add(true,'Autonomous agents search and download from the computer or server they run on'+(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)?'; a server package installs their code sandbox as SETUP.md explains':''))
+ const shell=project.nodes.filter(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.shell===true)
+ if(shell.length)add(false,'Run commands is on for '+shell.map(n=>esc(n.name)).join(', ')+'. Commands run on the computer or server with its access, and whoever is chatting can allow them. Turn it off in Capabilities, code and limits, or share only with people you trust')
  const automatic=project.nodes.filter(n=>n.type==='action'&&n.confirm===false)
  if(automatic.length)add(false,'Sends without review: '+automatic.map(n=>esc(n.name)).join(', ')+'. Make sure every message is safe to send unread')
  return '<ul class="launchList">'+items.join('')+'</ul>'

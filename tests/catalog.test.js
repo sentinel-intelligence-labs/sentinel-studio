@@ -1,7 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
-const {catalog,checkIndex,checkSource,defaultSource}=require('../backend/catalog')
+const {catalog,checkConnector,checkIndex,checkSource,defaultSource}=require('../backend/catalog')
 const createWorkflow=require('../web/runtime/engine')
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex')
 
@@ -67,7 +67,17 @@ test('every item in Studio’s own catalog matches its hash and opens in Studio'
     if(item.kind==='tool'){const c=JSON.parse(data);for(const t of c.sentinelToolPack===1?c.tools:[c])assert.equal(['steps','http','code'].includes(createWorkflow.toolManifest(t).runs.kind),true)}
     if(item.kind==='template'){const t=JSON.parse(data);assert.equal(t.studioTemplate,1);assert.equal(typeof t.agent.instructions,'string')}
     if(item.kind==='skill')assert.ok(data.toString().replace(/^---[\s\S]*?---\n/,'').trim().length<=24000)
+    if(item.kind==='connector')assert.match(checkConnector(JSON.parse(data)).url,/^https:\/\//)
   }
+})
+
+test('a connector is an MCP Registry server entry with one https streamable-http remote',()=>{
+  const ok={name:'app.linear/linear',title:'Linear',description:'Issues.',websiteUrl:'https://linear.app',remotes:[{type:'sse',url:'https://x.example/sse'},{type:'streamable-http',url:'https://mcp.linear.app/mcp'}],_meta:{'ai.sentinel-intelligence/studio':{category:'Project management'}}}
+  assert.deepEqual(checkConnector(ok),{name:'app.linear/linear',title:'Linear',description:'Issues.',url:'https://mcp.linear.app/mcp',website:'https://linear.app/',category:'Project management'})
+  assert.throws(()=>checkConnector({...ok,remotes:[{type:'streamable-http',url:'http://mcp.linear.app/mcp'}]}),/https address/)
+  assert.throws(()=>checkConnector({...ok,remotes:[{type:'streamable-http',url:'https://{tenant}.example/mcp'}]}),/https address/)
+  assert.throws(()=>checkConnector({...ok,title:''}),/title/)
+  assert.throws(()=>checkConnector({...ok,name:'no slash'}),/name/)
 })
 
 test('the template gallery reads Studio’s own catalog live, then its last copy, then the one it shipped with',async t=>{

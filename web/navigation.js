@@ -142,14 +142,15 @@ function expandTextFields(root){
    label.before(button)
    button.onclick=()=>{
      const start=area.selectionStart,end=area.selectionEnd
-     dialog(esc(title),'<textarea id="expandedText" aria-label="'+esc(title)+'"></textarea>','Apply',()=>{
-       if(area.value!==editor.value){
-         area.value=editor.value
-         area.dispatchEvent(new Event('input',{bubbles:true}))
-         area.dispatchEvent(new Event('change',{bubbles:true}))
-       }
-     })
+     // The larger editor saves as you type, like the field it opened from.
+     dialog(esc(title),'<textarea id="expandedText" aria-label="'+esc(title)+'"></textarea>')
      const editor=$('expandedText')
+     editor.oninput=()=>{
+       if(!area.isConnected||area.value===editor.value)return
+       area.value=editor.value
+       area.dispatchEvent(new Event('input',{bubbles:true}))
+     }
+     $('modal').addEventListener('close',()=>{if(area.isConnected)area.dispatchEvent(new Event('change',{bubbles:true}))},{once:true})
      editor.value=area.value
      if(area.maxLength>=0)editor.maxLength=area.maxLength
      editor.focus();editor.setSelectionRange(start,end)

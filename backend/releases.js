@@ -6,6 +6,7 @@ const {startTriggers,triggerState}=require('../web/runtime/triggers')
 const {channelKinds,startChannels,channelState}=require('../web/runtime/channels')
 const {runFailure}=require('../web/runtime/agent-server')
 const {connectorServices}=require('../web/runtime/connectors')
+const {automationNotes}=require('../web/runtime/automations')
 // Plain-language names for settings a local agent needs from this computer.
 const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENROUTER_API_KEY:'your OpenRouter key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
  TAVILY_API_KEY:'a Tavily key for web research',TELEGRAM_BOT_TOKEN:'your Telegram bot token in Keys & connections → Services',SLACK_BOT_TOKEN:'your Slack bot token in Keys & connections → Services',SLACK_APP_TOKEN:'your Slack app token in Keys & connections → Services',STUDIO_HTTP_HOSTS:'approved API hosts in Connections',STUDIO_MCP_URL:'an MCP server (set STUDIO_MCP_URL)',STUDIO_MCP_TOOLS:'approved MCP tools (set STUDIO_MCP_TOOLS)'}
@@ -26,20 +27,35 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    fs.writeFileSync(teamFile(id)+'.tmp',JSON.stringify(rows.slice(-32)),{mode:0o600})
    fs.renameSync(teamFile(id)+'.tmp',teamFile(id))
  }
- const live=r=>r.versions.find(v=>v.number===r.live).project
+ // Schedules, triggers and chat apps belong to the deployment, set after publishing in Deployments, and stay across
+ // versions. Older deployments keep them in each version's project until they are first changed.
+ const runKinds=['schedules','triggers','channels']
+ const lists=project=>Object.fromEntries(runKinds.filter(k=>project[k]?.length).map(k=>[k,project[k]]))
+ const withRuns=(project,auto)=>{
+   if(!auto)return project
+   const p={...project};runKinds.forEach(k=>delete p[k])
+   return {...p,...lists(auto)}
+ }
+ const live=r=>withRuns(r.versions.find(v=>v.number===r.live).project,r.auto)
  // Runs started by a schedule or a webhook, newest last, kept apart from the release so open chat pages stay valid.
  const runsFile=id=>path.join(root,id+'.runs')
  const readRuns=id=>{try{return JSON.parse(fs.readFileSync(runsFile(id),'utf8'))}catch{return []}}
  const summary=r=>({id:r.id,name:r.name,status:r.status,revision:r.revision,live:r.live,versions:r.versions.map(({number,date,note})=>({number,date,note})),events:r.events,...(r.share?{share:r.share.code}:{}),...(r.mcp?{mcp:r.mcp.key}:{}),...(r.hook?{hook:r.hook.key}:{}),
    schedules:(live(r).schedules||[]).map(s=>({name:s.name,next:r.status==='Live'?new Date(nextRun(s)).toISOString():null})),
    triggers:(live(r).triggers||[]).map(t=>({name:t.name,watches:t.kind==='folder'?t.folder||'':t.service==='imap'?'the mailbox':connectorServices[t.service].name+' inbox'})),
-   channels:(live(r).channels||[]).map(c=>({name:channelKinds[c.kind].title,people:c.users?.length||0})),runs:readRuns(r.id).slice(-5).reverse()})
+   channels:(live(r).channels||[]).map(c=>({name:channelKinds[c.kind].title,people:c.users?.length||0})),automation:lists(live(r)),runs:readRuns(r.id).slice(-5).reverse()})
  const save=r=>{
    fs.mkdirSync(root,{recursive:true})
    fs.writeFileSync(file(r.id)+'.tmp',JSON.stringify(r),{mode:0o600})
    fs.renameSync(file(r.id)+'.tmp',file(r.id))
    writeTeams(r.id,[])
    running.delete(r.id)
+ }
+ // The chat page's Tools and skills, and the automations people see there but cannot change.
+ const choices=(r,project)=>{
+   const offered=require('../web/runtime/engine').adjustable(project)
+   const notes=automationNotes(project,{webhook:!!r.hook})
+   return offered&&notes.length?{...offered,automations:notes}:offered
  }
  // Which deployment each autonomous run belongs to, so its shared files can be offered to the people it is shared with.
  const runOwners=new Map()
@@ -48,10 +64,10 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    const settings=env?await env():{}
    // WhatsApp and Teams send messages to a public HTTPS address, which this computer doesn't have.
    const hosted=(spec.project.channels||[]).filter(c=>channelKinds[c.kind].webhook)
-   if(hosted.length)throw Error(hosted.map(c=>channelKinds[c.kind].title).join(' and ')+' send messages to a public HTTPS address. Deploy the agent to a server for '+(hosted.length>1?'them':'it')+', or remove '+(hosted.length>1?'them':'it')+' in Deploy → Chat apps.')
+   if(hosted.length)throw Error(hosted.map(c=>channelKinds[c.kind].title).join(' and ')+' send messages to a public HTTPS address. Deploy the agent to a server for '+(hosted.length>1?'them':'it')+', or remove '+(hosted.length>1?'them':'it')+' in Deployments → Automations.')
    // Studio runs local models, Whisper, Z-Image and search by meaning itself.
    const missing=spec.requirements.filter(k=>!localServices.includes(k)&&!settings[k]&&!(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)&&settings[k.replace(/_URL$/,'_COMMAND')]))
-   if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^WATCH_\w+_IMAP$/.test(k)?'the mailbox password in Deploy → Triggers':null)||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' before publishing. Remember keys on this computer so the agent can use them.')
+   if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^WATCH_\w+_IMAP$/.test(k)?'the mailbox password in Deployments → Automations':null)||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' first. Remember keys on this computer so the agent can use them.')
    if(!env&&(spec.requirements.some(k=>!localServices.includes(k))||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
    if(spec.project.nodes.some(n=>n.steps?.some(s=>['Python','JavaScript'].includes(s.op)))&&!require('./functions.cjs').ready())throw Error('Install the function runtimes before publishing.')
    // The local engine reports its models asynchronously.
@@ -79,15 +95,19 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(inflight.get(r.id))throw Error('A request is running. Try again after it finishes.')
    const date=new Date().toISOString()
    if(data.action==='publish'){
-     const spec=await compile(data.project)
+     // A new agent starts with the run options its project carries; an update keeps the deployment's own.
+     r.auto??=fresh?lists(data.project||{}):lists(live(r))
+     const spec=await compile(withRuns(data.project,r.auto))
      const number=(r.versions.at(-1)?.number||0)+1
-     r.versions.push({number,date,note:String(data.note||'').slice(0,180),project:spec.project})
+     r.auto=lists(spec.project)
+     const project={...spec.project};runKinds.forEach(k=>delete project[k])
+     r.versions.push({number,date,note:String(data.note||'').slice(0,180),project})
      r.versions=r.versions.slice(-10)
      r.live=number;r.status='Live'
    }else if(data.action==='restore'){
      const version=r.versions.find(v=>v.number===data.number)
      if(!version)throw Error('Select an available release.')
-     await compile(version.project)
+     await compile(withRuns(version.project,r.auto))
      r.live=version.number
    }else if(data.action==='share'){
      r.share={code:crypto.randomBytes(24).toString('base64url'),date}
@@ -102,11 +122,18 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      // Start from a webhook: a secret address apps on this computer can POST to. Turning it on again replaces the key.
      if(live(r).nodes.some(n=>n.type==='approval'||n.type==='action'&&n.confirm!==false))throw Error('A webhook run can\'t stop for a person to approve. Remove the Human approval steps first.')
      r.hook={key:crypto.randomBytes(24).toString('base64url'),date}
+   }else if(data.action==='automate'){
+     // Change the automations of a published agent: its schedules, triggers and chat apps (runtime/automations.js).
+     // They are checked like a new version.
+     const sent=data.automations
+     if(!sent||typeof sent!=='object'||Array.isArray(sent)||Object.keys(sent).some(k=>!runKinds.includes(k)||!Array.isArray(sent[k])))throw Error('Send the schedules, triggers and chat apps as lists.')
+     const spec=await compile(withRuns(r.versions.find(v=>v.number===r.live).project,sent))
+     r.auto=lists(spec.project)
    }else if(data.action==='unhook'){
      delete r.hook
    }else if(data.action==='pause')r.status='Paused'
    else if(data.action==='resume'){
-     await compile(r.versions.find(v=>v.number===r.live).project)
+     await compile(live(r))
      r.status='Live'
    }else if(data.action==='delete'){
      // Delete stops a live agent too: its link, sharing, webhook and schedules end with it.
@@ -114,7 +141,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      fs.rmSync(runsFile(r.id),{force:true});fs.rmSync(path.join(root,r.id+'.triggers'),{force:true});fs.rmSync(path.join(root,r.id+'.channels'),{force:true});arm(r.id)
      return {deleted:true}
    }else throw Error('Unsupported deployment action.')
-   r.name=r.versions.find(v=>v.number===r.live).project.name
+   r.name=live(r).name
    r.revision++
    r.events.push({action:data.action,date,version:r.live})
    r.events=r.events.slice(-100)
@@ -299,7 +326,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      // The live version's chat page design, so the page looks right before it asks for the agent's details.
      const r=read(id),live=r?.versions?.find(v=>v.number===r.live)?.project
      const page=require('../web/runtime/chat-page')
-     return res.end(page.chatPage('local',charts,r?.name||'Agent',live?page.chatStarters(live):[],live?acceptedInputs(live):['images','pdf'],live?.page,live?speechSettings(live):null))
+     return res.end(page.chatPage('local',charts,r?.name||'Agent',live?page.chatStarters(live):[],live?acceptedInputs(live):['images','pdf'],live?.page,live?speechSettings(live):null,live?choices(r,live):null))
    }
    if(!security.sameOrigin(req,'http://'+req.headers.host))return json(403,{error:'Use Studio on this computer.'})
    let body='',data
@@ -339,7 +366,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(data.review){
        if(typeof data.approved!=='boolean'||typeof data.text!=='string'||data.text.length>250000)return json(400,{error:'Choose a review action.'})
      }else if(typeof data.message!=='string'||!data.message.trim()&&!hasAudio(data)||data.message.length>20000)return json(400,{error:'Enter a message of up to 20,000 characters.'})
-     try{checkAttachments(data.attachments,r.versions.find(v=>v.number===r.live)?.project)}catch(e){return json(400,{error:e.message})}
+     try{checkAttachments(data.attachments,r.versions.find(v=>v.number===r.live)?.project);require('../web/runtime/engine').checkChoices(data.choices)}catch(e){return json(400,{error:e.message})}
      if((inflight.get(id)||0)>=4)return json(429,{error:'Busy. Try again shortly.'})
      if(!running.has(id))running.set(id,await compile(r.versions.find(v=>v.number===r.live).project,id))
      const spec=running.get(id),settings=await runSettings()

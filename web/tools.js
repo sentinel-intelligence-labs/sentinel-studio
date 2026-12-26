@@ -64,7 +64,7 @@ function bindToolSources(){
  $('modal').querySelectorAll('[data-plugin]').forEach(b=>b.onclick=()=>{$('modal').close();placeTool(myTools()[+b.dataset.plugin])})
 }
 // The tool factory for MCP: lists a server's tools, turns the chosen ones into manifests and adds them to My tools.
-async function importMcpTools(){
+async function importMcpTools(pick){
  dialog('Add tools from an MCP server','<p>Choose a server, then the tools agents may use. Tools that can change data ask for approval.</p>'+
    '<label class="field">Server<select id="mcpServer" disabled><option>Loading…</option></select></label><div id="mcpToolList" role="status"></div>','Add selected tools',()=>{
    const chosen=[...$('mcpToolList').querySelectorAll('input[data-i]:checked')].map(b=>found[+b.dataset.i].manifest)
@@ -88,6 +88,7 @@ async function importMcpTools(){
      return
    }
    select.innerHTML=servers.map(s=>'<option>'+esc(s)+'</option>').join('')
+   if(pick&&servers.includes(pick))select.value=pick
    select.disabled=false
  }catch(e){box.textContent=e.message;return}
  async function load(){
@@ -207,22 +208,67 @@ async function databaseConnections(){
    }catch(e){status.textContent=e.message}
  }
 }
+async function mcpCall(body){
+ const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify(body)})
+ const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+ if(!response.ok)throw Error(data.error)
+ return data
+}
+// Signs in to an MCP server at an address (desktop): the service's sign-in page opens in a new tab, Studio's
+// /oauth/callback finishes it, and this waits until the list says signed in. Resolves to the list, or false
+// when the server needs no sign-in. A server that does not let apps register themselves needs a client ID.
+async function mcpSignIn(name,url,client={}){
+ const tab=window.open('','_blank')
+ try{
+   const started=await mcpCall({action:'mcp-signin',name,...(url?{url}:{}),...client})
+   if(!started.open){tab?.close();return false}
+   if(tab){tab.opener=null;tab.location.href=started.open}else window.open(started.open,'_blank','noopener')
+   for(let tries=0;tries<100;tries++){
+     await new Promise(r=>setTimeout(r,3000))
+     const list=await mcpCall({action:'list'}).catch(()=>null)
+     if(list?.mcp?.some(s=>s.name===name.toUpperCase()&&s.signedIn))return list
+   }
+   throw Error('The sign-in to '+name+' did not finish. Try again.')
+ }catch(e){tab?.close();throw e}
+}
 // MCP servers in Keys & connections (desktop). Addresses are kept with the other connections, tokens with the keys.
 async function mcpConnections(){
- const status=$('mcpStatus')
- async function call(body){
-   const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify(body)})
-   const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
-   if(!response.ok)throw Error(data.error)
-   return data
+ const status=$('mcpStatus'),call=mcpCall
+ async function signIn(name,url,client){
+   status.textContent='Finish signing in on the page that opened.'
+   try{
+     const list=await mcpSignIn(name,url,client)
+     if(list)render(list);else render(await call({action:'list'}))
+     status.textContent=list?'Signed in to '+name.toUpperCase()+'. Choose Import tools to pick its tools.':'Saved '+name.toUpperCase()+'. It needs no sign-in. Choose Import tools to pick its tools.'
+   }catch(e){
+     status.textContent=e.message
+     render(await call({action:'list'}).catch(()=>({})))
+     if(/register themselves/.test(e.message))askClient(name)
+   }
+ }
+ // For a service where Studio cannot register itself: the client ID (and secret) of an app made at that service.
+ function askClient(name){
+   const row=$('mcpList')?.querySelector('[data-mcp="'+name.toUpperCase()+'"]')
+   if(!row||row.querySelector('.mcpClient'))return
+   const box=document.createElement('div')
+   box.className='mcpClient'
+   box.innerHTML='<label class="field">Client ID<input autocomplete="off" data-client="id"></label><label class="field">Client secret<input type="password" autocomplete="off" data-client="secret"><small>If the service gave one. Use '+esc(location.origin)+'/oauth/callback as its redirect address.</small></label><button class="outline">Sign in</button>'
+   box.querySelector('button').onclick=()=>signIn(name,undefined,{clientId:box.querySelector('[data-client=id]').value.trim(),clientSecret:box.querySelector('[data-client=secret]').value.trim()})
+   row.after(box)
  }
  function render(data){
    if(!$('mcpList'))return
    $('mcpList').replaceChildren(...(data.mcp||[]).map(s=>{
      const row=document.createElement('div')
      row.className='resourceLine'
-     row.innerHTML='<b>'+esc(s.name)+'<br><small>'+(s.command?'Program: '+esc(s.command)+(s.env?' · variables saved':''):esc(s.url)+(s.token?' · token saved':''))+'</small></b><button class="outline">Remove</button>'
-     row.querySelector('button').onclick=()=>call({action:'mcp-forget',name:s.name}).then(d=>{render(d);status.textContent='Removed '+s.name+'.'},e=>status.textContent=e.message)
+     row.dataset.mcp=s.name
+     const buttons=s.command?[]:s.signedIn?[['copy','Copy server settings'],['signout','Sign out']]:[['signin','Sign in']]
+     row.innerHTML='<b>'+esc(s.name)+'<br><small>'+(s.command?'Program: '+esc(s.command)+(s.env?' · variables saved':''):esc(s.url)+(s.signedIn?' · signed in':s.token?' · token saved':''))+'</small></b><span class="flex">'+buttons.map(([k,label])=>'<button class="outline" data-do="'+k+'">'+label+'</button>').join('')+'<button class="outline" data-do="remove">Remove</button></span>'
+     const on=(k,fn)=>{const b=row.querySelector('[data-do="'+k+'"]');if(b)b.onclick=fn}
+     on('remove',()=>call({action:'mcp-forget',name:s.name}).then(d=>{render(d);status.textContent='Removed '+s.name+'.'},e=>status.textContent=e.message))
+     on('signin',()=>signIn(s.name))
+     on('signout',()=>call({action:'mcp-signout',name:s.name}).then(d=>{render(d);status.textContent='Signed out of '+s.name+'.'},e=>status.textContent=e.message))
+     on('copy',()=>call({action:'mcp-copy',name:s.name}).then(d=>navigator.clipboard.writeText(d.settings)).then(()=>status.textContent='Copied. Paste these lines into the .env file of a server package to use this sign-in there.',e=>status.textContent=e.message))
      return row
    }))
    if(data.serverMcp?.length)status.textContent='Also set by the server environment: '+data.serverMcp.join(', ')
@@ -234,10 +280,15 @@ async function mcpConnections(){
  $('saveMcp').onclick=async()=>{
    const program=$('mcpKind').value==='command'
    try{
+     const name=$('mcpName').value.trim(),url=$('mcpUrl').value.trim(),token=$('mcpToken').value.trim()
+     const clear=()=>{$('mcpName').value=$('mcpUrl').value=$('mcpToken').value=$('mcpCommand').value=$('mcpEnv').value=''}
+     // A web address without a token: saved, then signed in to when the server asks for it. The sign-in tab
+     // opens straight from the click, so browsers allow it.
+     if(!program&&!token){if(!name)return status.textContent='Name the server.';clear();return signIn(name,url)}
      status.textContent='Saving…'
-     render(await call(program?{action:'mcp-save',name:$('mcpName').value.trim(),command:$('mcpCommand').value.trim(),env:$('mcpEnv').value}:{action:'mcp-save',name:$('mcpName').value.trim(),url:$('mcpUrl').value.trim(),token:$('mcpToken').value.trim()}))
-     status.textContent='Saved '+$('mcpName').value.trim().toUpperCase()+'. Choose Import tools to pick its tools.'
-     $('mcpName').value=$('mcpUrl').value=$('mcpToken').value=$('mcpCommand').value=$('mcpEnv').value=''
+     render(await call(program?{action:'mcp-save',name,command:$('mcpCommand').value.trim(),env:$('mcpEnv').value}:{action:'mcp-save',name,url,token}))
+     clear()
+     status.textContent='Saved '+name.toUpperCase()+'. Choose Import tools to pick its tools.'
    }catch(e){status.textContent=e.message}
  }
 }
@@ -322,18 +373,16 @@ async function chooseCapabilities(agent){
  const installed=myTools().filter(m=>m.effects==='read'&&(!restricted||['steps','code'].includes(m.runs.kind))&&!existing.some(t=>t.plugin?.id===m.id))
  const choice='<div id="capabilities"><p>'+esc(modelLabel(model))+' &middot; The model can answer directly, choose a tool or combine several results.</p>'+
    (!agent?'<label class="check autonomy"><input type="checkbox" id="startAutonomous" checked><span><b>Work autonomously</b><small>Plans, searches the web, runs code and creates files such as Excel reports. Works best with a strong model such as Claude or Gemini.</small></span></label>':'')+
-   (!agent?extensionFields({specialists:3}):'')+
+   (!agent?extensionFields(autonomousDefaults()):'')+
    '<div id="toolChoices">'+(agent?'<p>Keep the current connections and add selected tools. This sets tool selection to Automatic.</p>':'<p>Start with the suggested tools or adjust them below. The assistant remembers four turns in this chat.</p>')+
    (local?'<h3>Offline tools</h3>'+local:'')+
    (online?'<h3>Tools that can use the internet</h3><p>Online tools may share inputs with external services. Studio asks before online use.</p>'+online:'')+
    (installed.length?'<h3>My tools</h3>'+installed.map((m,i)=>'<label><input type="checkbox" data-installed="'+i+'"><span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+' &middot; '+esc(m.description)+'</small></span></label>').join(''):'')+
-   '<p role="alert" class="danger" id="capError"></p>'+
    (restricted?'<p>Online tools are blocked by your current permissions.</p>':'')+
    '<p>Change connections on the canvas. Add your own tools from the Tools menu.</p></div></div>'
  dialog(agent?'Automatic tool selection':'General assistant',choice,agent?'Apply':'Create assistant',()=>{
    const autonomous=!!$('startAutonomous')?.checked
    const names=autonomous?[]:Array.from($('capabilities').querySelectorAll('input[name=capability]:checked,input[data-installed]:checked'),b=>b.hasAttribute('data-installed')?installed[+b.dataset.installed]:b.value)
-   if(names.length+existing.length>16){$('capError').textContent='Choose at most 16 tools including existing connections.';return false}
    if(agent){
      checkpoint()
      attachCapabilities(graph,agent,names)
@@ -348,6 +397,7 @@ async function chooseCapabilities(agent){
        if(!ext)return false
        Object.assign(a,{extensions:ext,toolMode:'Autonomous',instructions:autonomousInstructions})
        g.sample=autonomousSample
+       g.testCases=readyCases('General assistant')
      }
      newProject(g)
      run()
@@ -358,8 +408,8 @@ async function chooseCapabilities(agent){
 }
 
 // Shared by the starter and the settings for existing autonomous agents.
-// What an autonomous agent may use. The agent's Capabilities window (o.agent) also sets code, the step limit,
-// Python packages and skills from the web; a new General assistant shows only what it can do.
+// What an autonomous agent may use. The agent's Capabilities window (o.agent) also sets code, the step limit and
+// Python packages; a new General assistant shows only what it can do.
 function extensionFields(ext={},o={}){
  const packages=ext.packages||'',a=o.agent
  const box=(id,on,title,hint,extra='')=>'<label class="check"><input id="'+id+'" type="checkbox" '+(on?'checked':'')+'><span><b>'+title+'</b><small>'+hint+'</small>'+extra+'</span></label>'
@@ -372,15 +422,12 @@ function extensionFields(ext={},o={}){
      '<div id="delegateLimits" class="subOptions"><label class="field">Most specialists per task<input id="specialistLimit" type="number" min="1" max="8" value="'+esc(String(ext.specialists||3))+'"></label>'+
      '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Specialists can delegate once more</label></div>'+
      box('useShell',ext.shell===true,'Run commands','PowerShell and Bash in the task’s folder.')+
-     box('useBrowser',ext.browser===true,'Use a web browser','Its own Chrome or Edge profile, never yours.')+
+     box('useBrowser',ext.browser===true,'Use a web browser',agentSupport.browser===false&&ext.browser!==true?'No Chrome, Chromium or Edge was found on this computer. Install one to use this.':'Its own Chrome or Edge profile, never yours.')+
      box('useComputer',ext.computer===true,'Use this computer','Screen, mouse and keyboard. Needs a model that sees images.')+
      '<p class="hint">Commands, form submissions and desktop control follow the agent’s Approvals setting.</p>')+
-   (a?group('Limit','<label class="field">Most steps per task<input type="number" id="autonomySteps" min="1" max="60" value="'+esc(String(a.autonomySteps||40))+'"><small>Up to 60.</small></label>')+
+   (a?group('Limit','<label class="field">Most steps per task<input type="number" id="autonomySteps" min="1" placeholder="No limit" value="'+esc(String(a.autonomySteps||''))+'"><small>Leave empty to let the agent work until the task is done.</small></label>')+
      group('Python packages','<label class="field">Extra packages in the sandbox<select id="wheelMode"><option value="">None</option><option value="list" '+(packages&&packages!=='*'?'selected':'')+'>Only packages I list</option><option value="any" '+(packages==='*'?'selected':'')+'>Any package from PyPI</option></select></label>'+
-       '<label class="field" id="packageNames">Packages<textarea id="allowedWheels" rows="2" maxlength="1500" placeholder="humanize==4.12.3, tabulate">'+esc(packages==='*'?'':packages)+'</textarea></label>')+
-     group('Skills from the web','<label class="field">Skill links<textarea id="skillUrls" rows="3" maxlength="5000" placeholder="Name | https://example.org/SKILL.md&#10;Team skills | https://github.com/org/skills">'+esc(ext.sources||'')+'</textarea><small>One per line.</small></label>'+
-       '<label class="check"><input type="checkbox" id="fetchGithub" '+(ext.github?'checked':'')+'>Also use public skills found on GitHub</label>'+
-       '<p class="hint">The agent reads them as instructions; Studio never runs their scripts.</p>'):'')+
+       '<label class="field" id="packageNames">Packages<textarea id="allowedWheels" rows="2" maxlength="1500" placeholder="humanize==4.12.3, tabulate">'+esc(packages==='*'?'':packages)+'</textarea></label>'):'')+
    '<p role="alert" id="extensionIssue" class="danger"></p></div>'
 }
 function bindExtensions(){
@@ -403,16 +450,7 @@ function readExtensions(){
    const entries=packages.split(/[\s,]+/).filter(Boolean)
    if(!entries.length||entries.length>32||entries.some(p=>!/^[a-z0-9][a-z0-9_.-]{0,69}(?:==[a-z0-9][a-z0-9.+_-]{0,49})?$/i.test(p)))return fail('List up to 32 package names, optionally with ==version.')
  }
- const sources=$('skillUrls')?.value.trim()||''
- const lines=sources.split(/\r?\n/).filter(v=>v.trim())
- if(lines.length>20)return fail('Use up to 20 skill files.')
- for(const line of lines){
-   try{
-     const url=new URL(line.split('|').at(-1).trim())
-     if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error()
-   }catch{return fail('Use a direct public HTTPS link without credentials, parameters or fragments.')}
- }
- return {specialists,depth:$('nestedTasks').checked?2:1,packages,sources,github:!!$('fetchGithub')?.checked,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{}),...($('useComputer').checked?{computer:true}:{})}
+ return {specialists,depth:$('nestedTasks').checked?2:1,packages,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{}),...($('useComputer').checked?{computer:true}:{})}
 }
 // Changes save as they are made, like every other setting; a value that is not valid yet says why and is not saved.
 function extensionDialog(n){
@@ -424,12 +462,12 @@ function extensionDialog(n){
    $('extensionIssue').textContent=''
    const ext=readExtensions()
    if(!ext)return
-   const v=Number($('autonomySteps').value)
-   if(!Number.isInteger(v)||v<1||v>60){$('extensionIssue').textContent='Choose 1 to 60 steps.';return}
+   const raw=$('autonomySteps').value.trim(),v=Number(raw)
+   if(raw&&(!Number.isInteger(v)||v<1)){$('extensionIssue').textContent='Choose a whole number of steps, or leave it empty.';return}
    if(first){checkpoint();first=false}
    n.extensions=ext
    if($('useCode').checked)delete n.code;else n.code=false
-   if(v===40)delete n.autonomySteps;else n.autonomySteps=String(v)
+   if(!raw)delete n.autonomySteps;else n.autonomySteps=String(v)
    save()
  }
  for(const type of ['input','change'])$('extensions').addEventListener(type,keep)

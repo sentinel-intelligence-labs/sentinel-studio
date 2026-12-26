@@ -62,6 +62,7 @@ async function liveModels(){
 
 function failure(provider,model,status,data){
  const prefix=provider+' ('+status+') · '
+ if(Array.isArray(data))data=data[0] // Gemini's compatible endpoint wraps its error in a list.
  const reason=String(data?.error?.message||data?.error||data?.message||'')
  // Only return known diagnostics. Upstream error text can echo private inputs.
  if(status===401||/api.key not valid|invalid.*api.key|invalid x-api-key/i.test(reason))return prefix+'Authentication failed. Replace the key in Models.'
@@ -70,7 +71,11 @@ function failure(provider,model,status,data){
  if(status===429)return prefix+'Request limit reached. Wait before retrying or check your quota.'
  if(status>=500)return prefix+'The service could not complete this request. Try again later.'
  if(/context.length|too many tokens|maximum context|input too long/i.test(reason))return prefix+'Shorten the question, instructions or connected notes.'
- if(status===404||/model.*(not supported|unsupported|not found|not available|does not exist|not deployed)|no (inference )?provider/i.test(reason))return prefix+model+' is unavailable for this request. Choose another chat model in Models.'
+ if(status===404||/model.*(not supported|unsupported|not found|not available|does not exist|not deployed)|no (inference )?provider/i.test(reason)){
+   // A retired model's error can name its replacement ("use models/gemini-4-carbon"); only a model ID is passed on.
+   const next=reason.match(/\buse (?:models\/)?([a-z][a-z0-9.]*(?:-[a-z0-9.]+)+)\b/i)?.[1]
+   return prefix+model+' is unavailable for this request. '+(next&&next!==model&&next.length<=80?provider+' suggests '+next+'. Choose it in Models.':'Choose another chat model in Models.')
+ }
  if(/max_tokens|max_completion_tokens/i.test(reason))return prefix+'This model rejected the output token settings. Try another chat model.'
  return prefix+'The request was rejected for '+model+'. Check the chat model ID and input size.'
 }
@@ -121,8 +126,18 @@ async function saveWorkspace({req,json,host}){
    const result=desktop.store.save(text,req.headers['if-match'])
    if(result.conflict)return json(409,{error:'Workspace changed in another window.'})
    if(result.invalid)return json(400,{error:'Invalid workspace.'})
+   if(result.missing)return json(422,{error:'Documents missing.',missing:result.missing})
    return json(200,result)
  }catch{return json(500,{error:'Cannot write to the Studio data folder.'})}
+}
+// One long document text from a knowledge block, kept apart from the workspace file (see backend/storage.js).
+async function saveDocument({req,json,host}){
+ if(!security.sameOrigin(req,'http://'+host))return json(403,{error:'Request denied'})
+ let text=''
+ req.setEncoding('utf8')
+ for await(const chunk of req){text+=chunk;if(text.length>desktop.store.documentLimit)return json(413,{error:'This document is too large.'})}
+ try{return json(200,{id:desktop.store.putDocument(text)})}
+ catch{return json(500,{error:'Cannot write to the Studio data folder.'})}
 }
 
 // ---- Shared helpers for the POST routes
@@ -146,11 +161,11 @@ function modelProblem(provider,model){
 }
 const notConnected=provider=>(provider==='Anthropic'?'Claude':provider)+' isn’t connected yet. Open Models and add your key.'
 const deviceOnly='On-device models run in Studio on your own computer. Choose a hosted model instead.'
-// Up to 16 tools plus Think. Tool plugins send their input schema, which the provider receives as is.
+// Any number of tools, each with its own id. Tool plugins send their input schema, which the provider receives as is.
 function toolsProblem(tools,format){
  const param=p=>typeof p?.name==='string'&&/^[A-Za-z_][\w-]{0,63}$/.test(p.name)&&(p.description===undefined||typeof p.description==='string'&&p.description.length<=300)
  const schemaOk=s=>s===undefined||s&&typeof s==='object'&&!Array.isArray(s)&&s.type==='object'&&JSON.stringify(s).length<=8000
- if(tools!==undefined&&!(Array.isArray(tools)&&tools.length<=17&&tools.every(t=>Number.isInteger(t?.id)&&t.id>0&&t.id<=17&&typeof t.description==='string'&&t.description.length<=600&&(t.params===undefined||Array.isArray(t.params)&&t.params.length<=16&&t.params.every(param))&&schemaOk(t.schema))))return 'Check the tool list.'
+ if(tools!==undefined&&!(Array.isArray(tools)&&new Set(tools.map(t=>t?.id)).size===tools.length&&tools.every(t=>Number.isSafeInteger(t?.id)&&t.id>0&&typeof t.description==='string'&&t.description.length<=600&&(t.params===undefined||Array.isArray(t.params)&&t.params.length<=16&&t.params.every(param))&&schemaOk(t.schema))))return 'Check the tool list.'
  if(format!==undefined&&!(format&&typeof format==='object'&&typeof format.schema==='object'&&JSON.stringify(format).length<=20000))return 'Check the output format.'
 }
 const settingsProblem=(limit,temperature)=>(limit!==undefined&&(!Number.isInteger(limit)||limit<1||limit>16384))||(temperature!==undefined&&!(typeof temperature==='number'&&temperature>=0&&temperature<=2))
@@ -161,14 +176,14 @@ async function changeConnections({req,json,data,teamOrigin}){
  if(!desktop||teamOrigin)return json(403,{error:'Connections are managed by the server administrator.'})
  await desktop.keys.ready
  // Google and Microsoft send the browser back to this Studio after sign-in.
- if(data?.action==='oauth-start')data.redirect='http://localhost:'+(port||req.socket.localPort)+'/oauth/callback'
+ if(data?.action==='oauth-start'||data?.action==='mcp-signin')data.redirect='http://localhost:'+(port||req.socket.localPort)+'/oauth/callback'
  try{return json(200,await desktop.connections.change(data))}
  catch(e){return json(422,{error:e.message})}
 }
 async function readSources({res,json,data,action,teamOrigin}){
  if(!desktop||teamOrigin||hosted)return json(403,{error:'Connected folders and web pages are available in the desktop edition. Upload documents instead.'})
  const signal=stopOnClose(res),{path:folder,url,pages}=data,sources=require('./backend/sources')
- try{return json(200,action==='folder'?await sources.readFolder(folder,signal):await sources.readPages(url,pages,signal))}
+ try{return json(200,action==='pick'?{path:await sources.pickFolder(signal)}:action==='folder'?await sources.readFolder(folder,signal):await sources.readPages(url,pages,signal))}
  catch(e){return json(422,{error:signal.aborted?'Stopped.':e.message})}
 }
 async function changeKeys({json,action,provider,key,teamOrigin}){
@@ -267,7 +282,7 @@ const agentInboxes=new Map()
 function askPerson(signal,line){
  return request=>new Promise(resolve=>{
    const id=crypto.randomBytes(16).toString('hex')
-   const done=allow=>{clearTimeout(timer);approvals.delete(id);signal.removeEventListener('abort',deny);line({event:{type:'approval',id,status:allow?'allowed':'denied'}});resolve(allow)}
+   const done=allow=>{clearTimeout(timer);approvals.delete(id);signal.removeEventListener('abort',deny);line({event:{type:'approval',id,status:allow?'allowed':'denied',...(typeof allow==='string'?{answer:allow}:{})}});resolve(allow)}
    const deny=()=>done(false),timer=setTimeout(deny,600000)
    approvals.set(id,done);signal.addEventListener('abort',deny,{once:true})
    line({event:{type:'approval',id,status:'waiting',...request}})
@@ -293,7 +308,7 @@ async function runAgent(c){
  let {model}=c
  let {images}=c
  const sb=sandbox(),supported=!!require('./web/runtime/workspace').sandboxPins().wasmtime[process.platform+'-'+process.arch]&&!teamOrigin&&!hosted
- if(action==='status')return json(200,{code:supported&&sb.ready(),data:supported&&sb.dataReady(),supported})
+ if(action==='status')return json(200,{code:supported&&sb.ready(),data:supported&&sb.dataReady(),supported,browser:supported&&!!require('./web/runtime/browser').findBrowser()})
  if(action==='install'){
    if(!supported)return json(403,{error:teamOrigin||hosted?'The code sandbox runs in Studio on your computer.':'The code sandbox is not available for this operating system.'})
    try{await sb.prepare();return json(200,{code:true,data:sb.dataReady(),supported})}catch(e){return json(422,{error:e.message})}
@@ -307,11 +322,11 @@ async function runAgent(c){
    box.push(text)
    return json(200,{ok:true})
  }
- // The person's answer to a shell command the agent wants to run.
+ // The person's answer to a step the agent wants to take (Allow or Deny), or to its question (the answer's text).
  if(action==='approve'){
    const decide=approvals.get(b.id)
    if(!decide)return json(404,{error:'This request has ended.'})
-   decide(b.allow===true)
+   decide(typeof b.answer==='string'?b.answer.slice(0,2000):b.allow===true)
    return json(200,{ok:true})
  }
  const problem=agentProblem(c)
@@ -329,7 +344,8 @@ async function runAgent(c){
  const draw=b.draw&&remote.imageMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['images'],draw:b.draw.engine,drawModel:b.draw.model}]})
  // The project's video engine, the same way.
  const film=b.film&&remote.videoMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['videos'],film:b.film.engine,filmModel:b.film.model}]})
- const signal=AbortSignal.any([stopOnClose(res),AbortSignal.timeout(20*60*1000)])
+ // A test run goes on until it ends or the person stops it (closing the chat stops it too).
+ const signal=stopOnClose(res)
  const env=await serviceEnv(teamOrigin)
  const hooks={builtin:(name,input)=>remote.builtinTool(name,input,signal),
    search:(q,s,focus)=>focus==='News search'?remote.newsSearch(q,signal):remote.paperSearch(q,focus,signal),
@@ -338,14 +354,25 @@ async function runAgent(c){
    ...(teamOrigin||hosted?{}:{script:(op,source,input,s)=>require('./backend/functions.cjs').run(op,source,input,s||signal)})}
  // Service keys: one entered for this session, else one saved on this computer, else the server environment.
  const services=b.serviceKeys
- if(services!==undefined&&!(services&&typeof services==='object'&&Object.entries(services).every(([k,v])=>['Tavily','GitHub'].includes(k)&&(v==null||typeof v==='string'&&v.length<=400))))return json(400,{error:'Check the service keys.'})
- const tavily=await secret('Tavily',services?.Tavily,'TAVILY_API_KEY'),github=await secret('GitHub',services?.GitHub,'GITHUB_TOKEN')
+ if(services!==undefined&&!(services&&typeof services==='object'&&Object.entries(services).every(([k,v])=>k==='Tavily'&&(v==null||typeof v==='string'&&v.length<=400))))return json(400,{error:'Check the service keys.'})
+ const tavily=await secret('Tavily',services?.Tavily,'TAVILY_API_KEY')
  // A local model reads attached PDF files as text extracted here.
  if(device&&images)try{images=await require('./backend/pdf-text').localAttachments(images,local.attachmentRoom(model))}catch(e){return json(400,{error:e.message})}
- const turn=device?async r=>{
-   const out=await local.generate(model,remote.agentMessages({...r,provider:'On device'}),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:limit||4096,temperature:temperature??0.2,onTokens:r.onTokens})
+ // A local agent step may write as much as the model's context holds, unless the agent sets an output limit.
+ let turn=device?async r=>{
+   const out=await local.generate(model,remote.agentMessages({...r,provider:'On device'}),signal,{tools:r.tools.map(t=>({type:'function',function:{name:t.name,description:t.description,parameters:t.schema}})),limit:limit||Infinity,temperature:temperature??0.2,onTokens:r.onTokens})
    return remote.agentReply(out.message,out.usage)
  }:r=>remote.agentTurn({...r,provider,model,limit,temperature},token,AbortSignal.any([signal,AbortSignal.timeout(Math.max(config.cloudAnswerSeconds,180)*1000)]),url)
+ // The agent's helper model for side work (summaries, the Approve for me reviewer): a cloud model with its key.
+ // When it is not usable, or fails, the agent's own model does that work.
+ let helper=null
+ const h=b.helper
+ if(h&&typeof h.provider==='string'&&typeof h.model==='string'&&!['On device','Custom'].includes(h.provider)&&!modelProblem(h.provider,h.model)){
+   const hToken=await secret(h.provider,typeof h.key==='string'?h.key:undefined,providerKey(h.provider)).catch(()=>'')
+   if(hToken)helper=r=>remote.agentTurn({...r,provider:h.provider,model:h.model,limit:1500,temperature:0},hToken,AbortSignal.any([signal,AbortSignal.timeout(180000)]))
+ }
+ const ownTurn=turn
+ turn=r=>r.helper&&helper?helper(r).catch(e=>{if(signal.aborted)throw e;return ownTurn(r)}):ownTurn(r)
  res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
  const line=obj=>{if(!res.writableEnded)res.write(JSON.stringify(obj)+'\n')}
  const shell=supported&&b.extensions?.shell===true?approvedShell(signal,line):undefined
@@ -355,13 +382,13 @@ async function runAgent(c){
  agentInboxes.set(run,inbox)
  line({event:{type:'run',id:run}})
  try{
-   const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),...(film?{film}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model},
+   const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(require('./web/runtime/engine').approvalModes.includes(b.approvals)?{approvals:b.approvals}:{}),...(b.approvalRules?{approvalRules:require('./web/runtime/engine').approvalRules(b.approvalRules)}:{}),...(b.planFirst===true?{planFirst:true}:{}),...(typeof b.resume==='string'?{resume:b.resume}:{}),...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),...(film?{film}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model,...(typeof b.zone==='string'?{zone:b.zone.slice(0,64)}:{})},
      {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,
      // Images the agent creates, with the engine the project's Chat output names: the keys in Studio, or Z-Image here.
      generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
      // Videos the agent creates, with the key entered in Studio or saved on this computer.
      generateVideo:(request,how,signal)=>remote.generateVideo(request,how,{OPENAI_API_KEY:typeof b.filmKey==='string'&&how.engine==='OpenAI'&&b.filmKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.filmKey==='string'&&how.engine==='Gemini'&&b.filmKey||saved('Gemini')||undefined},signal),
-     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,github,hooks,signal,shell,browser,computer,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
+     vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,hooks,signal,shell,browser,computer,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
    const tokens=usageTokens(result.usage.input||result.usage.output?{input_tokens:result.usage.input,output_tokens:result.usage.output}:null)
    line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,failed:result.failed,...(tokens?{usage:tokens}:{})})
  }catch(e){
@@ -501,6 +528,12 @@ async function communityCatalog({json,data,action,teamOrigin}){
    return json(400,{error:'Unknown action.'})
  }catch(e){return json(400,{error:signal.aborted?'The catalog took too long to answer.':e.message})}
 }
+// Skills → From a link: one skill file to add, or the skills a GitHub folder or JSON list offers.
+async function skillLink({json,data,secret}){
+ const signal=AbortSignal.timeout(30000)
+ try{return json(200,await require('./web/runtime/skill-links').skillLinks({signal,github:await secret('GitHub',null,'GITHUB_TOKEN')})(String(data.address||'').slice(0,2000)))}
+ catch(e){return json(400,{error:signal.aborted?'The link took too long to answer.':e.message})}
+}
 // Whisper on this computer: install and status, from the Chat input settings.
 async function speechCommand({json,data,action}){
  try{return json(200,await require('./backend/speech').command(action,{id:data.id}))}
@@ -527,9 +560,9 @@ async function searchDocuments({res,json,data,action}){
  const search=require('./backend/search-models')
  try{
    if(action)return json(200,await search.command(action))
-   const {passages,query}=data
+   const {passages,query,details}=data
    if(!(Array.isArray(passages)&&passages.length<=50000&&passages.every(p=>typeof p?.text==='string'&&p.text.length<=4000&&typeof p.source==='string'&&p.source.length<=400))||typeof query!=='string'||query.length>20000)return json(400,{error:'Check the passages and the question.'})
-   return json(200,{matches:await search.searchPassages(passages,query,stopOnClose(res))})
+   return json(200,{matches:await search.searchPassages(passages,query,stopOnClose(res),details===true)})
  }catch(e){return json(422,{error:e.message})}
 }
 // On-device models: install, download and status.
@@ -637,7 +670,7 @@ function runInBackground({json,data,action,teamOrigin}){
 }
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels,'/updates':changeUpdates,'/background':runInBackground}
 const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
- '/research':research,'/user-templates':userTemplates,'/catalog':communityCatalog,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
+ '/research':research,'/user-templates':userTemplates,'/catalog':communityCatalog,'/skill-link':skillLink,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Features that run on this computer, which the team edition refuses.
 // Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.
 const windowsOnly={'/device':'Use Studio on your computer for on-device models.','/imagegen':'Use Studio on your computer to create images locally.',
@@ -666,6 +699,7 @@ async function handle(req,res,teamOrigin){
    }
  }
  if(desktop&&!teamOrigin&&req.url==='/workspace'&&req.method==='POST')return saveWorkspace(c)
+ if(desktop&&!teamOrigin&&req.url==='/documents'&&req.method==='POST')return saveDocument(c)
  if(!Object.hasOwn(routes,req.url)||!security.sameOrigin(req,teamOrigin||'http://'+host))return json(403,{error:'Request denied'})
  if(teamOrigin&&windowsOnly[req.url])return json(403,{error:windowsOnly[req.url]})
  try{

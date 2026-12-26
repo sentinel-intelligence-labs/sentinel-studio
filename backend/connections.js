@@ -7,6 +7,7 @@ const {hostPattern,checkAddress}=require('./security')
 const {mcpCommandLine,mcpEnvironment}=require('../web/runtime/mcp-stdio')
 const {databaseTarget}=require('../web/runtime/database')
 const {accounts}=require('./accounts')
+const {mcpSignIn}=require('./mcp-signin')
 function connections(dir,keys,base=process.env){
  const file=path.join(dir,'connections.json')
  let data={hosts:[],headers:{},mcp:{},models:{},databases:{}}
@@ -17,7 +18,7 @@ function connections(dir,keys,base=process.env){
    fs.writeFileSync(file+'.tmp',JSON.stringify(data,null,1),{mode:0o600})
    fs.renameSync(file+'.tmp',file)
  }
- const account=accounts(data,keys,save)
+ const account=accounts(data,keys,save),signin=mcpSignIn(keys)
  function env(){
    const out={...base}
    const hosts=[...new Set([...(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean),...data.hosts])]
@@ -25,7 +26,7 @@ function connections(dir,keys,base=process.env){
    for(const p of ['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter']){const v=keys.get(p);if(v)out[providerKey(p)]=v}
    if(keys.get('Tavily'))out.TAVILY_API_KEY=keys.get('Tavily')
    if(keys.get('GitHub'))out.GITHUB_TOKEN=keys.get('GitHub')
-   // IMAP mailboxes of email triggers, saved in Deploy → Triggers.
+   // IMAP mailboxes of email triggers, saved in Deployments → Automations.
    for(const name of keys.list().filter(k=>k.startsWith('imap:')))out['WATCH_'+name.slice(5)+'_IMAP']=keys.get(name)
    // Chat apps that connect out from this computer.
    for(const [name,k] of [['Telegram','TELEGRAM_BOT_TOKEN'],['Slack bot','SLACK_BOT_TOKEN'],['Slack app','SLACK_APP_TOKEN']])if(keys.get(name))out[k]=keys.get(name)
@@ -42,6 +43,8 @@ function connections(dir,keys,base=process.env){
      }else{
        out['STUDIO_MCP_SERVER_'+id+'_URL']=s.url
        if(keys.get('mcp:'+id))out['STUDIO_MCP_SERVER_'+id+'_TOKEN']=keys.get('mcp:'+id)
+       // A sign-in replaces a pasted token.
+       Object.assign(out,signin.env(id))
      }
    }
    // Custom model endpoints: the same CUSTOM_NAME_URL and CUSTOM_NAME_KEY a server package reads.
@@ -59,7 +62,7 @@ function connections(dir,keys,base=process.env){
  }
  function summary(){
    return {hosts:data.hosts,credentials:keys.list().filter(k=>k.startsWith('conn:')).map(k=>({name:k.slice(5),header:data.headers[k.slice(5)]||''})),serverHosts:(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim()).filter(Boolean),
-     mcp:Object.entries(data.mcp||{}).map(([name,s])=>s.command?{name,command:s.command,env:!!keys.get('mcpenv:'+name)}:{name,url:s.url,token:!!keys.get('mcp:'+name)}),
+     mcp:Object.entries(data.mcp||{}).map(([name,s])=>s.command?{name,command:s.command,env:!!keys.get('mcpenv:'+name)}:{name,url:s.url,token:!!keys.get('mcp:'+name),signedIn:signin.signedIn(name)}),
      serverMcp:[...new Set(Object.keys(base).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))],
      models:Object.entries(data.models||{}).map(([name,s])=>({name,url:s.url,key:!!keys.get('model:'+name)})),
      serverModels:customServers(base),
@@ -98,7 +101,18 @@ function connections(dir,keys,base=process.env){
      if(keys.get('mcpenv:'+name))await keys.change('forget','mcpenv:'+name)
      data.mcp[name]={url:url.href};save();return summary()
    }
+   // Sign in to a server at an address (saved first when given). Returns the sign-in page to open, if it needs one.
+   if(action==='mcp-signin'){
+     if(body.url!==undefined)await change({action:'mcp-save',name,url:body.url})
+     const s=data.mcp[name]
+     if(!s?.url)throw Error('Add the MCP server’s address first.')
+     const result=await signin.start(name,s.url,body.redirect,{clientId:body.clientId,clientSecret:body.clientSecret})
+     return {...summary(),...result}
+   }
+   if(action==='mcp-signout'){await signin.forget(name);return summary()}
+   if(action==='mcp-copy')return {settings:signin.serverSettings(name)}
    if(action==='mcp-forget'){
+     await signin.forget(name)
      if(keys.get('mcp:'+name))await keys.change('forget','mcp:'+name)
      if(keys.get('mcpenv:'+name))await keys.change('forget','mcpenv:'+name)
      delete data.mcp[name];save();return summary()
@@ -145,7 +159,7 @@ function connections(dir,keys,base=process.env){
    }
    throw Error('Unknown connection action.')
  }
- return {env,change,summary,finishSignIn:account.finish,accountStore:account.store}
+ return {env,change,summary,finishSignIn:async(params,signal)=>await signin.finish(params,signal)||account.finish(params,signal),accountStore:account.store}
 }
 // Custom model endpoints set in the server environment (CUSTOM_NAME_URL).
 function customServers(env){return Object.keys(env).map(k=>k.match(/^CUSTOM_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}

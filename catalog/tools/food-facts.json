@@ -1,0 +1,35 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Food facts",
+ "description": "Looks up a food product by its barcode in Open Food Facts: name, brand, ingredients, allergens, Nutri-Score and nutrition per 100 g. Use it when the user gives a barcode or asks what is in a product.",
+ "author": "Sentinel Studio",
+ "category": "Data",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.food-facts",
+   "name": "Food facts",
+   "version": "1.0",
+   "description": "Looks up a food product by its barcode in Open Food Facts: name, brand, ingredients, allergens, Nutri-Score and nutrition per 100 g. Use it when the user gives a barcode or asks what is in a product.",
+   "summary": "Reads Open Food Facts, a free, open database of food products. Approve world.openfoodfacts.org in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "barcode": {
+      "type": "string",
+      "description": "The barcode digits (EAN or UPC), such as 737628064502"
+     }
+    },
+    "required": [
+     "barcode"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://world.openfoodfacts.org/api/v2/product/{{barcode}}.json?fields=product_name,brands,quantity,ingredients_text,allergens_tags,nutriscore_grade,nutriments",
+    "pick": "product"
+   }
+  }
+ ]
+}

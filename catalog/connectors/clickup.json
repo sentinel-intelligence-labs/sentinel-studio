@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.clickup/mcp",
+ "title": "ClickUp",
+ "description": "Tasks, lists, docs and comments in ClickUp.",
+ "version": "1.0.0",
+ "websiteUrl": "https://clickup.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.clickup.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Project management"
+  }
+ }
+}

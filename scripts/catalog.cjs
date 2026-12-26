@@ -1,4 +1,4 @@
-// Builds catalog/index.json from the files in catalog/templates, catalog/tools and catalog/skills, so a contributor
+// Builds catalog/index.json from the files in catalog/templates, catalog/tools, catalog/skills and catalog/connectors, so a contributor
 // only adds a file. Each entry gets the file's name, description and SHA-256; entries for files outside those folders
 // (such as ../examples/…) are kept and their hashes refreshed. Every file is checked as Studio checks it.
 //   node scripts/catalog.cjs           rebuild index.json
@@ -8,6 +8,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const root=path.join(__dirname,'..'),dir=path.join(root,'catalog'),indexFile=path.join(dir,'index.json')
 const createWorkflow=require('../web/runtime/engine')
 const {checkTemplate}=require('../backend/templates')
+const {checkConnector}=require('../backend/catalog')
 const check=process.argv.includes('--check')
 const old=fs.existsSync(indexFile)?JSON.parse(fs.readFileSync(indexFile,'utf8')):{studioCatalog:1,items:[]}
 const byUrl=new Map(old.items.map(i=>[i.url,i]))
@@ -42,6 +43,10 @@ function describe(kind,file,data){
    const tools=list.map(t=>createWorkflow.toolManifest(t))
    Object.assign(entry,{name:short(c.name,80)||tools.map(t=>t.name).join(' and ').slice(0,80),description:short(c.description,300)||short(tools[0].summary||tools[0].description,300),author:short(c.author,80)||'Sentinel Studio'})
    if(c.category)entry.category=short(c.category,40)
+ }else if(kind==='connector'){
+   const c=checkConnector(JSON.parse(text))
+   Object.assign(entry,{name:c.title,description:c.description,author:short(c.author,80)||'Sentinel Studio'})
+   if(c.category)entry.category=c.category
  }else{
    const fm=frontMatter(text)
    if(!fm.name||!fm.description)throw Error('needs front matter with name and description, as SKILL.md files have.')
@@ -53,7 +58,7 @@ function describe(kind,file,data){
  if(!entry.description)throw Error('needs a description.')
  return entry
 }
-for(const [kind,folder,ext] of [['template','templates','.json'],['tool','tools','.json'],['skill','skills','.md']]){
+for(const [kind,folder,ext] of [['template','templates','.json'],['tool','tools','.json'],['skill','skills','.md'],['connector','connectors','.json']]){
  const where=path.join(dir,folder)
  for(const name of fs.existsSync(where)?fs.readdirSync(where).filter(f=>!f.startsWith('.')).sort():[]){
    const file=path.join(where,name)

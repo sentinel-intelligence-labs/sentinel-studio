@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.miro/mcp",
+ "title": "Miro",
+ "description": "Read and add to Miro boards.",
+ "version": "1.0.0",
+ "websiteUrl": "https://miro.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.miro.com/"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Design"
+  }
+ }
+}

@@ -240,7 +240,11 @@ function agentReply(message,usage){
    return {id:String(c.id||'call_'+i),name:c.function.name,input,...(invalid?{invalid:true}:{})}
  })
  // Only fields every OpenAI-compatible service accepts back. Tool calls stay whole, with Gemini's thought signatures.
- const raw={role:'assistant',content:text||null,...(message.tool_calls?.length?{tool_calls:message.tool_calls}:{})}
+ // Inputs that are not strict JSON, such as a regular expression's \d that llama.cpp passes through from Gemma, are
+ // sent back as the JSON they were read as: llama.cpp rejects every later request whose history holds them.
+ const strict=a=>{if(typeof a!=='string')return false;try{JSON.parse(a);return true}catch{return false}}
+ const tool_calls=message.tool_calls?.map(c=>!c?.function||strict(c.function.arguments)?c:{...c,function:{...c.function,arguments:JSON.stringify(toolInput(typeof c.function.arguments==='string'?c.function.arguments:'')||(typeof c.function.arguments==='object'&&c.function.arguments)||{})}})
+ const raw={role:'assistant',content:text||null,...(tool_calls?.length?{tool_calls}:{})}
  return {text,calls,raw,usage}
 }
 // A cloud model's context window in tokens, by provider and model.
@@ -251,11 +255,22 @@ function agentTools(r){return (r.tools||[]).map(t=>({name:t.name,description:t.d
 // A streamed reply (server-sent events) put back together as the message a plain reply has, while onTokens hears
 // about how many tokens have arrived (about four characters each) for "Thinking (N tokens)".
 // onText hears each part of the answer text as it arrives.
-async function streamedReply(response,onTokens,format,{onText}={}){
- let buffer='',chars=0
- const count=text=>{if(text){chars+=String(text).length;onTokens?.(Math.ceil(chars/4))}}
+// With loops, a reply that has turned into the same text over and over is stopped: without an output limit a
+// small model in such a loop would otherwise write until its whole context is full.
+const repeatSpan=2000,repeatMessage='The model repeated the same text over and over, so its reply was stopped.'
+// The last 2,000 characters are one piece of up to 500 characters, repeated at least four times.
+const repeating=t=>{for(let p=1;p<=500;p++)if(t.slice(p)===t.slice(0,t.length-p))return true;return false}
+async function streamedReply(response,onTokens,format,{onText,loops}={}){
+ let buffer='',chars=0,recent='',checked=0
+ const count=text=>{
+   if(!text)return
+   chars+=String(text).length;onTokens?.(Math.ceil(chars/4))
+   if(!loops)return
+   recent=(recent+text).slice(-repeatSpan)
+   if(chars-checked>=500&&recent.length===repeatSpan){checked=chars;if(repeating(recent))throw Error(repeatMessage)}
+ }
  const blocks=[],message={role:'assistant',content:'',tool_calls:[]}
- let reasoning='',usage,finish,stop,done=false,anthropicUsage={}
+ let reasoning='',usage,finish,stop,done=false,anthropicUsage={},timings
  const handle=data=>{
    if(format==='anthropic'){
      if(data.type==='error')throw providerError(data.error?.type==='overloaded_error'?529:500,data)
@@ -279,6 +294,8 @@ async function streamedReply(response,onTokens,format,{onText}={}){
    }
    if(data.error)throw providerError(502,data)
    if(data.usage)usage=data.usage
+   // llama.cpp's server adds how fast it read and wrote.
+   if(data.timings)timings=data.timings
    const choice=data.choices?.[0]
    if(!choice)return
    if(choice.finish_reason)finish=choice.finish_reason
@@ -311,7 +328,7 @@ async function streamedReply(response,onTokens,format,{onText}={}){
  if(!message.tool_calls.length)delete message.tool_calls
  if(!message.content&&message.tool_calls)message.content=null
  if(reasoning)message.reasoning_content=reasoning
- return {message,usage,finish}
+ return {message,usage,finish,...(timings?{timings}:{})}
 }
 // Providers whose streamed replies report token usage, so spending limits still work when the reply streams.
 function streams(provider){return ['Anthropic','OpenAI','DeepSeek','OpenRouter','On device','Custom'].includes(provider)}
@@ -370,4 +387,4 @@ function usageCost(provider,model,usage,prices){
  const cached=usage.cached||0
  return ((usage.input-cached)*p.input+cached*(p.cached??p.input)+usage.output*p.output)/1e6
 }
-if(typeof module!=='undefined')module.exports={providerKey,customModel,customEndpoint,claudeSchema,chatEndpoint,sizedForCost,providerError,claudeHeaders,compatibleRequest,outputLimit,postProvider,providerReply,chatCompletion,agentMessages,toolInput,textToolCalls,agentReply,contextTokens,agentTools,streamedReply,streams,agentTurn,listPrices,usageTokens,usageCost}
+if(typeof module!=='undefined')module.exports={repeating,providerKey,customModel,customEndpoint,claudeSchema,chatEndpoint,sizedForCost,providerError,claudeHeaders,compatibleRequest,outputLimit,postProvider,providerReply,chatCompletion,agentMessages,toolInput,textToolCalls,agentReply,contextTokens,agentTools,streamedReply,streams,agentTurn,listPrices,usageTokens,usageCost}

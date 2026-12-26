@@ -1,0 +1,48 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Unit converter",
+ "description": "Converts between units of length, mass, volume, area, speed, data size and temperature, including metric, US and UK units. Use it for exact conversions.",
+ "author": "Sentinel Studio",
+ "category": "Data",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.unit-converter",
+   "name": "Unit converter",
+   "version": "1.0",
+   "description": "Converts between units of length, mass, volume, area, speed, data size and temperature, including metric, US and UK units. Use it for exact conversions.",
+   "summary": "JavaScript code that runs in Studio's sandbox on this computer, without internet or access to your files.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "value": {
+      "type": "string",
+      "description": "The number to convert, such as 12.5"
+     },
+     "from": {
+      "type": "string",
+      "description": "The unit to convert from, such as km, lb, gal, F or MB"
+     },
+     "to": {
+      "type": "string",
+      "description": "The unit to convert to, such as mi, kg, l, C or GB"
+     }
+    },
+    "required": [
+     "value",
+     "from",
+     "to"
+    ]
+   },
+   "fields": [
+    "value",
+    "unit"
+   ],
+   "runs": {
+    "kind": "code",
+    "language": "JavaScript",
+    "source": "const {value, from, to} = JSON.parse(text)\nconst n = Number(String(value).replace(',', '.'))\nif (!isFinite(n)) throw Error('Give a number, such as 12.5')\nconst f = String(from).trim().toLowerCase(), t = String(to).trim().toLowerCase()\nconst groups = {\n length: {mm: 0.001, cm: 0.01, m: 1, km: 1000, in: 0.0254, inch: 0.0254, ft: 0.3048, foot: 0.3048, feet: 0.3048, yd: 0.9144, mi: 1609.344, mile: 1609.344, nmi: 1852},\n mass: {mg: 0.000001, g: 0.001, kg: 1, t: 1000, tonne: 1000, oz: 0.028349523125, lb: 0.45359237, st: 6.35029318},\n volume: {ml: 0.001, cl: 0.01, dl: 0.1, l: 1, m3: 1000, tsp: 0.00492892159375, tbsp: 0.01478676478125, cup: 0.2365882365, 'fl oz': 0.0295735295625, pt: 0.473176473, qt: 0.946352946, gal: 3.785411784, 'uk pt': 0.56826125, 'uk gal': 4.54609},\n area: {mm2: 1e-6, cm2: 1e-4, m2: 1, ha: 10000, km2: 1e6, ft2: 0.09290304, acre: 4046.8564224, mi2: 2589988.110336},\n speed: {'m/s': 1, 'km/h': 1 / 3.6, mph: 0.44704, knot: 0.514444444},\n data: {b: 1, kb: 1e3, mb: 1e6, gb: 1e9, tb: 1e12, kib: 1024, mib: 1048576, gib: 1073741824, tib: 1099511627776}\n}\nconst temps = {c: [1, 0], f: [5 / 9, -32], k: [1, -273.15]}\nlet result\nif (temps[f] && temps[t]) {\n const c = (n + temps[f][1]) * temps[f][0]\n result = t === 'c' ? c : t === 'f' ? c * 9 / 5 + 32 : c + 273.15\n} else {\n const group = Object.values(groups).find(g => g[f] !== undefined && g[t] !== undefined)\n if (!group) throw Error('Convert between units of the same kind, such as km and mi, kg and lb, l and gal, C and F. Not supported: ' + from + ' to ' + to)\n result = n * group[f] / group[t]\n}\nconst rounded = Number(result.toPrecision(10))\nprint(JSON.stringify({value: rounded, unit: to, text: n + ' ' + from + ' = ' + rounded + ' ' + to}))"
+   }
+  }
+ ]
+}

@@ -8,7 +8,7 @@
 // good copy is kept in the data folder, and the copy in the Studio download (catalog/) is used when neither is there.
 const crypto=require('node:crypto'),path=require('node:path')
 const defaultSource='https://raw.githubusercontent.com/sentinel-intelligence-labs/sentinel-studio/main/catalog/index.json'
-const kinds=['template','tool','skill']
+const kinds=['template','tool','skill','connector']
 const text=(v,most)=>typeof v==='string'?v.trim().slice(0,most):''
 const repoBase=defaultSource.replace(/catalog\/index\.json$/,'')
 // A template's name, description and category in other languages: {"zh":{"name":"…","description":"…"}}.
@@ -30,6 +30,23 @@ function checkSource(source){
  try{url=new URL(value)}catch{throw Error('Enter the catalog address, starting with https://.')}
  if(url.protocol!=='https:'||url.username||url.password||value.length>500)throw Error('Enter the catalog address, starting with https://.')
  return url.href
+}
+// A connector: an MCP server entry in the MCP Registry's server.json format, with one https streamable-http remote.
+// Returns what Studio uses from it: {name, title, description, url, website, category}.
+function checkConnector(c){
+ if(!c||typeof c!=='object'||Array.isArray(c))throw Error('is not a connector file.')
+ const title=text(c.title,80),description=text(c.description,300)
+ if(!/^[a-z0-9.-]+\/[a-z0-9._-]+$/i.test(String(c.name||''))||String(c.name).length>200)throw Error('needs a name such as com.example/server.')
+ if(!title)throw Error('needs a title.')
+ if(!description)throw Error('needs a description.')
+ const remote=Array.isArray(c.remotes)?c.remotes.find(r=>r&&r.type==='streamable-http'):null
+ let url
+ try{url=new URL(String(remote?.url||''))}catch{}
+ if(!url||url.protocol!=='https:'||url.username||url.password||/[{}]/.test(remote.url)||remote.url.length>500)throw Error('needs a streamable-http remote with an https address.')
+ let website=''
+ try{const w=new URL(String(c.websiteUrl||''));if(w.protocol==='https:')website=w.href}catch{}
+ const meta=c._meta?.['ai.sentinel-intelligence/studio']||{}
+ return {name:c.name,title,description,url:url.href,website,category:text(meta.category,40)}
 }
 function checkIndex(data,source){
  if(!data||data.studioCatalog!==1||!Array.isArray(data.items))throw Error('This address is not a Studio catalog.')
@@ -122,8 +139,11 @@ function catalog({read=(url,limit,signal)=>require('../web/runtime/web-tools').r
    keep(named,data)
    const body=data.toString('utf8')
    if(item.kind==='skill')return {item,content:body.replace(/^\uFEFF/,'')}
-   try{return {item,content:JSON.parse(body)}}catch{throw Error(item.name+' is not a valid '+item.kind+' file.')}
+   let content
+   try{content=JSON.parse(body)}catch{throw Error(item.name+' is not a valid '+item.kind+' file.')}
+   if(item.kind==='connector')try{checkConnector(content)}catch(e){throw Error(item.name+' '+e.message)}
+   return {item,content}
  }
  return {list,get}
 }
-module.exports={catalog,checkIndex,checkSource,defaultSource}
+module.exports={catalog,checkConnector,checkIndex,checkSource,defaultSource}

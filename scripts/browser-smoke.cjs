@@ -18,6 +18,9 @@ async function checkStudio(){
  await p.goto('http://127.0.0.1:'+(process.env.PORT||4180))
  const modal=async(id)=>{await c(id);await p.waitForSelector('#modal[open]');await c('#modal .close')}
 const menu=async(name,item)=>{await c('#menus button:has-text("'+name+'")');await c('#popup button:has-text("'+item+'")')}
+// Runs the tests in Test → Test cases, allowing online services when Studio asks.
+const runTests=async()=>{await c('#runTests');await p.waitForSelector('#testStatus:not(:has-text("Starting")), #modal[open]');if(await p.locator('#modal[open]:has-text("Run tests online?")').count())await c('#confirm');await p.waitForFunction(()=>!document.querySelector('#runTests')?.textContent.includes('Stop'))}
+const testSettings=async()=>{await c('#menus button:has-text("Settings")');await c('#popup button:has-text("Test settings")')}
 if(await p.isVisible('[data-setup="API"]')){
  // The first screen can take a while to settle on a cold machine, so its first click waits longer.
  await p.click('[data-setup="API"]',{timeout:30000})
@@ -43,7 +46,9 @@ if(await p.isVisible('#panel'))throw Error('The run panel should start closed')
 if(await p.locator('#library').isVisible()||!await p.locator('#settings').isVisible())throw Error('Agent settings should take the place of the components')
 await c('#settings .back')
 if(!await p.locator('#library').isVisible()||await p.locator('#settings').isVisible())throw Error('Back should return to the components')
-for(const id of ['#models','#security','#templates','#help'])await modal(id)
+for(const id of ['#models','#security'])await modal(id)
+assert.equal(await p.locator('#templates').count(),0)
+for(const [name,item] of [['File','New from template'],['Help','Quick start']]){await menu(name,item);await p.waitForSelector('#modal[open]');await c('#modal .close')}
 await menu('Settings','Project resources');await c('#modal .close')
 await c('#inspect')
 // Repeat and failures: the settings change the agent and show their extra fields.
@@ -83,8 +88,7 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  assert.ok(await p.isVisible('#side #settings'))
  assert.equal(await width('#side'),left)
  const expand='button[aria-label="Expand Instructions"]'
- await c(expand);await f('#expandedText','Use the attached handbook.');await c('#confirm')
- await c(expand);await f('#expandedText','discard');await c('#cancel')
+ await c(expand);await f('#expandedText','Use the attached handbook.');await c('#modal .close')
  assert.equal(await p.inputValue('[data-key=instructions]'),'Use the attached handbook.')
  await menu('View','Find a block');await f('#blockSearch','Chat output');await p.keyboard.press('Enter')
  assert.equal(await txt('#scale'),'100%')
@@ -102,9 +106,11 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  assert.equal(await width('#panel'),original+180)
  await p.locator('#rightResize').press('ArrowRight')
  assert.equal(await width('#panel'),original+164)
- // The settings icon by Send opens the test questions and call caps that deployments check.
- await c('#testSettings')
- assert.ok(await p.isVisible('#panel [data-cap=models]'))
+ // Test cases runs the test questions; Test settings holds them and the call caps.
+ await c('.testViews [data-view=cases]')
+ assert.ok(await p.isVisible('#runTests'));assert.equal(await p.locator('#panel [data-cap=models]').count(),0)
+ assert.equal(await p.isVisible('#query'),false)
+ await c('.testViews [data-view=chat]')
  await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#deploySetup')
  await c('.panelTabs button:has-text("Test")')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
@@ -129,15 +135,14 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  console.log('Panel resizing, prompt editing and test drafts OK')
 }
 assert.equal(await p.locator('#tryAgent').count(),0)
-await c('#newTab');await c('#startAgent');await c('#tabs .tab:first-child button:last-child');assert.ok(await p.isVisible('#duplicateNode'))
+await c('#newTab');await c('#startAgent');await c('#tabs .tab:first-child button:last-child');assert.ok(await p.isVisible('.node.selected .nodeDelete'))
 await menu('File','Duplicate');await menu('View','Next tab');await menu('View','Close tab');await menu('File','Blank canvas');assert.equal(await p.isVisible('#modal'),false)
 await c('#startAgent');await c('#collapse');await c('#openLibrary')
 for(const id of ['#plus','#minus','#scale','#layout','#fit','#note','#undo','#redo'])await c(id)
 console.log('nav OK')
-if(!await p.isVisible('[data-type=skill]'))await c('#viewMode')
 for(const type of ['tool','skill','function'])await modal('[data-type='+type+']')
 for(const type of ['agent','knowledge','memory','input','output','decision','approval']){
- await c('[data-type='+type+']');await c('#deleteNode');await c('#undo');await c('#redo')
+ await c('[data-type='+type+']');await c('.node.selected .nodeDelete');await c('#undo');await c('#redo')
 }
 // Tool plugins: import the example pack, place a tool and try it.
 await c('[data-type=tool]');await p.setInputFiles('#toolFile',require('node:path').resolve('examples/Tool-pack-example.json'))
@@ -146,7 +151,9 @@ await c('#pluginSettings summary');await f('[data-try="net"]','15');await c('#tr
 await p.waitForFunction(()=>/including/.test(document.querySelector('#tryResult')?.textContent||''))
 assert.equal(await txt('#tryResult'),'18.00 including 20% VAT')
 console.log('blocks OK')
-for(const [name,items] of Object.entries({File:['Rename','New agent from SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Tests','Models','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
+// File → Rename edits the tab name in place, as a double-click on the tab does; Escape keeps the name.
+await menu('File','Rename');await p.waitForSelector('.tab.current input');await p.keyboard.press('Escape');assert.equal(await p.locator('.tab.current input').count(),0)
+for(const [name,items] of Object.entries({File:['New agent from SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Test settings','Models','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
  for(const item of items){await menu(name,item);await c('#modal .close')}
 }
 // The chat page design saves as you type: one suggested question, no colour and no Save button.
@@ -222,7 +229,7 @@ console.log('menus OK')
 // The logo returns to the project library.
 await c('main .brand:visible');await p.waitForSelector('#home:not([hidden])');await c('#resumeProject')
 await c('main .brand:visible');await c('#resumeProject')
-for(let i=0;i<4;i++){await c('#templates');await c('[data-ready="'+i+'"]');if(i===0)await c('#confirm');await p.waitForSelector('.node.agent')
+for(let i=0;i<4;i++){await menu('File','New from template');await c('[data-ready="'+i+'"]');if(i===0)await c('#confirm');await p.waitForSelector('.node.agent')
  // Ready-to-use templates open with the chat and the sample question filled in.
  assert.ok((await p.inputValue('#query')).length>5)
  // The autonomous general assistant and data analyst can take attached files.
@@ -230,7 +237,7 @@ for(let i=0;i<4;i++){await c('#templates');await c('[data-ready="'+i+'"]');if(i=
  if(await p.isVisible('#panel .close'))await c('#panel .close')}
 console.log('ready templates OK')
 // Studio's built-in examples open from the Library, reached from Explore templates.
-const openBuiltin=async id=>{await c('#templates');await c('#libraryTemplates');await c('[data-entry="'+id+'"]');await c('#libraryMain')}
+const openBuiltin=async id=>{await menu('File','New from template');await c('#libraryTemplates');await c('[data-entry="'+id+'"]');await c('#libraryMain')}
 for(let i=0;i<6;i++){await openBuiltin('builtin:kit:'+i)
  // The research desk (0) opens as a full-screen chat that covers its agents until Edit workflow.
  await p.waitForSelector(i===0?'#query':'.node.agent');// Deploy opens in the run panel; the research desk has its own Deploy button.
@@ -239,7 +246,7 @@ for(let i=0;i<6;i++){await openBuiltin('builtin:kit:'+i)
  if(i===0){await c('#run');await c('#editDesk');await p.waitForSelector('.node.agent')}}
 console.log('business OK',errors)
 // The catalog's templates open from the Library, reached from Explore templates.
-const openTemplates=async()=>{await c('#templates');await c('#libraryTemplates');await p.waitForSelector('[data-entry^="catalog:"]')}
+const openTemplates=async()=>{await menu('File','New from template');await c('#libraryTemplates');await p.waitForSelector('[data-entry^="catalog:"]')}
 await openTemplates();const everyday=await p.locator('[data-entry^="catalog:"]').count()
 assert.ok(everyday>=9)
 for(let i=0;i<everyday;i++){
@@ -289,7 +296,7 @@ for(const id of starters){
 console.log('starter templates OK',count)
 await menu('File','Blank canvas');await c('#startAgent')
 await c('#run');await c('#back')
-await c('#openAdvanced');await f('#modal #detailRole','Customer success');await c('#modal .close');await c('#setModel');await c('[data-mode="API"]')
+await f('#detailRole','Customer success');await c('#openAdvanced');await c('#modal .close');await c('#setModel');await c('[data-mode="API"]')
 assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','Local models','API'])
 assert.deepEqual(await p.locator('#apiProvider option').evaluateAll(options=>options.map(o=>o.value)),['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Custom'])
 await p.selectOption('#apiProvider','Gemini')
@@ -312,11 +319,11 @@ await c('#openAdvanced');await f('#modal [data-key="systemPrompt"]','Be concise.
 await f('#modal [data-key="temperature"]','0.3');assert.ok(await p.isHidden('#modal #namedFields'));await c('#modal #promptPreview')
 assert.ok((await txt('#modal #promptText')).includes('Mandatory rules for every reply:\nBe concise.'))
 await f('#modal [data-key="systemPrompt"]','Be brief.');assert.ok((await txt('#modal #promptText')).includes('Be brief.'));await c('#modal .close')
-await c('[data-create="knowledge"]');await f('[data-key="value"]','Refunds within 30 days.');await c('#saveBlock');await c('#settings .linked');await c('#duplicateNode');assert.equal(await p.locator('.node.knowledge').count(),2)
+await c('[data-create="knowledge"]');await f('[data-key="value"]','Refunds within 30 days.');assert.ok(await p.isVisible('#addFiles'));assert.equal(await p.locator('#ocrLanguage').count(),0);await f('#searchTerms','refunds');await p.press('#searchTerms','Enter');await p.waitForSelector('#searchHits .searchHit');assert.equal(await p.locator('#saveBlock').count(),0);await c('#settings .linked');await p.keyboard.press('Control+c');await p.keyboard.press('Control+v');assert.equal(await p.locator('.node.knowledge').count(),2)
 await c('#undo');assert.equal(await p.locator('.node.knowledge').count(),1)
 await f('#filter','Wikipedia');assert.ok(await p.isVisible('[data-type=tool]'));await f('#filter','')
-await p.locator('.tab.current button').first().dblclick();await f('#rename','Support');await c('#confirm')
-await c('#newTab');await c('#startAgent');await c('#browseResources');await c('#resourceHub button:has-text("Attach copy")')
+await p.locator('.tab.current button').first().dblclick();await p.fill('.tab.current input','Support');await p.keyboard.press('Enter')
+await c('.node.knowledge');await p.keyboard.press('Control+c');await c('#newTab');await c('#startAgent');await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='agent').id));await p.keyboard.press('Control+v');assert.equal(await p.evaluate(()=>graph.edges.some(([a,b])=>graph.nodes.find(n=>n.id===a)?.type==='knowledge'&&graph.nodes.find(n=>n.id===b)?.type==='agent')),true)
 await c('#run');await f('#query','Refunds');await c('#send')
 await p.waitForFunction(()=>document.querySelector('#chat')?.innerText.includes('30 days'))
 assert.ok(await p.isVisible('button[aria-label="Copy response"]'))
@@ -326,43 +333,39 @@ await c('.runActivity>summary');await c('.actStep>summary');await p.waitForSelec
 console.log('advanced and local run OK')
 await c('#panel .close')
 await c('#run');await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#releaseTarget')
-// Schedules: add one, save it with the project, then remove it again.
-await c('#scheduleBox summary');await c('#scheduleBox [data-add]')
-await f('#scheduleBox [data-k="message"]','Brief me');await p.selectOption('#scheduleBox [data-k="every"]','week')
-await p.selectOption('#scheduleBox [data-k="day"]','5');await c('#scheduleBox [data-save]')
-assert.match(await txt('#scheduleBox .scheduleStatus'),/Saved/)
+// On this computer, schedules, triggers and chat apps are set in Deployments; Deploy has them for server packages.
+assert.equal(await p.isVisible('#runWays'),false);assert.equal(await p.locator('#panel .readiness').count(),0)
+await c('#fresh')
+// Automations for a server package: add a schedule, an email trigger and Telegram from one menu, saved with the project.
+const addAuto=async(where,title)=>{await c(where+' [data-add]');await c('#popup button:text-is("'+title+'")')}
+await addAuto('#runWays','Schedule')
+await f('#runWays .autoRow [data-k="message"]','Brief me');await p.selectOption('#runWays .autoRow [data-k="every"]','week')
+await p.selectOption('#runWays .autoRow [data-k="day"]','5');await c('#runWays .autoRow [data-save]')
+assert.match(await txt('#runWays .scheduleStatus'),/Saved/)
 assert.deepEqual(await p.evaluate(()=>graph.schedules),[{name:'Schedule 1',every:'week',message:'Brief me',at:'08:00',day:5}])
-await c('#scheduleBox [data-remove="0"]');await c('#scheduleBox [data-save]')
-assert.equal(await p.evaluate(()=>graph.schedules),undefined)
-await c('#scheduleBox summary')
-// Triggers: add an email trigger, save it with the project, then remove it again.
-await c('#triggerBox summary');await c('#triggerBox [data-add]')
-await p.selectOption('#triggerBox [data-k="kind"]','email');await p.selectOption('#triggerBox [data-k="service"]','imap')
-assert.ok(await p.locator('#triggerBox').evaluate(b=>/WATCH_NEW_EMAIL_IMAP/.test(b.textContent)))
-await p.selectOption('#triggerBox [data-k="service"]','google');await f('#triggerBox [data-k="words"]','invoice')
-await c('#triggerBox [data-save]')
-assert.match(await txt('#triggerBox .scheduleStatus'),/Saved|approve/)
-if(/Saved/.test(await txt('#triggerBox .scheduleStatus'))){
- assert.deepEqual(await p.evaluate(()=>graph.triggers.map(t=>[t.name,t.kind,t.service,t.words])),[['New email','email','google','invoice']])
- await c('#triggerBox [data-remove="0"]');await c('#triggerBox [data-save]')
- assert.equal(await p.evaluate(()=>graph.triggers),undefined)
-}
-await c('#triggerBox summary')
-// Chat apps: add Telegram for two people, save it with the project, then remove it again.
-await c('#channelBox summary');await c('#channelBox [data-add]')
-await f('#channelBox [data-k="users"]','123, @alice');await c('#channelBox [data-save]')
-assert.match(await txt('#channelBox .scheduleStatus'),/Saved/)
+assert.match(await txt('#runWays .autoRow summary'),/Every Friday at 08:00/)
+await addAuto('#runWays','New email')
+await p.selectOption('#runWays .autoRow[open] [data-k="service"]','imap')
+assert.ok(await p.locator('#runWays').evaluate(b=>/WATCH_NEW_EMAIL_IMAP/.test(b.textContent)))
+await p.selectOption('#runWays .autoRow[open] [data-k="service"]','google');await f('#runWays .autoRow[open] [data-k="words"]','invoice')
+await c('#runWays .autoRow[open] [data-save]')
+assert.match(await txt('#runWays .scheduleStatus'),/Saved|approve/)
+if(/Saved/.test(await txt('#runWays .scheduleStatus')))assert.deepEqual(await p.evaluate(()=>graph.triggers.map(t=>[t.name,t.kind,t.service,t.words])),[['New email','email','google','invoice']])
+await addAuto('#runWays','Telegram')
+await f('#runWays .autoRow[open] [data-k="users"]','123, @alice');await c('#runWays .autoRow[open] [data-save]')
+assert.match(await txt('#runWays .scheduleStatus'),/Saved/)
 assert.deepEqual(await p.evaluate(()=>graph.channels),[{kind:'telegram',users:['123','@alice']}])
-await c('#channelBox [data-remove="0"]');await c('#channelBox [data-save]')
-assert.equal(await p.evaluate(()=>graph.channels),undefined)
-await c('#channelBox summary')
+// Remove each again: open it, then Remove.
+while(await p.locator('#runWays .autoRow').count()){await c('#runWays .autoRow summary');await c('#runWays .autoRow[open] [data-remove]')}
+assert.deepEqual(await p.evaluate(()=>[graph.schedules,graph.triggers,graph.channels]),[undefined,undefined,undefined])
 await p.setViewportSize({width:1080,height:640})
 assert.ok(await p.locator('#deployAction').evaluate(b=>b.getBoundingClientRect().bottom<innerHeight))
 await p.setViewportSize({width:1440,height:900})
-await c('#testBeforeDeploy');await p.waitForSelector('.quickResult')
+assert.equal(await p.locator('#includes').count(),0);assert.match(await txt('#runWays'),/Nothing starts this agent/)
+await c('.panelTabs button:text-is("Test")');await c('.testViews [data-view=cases]');await runTests();await p.waitForSelector('#testResults details')
 await c('#configureTests');await f('[aria-label="Test input"]','Refunds');await p.selectOption('[aria-label="Check type"]','Contains');await f('[aria-label="Expected output"]','30 days')
-await c('#runTests');await p.waitForSelector('#testResults details')
-await c('#confirm');assert.match(await txt('#releaseCheck'),/1 passed/)
+await c('#modal .close');await runTests();assert.match(await txt('#testStatus'),/1 passed/)
+await c('.panelTabs button:has-text("Deploy")')
 await c('#existing');await f('#deployUrl','http://invalid.example');await c('#deployAction');assert.match(await txt('#deployStatus'),/HTTPS/)
 await c('#fresh')
 const packageEvent=p.waitForEvent('download');await c('#deployAction');assert.match((await packageEvent).suggestedFilename(),/-server.zip$/)
@@ -394,6 +397,15 @@ assert.ok(await p.isVisible('#panel [data-op="delete"]'))
 await c('#panel [data-op="share"]');await c('#panel [data-op="share"]');await p.waitForSelector('#panel [data-op="unshare"]')
 assert.equal(await p.locator('#panel .dmFeature.on').count(),1)
 await c('#panel [data-op="unshare"]');await c('#panel [data-op="unshare"]');await p.waitForSelector('#panel [data-op="share"]')
+// Schedules of a published agent: add one, it runs at once; remove it again. Server-only chat apps are not offered.
+await addAuto('#panel .dmRunWays','Schedule');await f('#panel .autoRow [data-k="message"]','Brief me')
+await c('#panel .autoRow [data-save]');await p.waitForFunction(()=>/Saved/.test(document.querySelector('#panel .dmRunWays .scheduleStatus').textContent))
+assert.match(await txt('#panel .autoRow summary'),/next/)
+await c('#panel .autoRow summary');await c('#panel .autoRow[open] [data-remove]');await p.waitForFunction(()=>/Removed/.test(document.querySelector('#panel .dmRunWays .scheduleStatus').textContent))
+// The webhook is one of them; WhatsApp and Teams need a server, so they are not offered here.
+await c('#panel .dmRunWays [data-add]');assert.deepEqual(await p.locator('#popup button').allTextContents(),['Schedule','New file in a folder','New email','Telegram','Slack','Webhook'])
+await c('#popup button:text-is("Webhook")');await p.waitForSelector('#panel .hookAddress')
+await c('#panel .autoRow[open] [data-remove]');await c('#panel .autoRow[open] [data-remove]');await p.waitForSelector('#panel .hookAddress',{state:'detached'})
 assert.ok(await p.locator('#panel .scroll').evaluate(m=>m.scrollWidth<=m.clientWidth))
 await c('#panel .close')
 await c('main .brand:visible')
@@ -437,7 +449,7 @@ await c('#confirm')
 await p.waitForSelector('#designPreview')
 await c('#confirm')
 await p.waitForSelector('#harness')
-assert.equal(await p.inputValue('#compareModel'),'@original')
+assert.equal(await p.locator('#compareModel').count(),0)
 assert.equal(await p.evaluate(()=>JSON.stringify(workspace.projects.find(p=>p.id===graph.revisedFrom))),original)
 assert.equal(designs,2)
 await c('#modal .close')
@@ -449,9 +461,9 @@ await p.setInputFiles('#apiSpec',{name:'catalog.json',mimeType:'application/json
 await p.waitForSelector('#apiPreview')
 assert.match(await txt('#apiPreview'),/products\/\{\{code\}\}/)
 await p.uncheck('#placeApi');await c('#confirm')
-await c('#templates');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
-// Running commands on the computer is a setting of its own, off until chosen.
-assert.equal(await p.isChecked('#useShell'),false)
+await menu('File','New from template');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
+// New autonomous agents start with commands on (each one still asks for approval) and delegation on.
+assert.equal(await p.isChecked('#useShell'),true)
 assert.ok(await p.isVisible('#specialistLimit'));await p.uncheck('#delegateTasks');assert.ok(await p.isHidden('#specialistLimit'));await p.check('#delegateTasks')
 // Working autonomously, the assistant starts without tool blocks and finds tools itself.
 assert.ok(await p.locator('#toolChoices').isHidden())
@@ -466,11 +478,11 @@ assert.equal(await p.evaluate(()=>graph.nodes.find(n=>n.type==='agent').toolMode
 await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='agent').id))
 assert.ok(await p.isVisible('#settings .autonomyBox #approvalMode'))
 await c('#editExtensions');await f('#autonomySteps','12');await p.uncheck('#useCode')
-await p.selectOption('#wheelMode','list');await f('#allowedWheels','humanize==4.12.3');await f('#skillUrls','Guide | https://example.org/SKILL.md')
+await p.selectOption('#wheelMode','list');await f('#allowedWheels','humanize==4.12.3')
 // The window saves as you go: no Save button, and an invalid value says why without being saved.
 assert.equal(await p.locator('#modal #confirm').count(),0)
-await f('#autonomySteps','99');assert.match(await txt('#extensionIssue'),/1 to 60/);await f('#autonomySteps','12');await c('#modal .close')
-assert.deepEqual(await p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');return [a.autonomySteps,a.code,a.extensions.packages,a.extensions.sources]}),['12',false,'humanize==4.12.3','Guide | https://example.org/SKILL.md'])
+await f('#autonomySteps','0');assert.match(await txt('#extensionIssue'),/whole number of steps/);await f('#autonomySteps','12');await c('#modal .close')
+assert.deepEqual(await p.evaluate(()=>{const a=graph.nodes.find(n=>n.type==='agent');return [a.autonomySteps,a.code,a.extensions.packages]}),['12',false,'humanize==4.12.3'])
 await c('#editExtensions');await f('#autonomySteps','40');await p.check('#useCode');await c('#modal .close')
 // Videos: tick them on the Chat output, choose Veo and pin a model, then untick them again.
 await p.evaluate(()=>show(graph.nodes.find(n=>n.type==='output').id))
@@ -485,7 +497,6 @@ await p.route('**/agent',async route=>{
  assert.ok(Array.isArray(r.blocks)&&r.blocks.some(b=>b.plugin?.name==='Catalog'),'connected tools travel with the task')
  assert.equal(r.extensions.specialists,3)
  assert.equal(r.extensions.packages,'humanize==4.12.3')
- assert.equal(r.extensions.sources,'Guide | https://example.org/SKILL.md')
  if(r.task==='Batch check'){
    assert.equal(r.toolLimit,1)
    assert.match(r.instructions,/Follow the test rules/)
@@ -530,14 +541,10 @@ await p.evaluate(()=>{
  graph.budget={tools:1}
  graph.testCases=[{input:'Batch check',match:'Contains',expected:'Made the file.'}]
 })
-await c('#menus button:has-text("Settings")');await c('#popup button:has-text("Tests & limits")');await p.check('#agreeTests');await c('#runTests')
-await p.waitForSelector('#testResults details')
+await c('#run');await c('.testViews [data-view=cases]');await runTests()
 assert.match(await txt('#testStatus'),/1 passed/)
 assert.match(await txt('#testResults'),/1 model calls.*1 tool calls/)
-await c('#modal .close')
-await c('#run');await c('.panelTabs button:has-text("Deploy")');await c('#testBeforeDeploy')
-await p.waitForSelector('.quickResult')
-assert.match(await txt('.quickResult'),/Pass/)
+assert.equal(await p.locator('#agreeTests').count(),0)
 await c('#panel .close')
 assert.ok(await p.evaluate(()=>workspace.withoutKeys.includes('Tavily')))
 await p.evaluate(()=>connections(null,'services'))

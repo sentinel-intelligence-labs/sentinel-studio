@@ -104,4 +104,26 @@ async function readPages(start,pages=1,signal,fetcher=fetch){
   return {files,skipped}
 }
 
-module.exports={readFolder,readPages,htmlText,limits}
+// The system's own folder picker, so nobody has to type a path: Windows Forms through PowerShell, AppleScript on
+// macOS, zenity or kdialog on Linux. Resolves to the chosen path, or null when the person cancels. Tests pass
+// their own programs as pickers.
+function pickFolder(signal,pickers){
+  const {execFile}=require('node:child_process')
+  const tools=pickers||(process.platform==='win32'?[['powershell.exe',['-NoProfile','-NonInteractive','-STA','-Command',
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;$o=New-Object System.Windows.Forms.Form -Property @{TopMost=$true};$d=New-Object System.Windows.Forms.FolderBrowserDialog;$d.ShowNewFolderButton=$false;if($d.ShowDialog($o) -eq 'OK'){[Console]::Out.Write($d.SelectedPath)}"]]]
+    :process.platform==='darwin'?[['/usr/bin/osascript',['-e','POSIX path of (choose folder)']]]
+    :[['zenity',['--file-selection','--directory']],['kdialog',['--getexistingdirectory']]])
+  const attempt=i=>new Promise((resolve,reject)=>{
+    if(i>=tools.length)return reject(Error('No folder picker on this computer. Type the folder path instead.'))
+    const [file,args]=tools[i]
+    execFile(file,args,{signal,windowsHide:false,timeout:600000,encoding:'utf8'},(e,out)=>{
+      const chosen=String(out||'').trim()
+      if(chosen)return resolve(chosen)
+      if(e?.code==='ENOENT')return resolve(attempt(i+1))
+      if(signal?.aborted)return reject(Error('Stopped.'))
+      resolve(null)
+    })
+  })
+  return attempt(0)
+}
+module.exports={readFolder,readPages,pickFolder,htmlText,limits}

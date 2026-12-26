@@ -54,6 +54,41 @@ test('desktop editor serves and saves the workspace from its data folder',async(
   assert.equal(next.studioDisk.workspace.projects[0].name,'Disk')
 })
 
+test('long documents are kept apart from the workspace file and put back when it loads',async()=>{
+  const start=await session(),long='Leave policy. '.repeat(3000)
+  const stored=await call('/documents',{body:long})
+  assert.equal(stored.status,200)
+  const {id}=JSON.parse(stored.text)
+  assert.equal(id,hash(long))
+  assert.equal(fs.readFileSync(path.join(dir,'documents',id+'.txt'),'utf8'),long)
+  const slim=JSON.stringify({projects:[{name:'Docs',nodes:[{id:1,type:'knowledge',name:'Handbook',valueRef:id}],edges:[]}],index:0,blocks:[{type:'knowledge',name:'Saved',valueRef:id}]})
+  // A save that names a document the folder does not have is refused, so Studio stores it again.
+  const unknown=await call('/workspace',{body:slim.replaceAll(id,'0'.repeat(64)),headers:{'if-match':start.studioDisk.version}})
+  assert.equal(unknown.status,422)
+  assert.deepEqual(JSON.parse(unknown.text).missing,['0'.repeat(64)])
+  const saved=await call('/workspace',{body:slim,headers:{'if-match':start.studioDisk.version}})
+  assert.equal(saved.status,200)
+  assert.ok(fs.statSync(path.join(dir,'workspace.json')).size<1000)
+  const next=await session()
+  assert.equal(next.studioDisk.workspace.projects[0].nodes[0].value,long)
+  assert.equal(next.studioDisk.workspace.projects[0].nodes[0].valueRef,undefined)
+  assert.equal(next.studioDisk.workspace.blocks[0].value,long)
+  // A document that is no longer named is removed once it is old; one still named stays.
+  const other=JSON.parse((await call('/documents',{body:'Old notes. '.repeat(3000)})).text).id
+  const old=new Date(Date.now()-3600000)
+  fs.utimesSync(path.join(dir,'documents',other+'.txt'),old,old)
+  fs.utimesSync(path.join(dir,'documents',id+'.txt'),old,old)
+  const again=await call('/workspace',{body:slim.replace('Docs','Docs 2'),headers:{'if-match':JSON.parse(saved.text).version}})
+  assert.equal(again.status,200)
+  assert.ok(fs.existsSync(path.join(dir,'documents',id+'.txt')))
+  assert.ok(!fs.existsSync(path.join(dir,'documents',other+'.txt')))
+  assert.equal((await call('/documents',{body:'x',headers:{origin:'https://example.org'}})).status,403)
+  // Without its document the block still opens, and says what is missing.
+  fs.rmSync(path.join(dir,'documents',id+'.txt'))
+  assert.match((await session()).studioDisk.workspace.projects[0].nodes[0].missing,/missing/)
+  fs.rmSync(path.join(dir,'workspace.json'));fs.rmSync(path.join(dir,'workspace.previous.json'))
+})
+
 test('a damaged workspace file blocks editing instead of being replaced',async()=>{
   fs.writeFileSync(path.join(dir,'workspace.json'),'{broken')
   const {studioDisk}=await session()

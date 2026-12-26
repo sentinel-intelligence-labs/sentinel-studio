@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.gitlab/mcp",
+ "title": "GitLab",
+ "description": "Projects, issues, merge requests and pipelines on GitLab.com.",
+ "version": "1.0.0",
+ "websiteUrl": "https://gitlab.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://gitlab.com/api/v4/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Developer"
+  }
+ }
+}

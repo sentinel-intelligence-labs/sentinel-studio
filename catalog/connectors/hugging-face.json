@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "co.huggingface/hf-mcp-server",
+ "title": "Hugging Face",
+ "description": "Search models, datasets, Spaces and papers on Hugging Face. No sign-in for public data.",
+ "version": "1.0.0",
+ "websiteUrl": "https://huggingface.co",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://huggingface.co/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Developer"
+  }
+ }
+}

@@ -111,6 +111,11 @@ test('editor server routes Claude requests and maps authentication failures',asy
   assert.equal(failed.status,502)
   assert.match(failed.data.error,/Authentication failed/)
   assert.ok(!failed.data.error.includes('private-data'))
+  // A retired model: only the replacement's ID from the provider's text is passed on.
+  t.mock.method(globalThis,'fetch',async()=>Response.json([{error:{code:404,message:'This model models/gemini-old is no longer available to new users private-data. Please update your code to use models/gemini-4-carbon for the latest features.',status:'NOT_FOUND'}}],{status:404}))
+  const retired=await send({...base,provider:'Gemini',model:'gemini-old',key:'k'})
+  assert.equal(retired.status,502)
+  assert.equal(retired.data.error,'Gemini (404) · gemini-old is unavailable for this request. Gemini suggests gemini-4-carbon. Choose it in Models.')
 })
 
 test('new providers map from model prefixes, count as cloud and declare server keys',()=>{
@@ -257,4 +262,13 @@ test('autonomous turns read streams like workflow calls: a cut-off stream fails,
   const reply=await agentTurn(turn,'k',AbortSignal.timeout(1000))
   assert.equal(reply.text,'Hi')
   assert.equal(reply.stop,'stop')
+})
+
+test('tool call inputs that are not strict JSON go back to the model as the JSON they were read as',()=>{
+ // llama.cpp can pass Gemma's \d through unescaped, then rejects every later request that holds it.
+ const {agentReply}=require('../web/runtime/remote')
+ const r=agentReply({role:'assistant',content:'',tool_calls:[{id:'c1',type:'function',function:{name:'run_python',arguments:'{"code":"re.findall(r\\"\\d\\", s)"}'}},{id:'c2',type:'function',function:{name:'list_files',arguments:'{}'}}]})
+ assert.equal(r.calls[0].input.code,'re.findall(r"\\d", s)')
+ assert.deepEqual(JSON.parse(r.raw.tool_calls[0].function.arguments),r.calls[0].input)
+ assert.equal(r.raw.tool_calls[1].function.arguments,'{}')
 })

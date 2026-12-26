@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.notion/mcp",
+ "title": "Notion",
+ "description": "Search, read and edit pages and databases in your Notion workspace.",
+ "version": "1.0.0",
+ "websiteUrl": "https://www.notion.so",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.notion.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Docs and notes"
+  }
+ }
+}

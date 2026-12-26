@@ -18,6 +18,26 @@
     "input": "How many days of annual leave do I get?",
     "match": "Contains",
     "expected": "25"
+   },
+   {
+    "input": "I’m sick today. What do I need to do?",
+    "match": "AI judge",
+    "expected": "Tell your manager before 10:00 on the first day, and from the fourth day upload a doctor’s note to the HR portal, citing the sick leave passage."
+   },
+   {
+    "input": "How much can I spend on meals on a business trip?",
+    "match": "AI judge",
+    "expected": "Up to €40 a day, with receipts submitted in the expenses app within 30 days."
+   },
+   {
+    "input": "I lost my laptop on the train. What should I do?",
+    "match": "AI judge",
+    "expected": "Report it to IT immediately on extension 4400."
+   },
+   {
+    "input": "Can I bring my dog to the office?",
+    "match": "AI judge",
+    "expected": "Says the handbook does not cover this and suggests asking HR, without guessing."
    }
   ]
  }

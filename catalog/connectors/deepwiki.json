@@ -1,0 +1,19 @@
+{
+ "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+ "name": "com.deepwiki/mcp",
+ "title": "DeepWiki",
+ "description": "Ask about any public GitHub repository’s code and documentation. No sign-in.",
+ "version": "1.0.0",
+ "websiteUrl": "https://deepwiki.com",
+ "remotes": [
+  {
+   "type": "streamable-http",
+   "url": "https://mcp.deepwiki.com/mcp"
+  }
+ ],
+ "_meta": {
+  "ai.sentinel-intelligence/studio": {
+   "category": "Developer"
+  }
+ }
+}

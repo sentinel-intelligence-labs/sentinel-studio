@@ -7,15 +7,13 @@ function renderTabs(){
  tabs.innerHTML=workspace.projects.map((g,i)=>`<div class="tab ${workspace.index===i?'current':''}"><button title="${esc(g.name)}">${icon('Workflow',15)}<span>${esc(g.name)}</span></button><button title="Close tab">${icon('X',13)}</button></div>`).join('')
  Array.from(tabs.children).forEach((el,i)=>{
    el.firstChild.onclick=()=>{if(i!==workspace.index)activate(i)}
-   el.firstChild.title=workspace.projects[i].name+' · Double-click to rename'
+   el.firstChild.title=editHint(workspace.projects[i].name,'name')
    el.firstChild.setAttribute('aria-current',i===workspace.index?'page':'false')
-   el.firstChild.ondblclick=rename
+   el.firstChild.ondblclick=()=>{if(i===workspace.index)rename()}
    el.lastChild.setAttribute('aria-label','Close '+workspace.projects[i].name+' tab')
    el.lastChild.onclick=()=>closeTab(i)
  })
  tabs.scrollLeft=previous
- viewToggle(simpleView())
- document.body.classList.toggle('simpleView',simpleView())
  document.title=graph.name+' · Sentinel Studio'
 }
 function stash(){
@@ -81,13 +79,15 @@ function closeTab(i){
  if(graph.placeholder)openHome()
  else toast('Reopen this tab from My projects')
 }
+// Rename the open project in its tab, the same way blocks are renamed on the canvas.
 function rename(){
- dialog('Rename project','<input aria-label="Project name" type="text" maxlength="64" id="rename" value="'+esc(graph.name)+'">','Save',()=>{
-   const name=$('rename').value.trim()
-   if(!name){$('rename').focus();return false}
-   checkpoint();graph.name=name;save()
- })
- $('rename').select()
+ const label=$('tabs').querySelector('.tab.current button:first-child')
+ if(!label)return
+ editInPlace(label,{value:graph.name,name:'Project name',maxLength:64,commit:raw=>{
+   const name=raw.trim()
+   if(!name||name===graph.name)return
+   checkpoint();graph.name=name;save();renderTabs()
+ }})
 }
 function download(name,content){
  const a=document.createElement('a')
@@ -142,7 +142,7 @@ async function adviseDevice(){
  try{
    const r=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'})})
    const data=r.ok?await r.json():null
-   if(data?.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended}
+   if(data?.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended,models:(data.models||[]).filter(m=>m.installed).map(m=>'device:'+m.id)}
    // The home page asked to connect a model before it knew one is installed here.
    if(deviceAdvice?.installed)$('setupCard')?.remove()
  }catch{}
@@ -186,6 +186,7 @@ function deepResearch(){
  const output=make('output',0,0,{name:'Report',value:'Research report'})
  g.nodes.push(input,planner,review,researcher,search,writer,output)
  g.edges.push([input.id,planner.id],[planner.id,review.id],[review.id,researcher.id],[input.id,researcher.id],[search.id,researcher.id],[researcher.id,writer.id],[input.id,writer.id],[review.id,writer.id],[writer.id,output.id])
+ g.testCases=readyCases('Deep research')
  return {graph:g,model}
 }
 // A Wikipedia-style article on the pattern of Stanford STORM (github.com/stanford-oval/storm): research the topic through
@@ -208,6 +209,7 @@ function wikiArticle(){
  const output=make('output',0,0,{name:'Article',value:'Wiki article'})
  g.nodes.push(input,research,search,outline,writer,output)
  g.edges.push([input.id,research.id],[search.id,research.id],[input.id,outline.id],[research.id,outline.id],[input.id,writer.id],[outline.id,writer.id],[research.id,writer.id],[writer.id,output.id])
+ g.testCases=readyCases('Wiki article')
  return {graph:g,model}
 }
 // A data analyst on the pattern of PandasAI (github.com/sinaptik-ai/pandas-ai): look at the tables, write pandas code
@@ -229,21 +231,135 @@ function dataAnalyst(){
  const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
  const g={id:crypto.randomUUID(),name:'Data analyst',sample:'Which category grew its revenue the most from 2024 to 2025? Show monthly revenue by category in a chart.',budget:{retries:1},nodes:[],edges:[]}
  const input=make('input',0,0,{name:'Question',value:'Ask about your data · attach CSV or Excel files with Attach'})
- const agent=make('agent',0,0,{name:'Data analyst',role:'Data analyst',model,toolMode:'Autonomous',autonomySteps:'15',code:true,extensions:{web:false},
+ const agent=make('agent',0,0,{name:'Data analyst',role:'Data analyst',model,toolMode:'Autonomous',autonomySteps:'15',code:true,extensions:{specialists:3,depth:1,packages:'',web:false,shell:true},
    instructions:'You answer questions about the user\u2019s data by writing and running Python.\nThe data: files the user attached are in data/; data that comes with this agent is in knowledge/. Use only this data.\n1. Load each file you need with pandas (read_csv, read_excel, read_json, read_parquet) and check its columns, types and a few rows, unless the task already shows them.\n2. Write one script that computes the answer with pandas: filter, group, join and sort in code, never by hand. Print the values the answer needs.\n3. If the script fails or the output looks wrong, read the error, fix the code and run it again.\n4. When a chart helps or is asked for, draw it with matplotlib with a title, axis labels and units, save it as a PNG and share it. Make value labels and tick formats match the numbers: a share of 0.968 is 96.8%, so multiply by 100 before adding a % sign.\n5. Reply with the answer first: the exact figure, or a short markdown table. Then say in one or two sentences how you got it (columns, filters, assumptions such as how you treated missing values). If the data cannot answer the question, say what is missing.'})
  const data=make('knowledge',0,0,{name:'sales.csv',value:sampleSales()})
  const output=make('output',0,0,{name:'Answer',value:'Answer with figures and charts'})
  g.nodes.push(input,agent,data,output)
  g.edges.push([input.id,agent.id],[data.id,agent.id],[agent.id,output.id])
+ g.testCases=readyCases('Data analyst')
  return {graph:g,model}
 }
+// Five test cases for each ready-made agent, so Test → Test cases has something to run from the start. AI judge
+// criteria say what a good answer must do; the Data analyst figures come from the sample sales table.
+const readyTests={
+ "General assistant": [
+  {
+   "input": "What is the sum of all prime numbers below 1,000?",
+   "match": "AI judge",
+   "expected": "Says 76,127, worked out with code rather than from memory."
+  },
+  {
+   "input": "Download the daily closing prices of Apple and Microsoft for the last month, calculate their correlation and make an Excel file with a chart.",
+   "match": "AI judge",
+   "expected": "Uses real downloaded prices for both companies, gives a correlation between -1 and 1, and shares an Excel file with a chart. Does not invent prices."
+  },
+  {
+   "input": "Who won the 2023 Booker Prize, and what is the winning novel called?",
+   "match": "AI judge",
+   "expected": "Paul Lynch, for Prophet Song, with a source."
+  },
+  {
+   "input": "Make a CSV file with the number of days in each month of 2027.",
+   "match": "AI judge",
+   "expected": "Shares a CSV file with 12 months, where February has 28 days."
+  },
+  {
+   "input": "Summarise the attached report in three bullet points.",
+   "match": "AI judge",
+   "expected": "Says no report is attached and asks for it. Does not invent a summary."
+  }
+ ],
+ "Deep research": [
+  {
+   "input": "Compare the origins and design goals of the Rust and Go programming languages.",
+   "match": "AI judge",
+   "expected": "A report that covers where each language came from (Rust at Mozilla, Go at Google) and their design goals (memory safety without a garbage collector for Rust; simplicity and fast builds for Go), with numbered sources."
+  },
+  {
+   "input": "What does recent research say about the health effects of intermittent fasting?",
+   "match": "AI judge",
+   "expected": "Covers effects on weight and metabolic health, notes the limits of the evidence or where studies disagree, and cites numbered sources."
+  },
+  {
+   "input": "How did the 2022 CHIPS and Science Act change semiconductor manufacturing investment in the United States?",
+   "match": "AI judge",
+   "expected": "Explains what the act funds (about 52 billion dollars for semiconductors), names major announced factory projects, and cites numbered sources."
+  },
+  {
+   "input": "Compare heat pumps and gas boilers for heating a home in northern Europe.",
+   "match": "AI judge",
+   "expected": "Compares running cost, upfront cost, emissions and performance in cold weather, with numbered sources."
+  },
+  {
+   "input": "What caused the Late Bronze Age collapse?",
+   "match": "AI judge",
+   "expected": "Presents several debated explanations, such as the Sea Peoples, drought, earthquakes and the breakdown of trade, as competing views, with numbered sources."
+  }
+ ],
+ "Wiki article": [
+  {
+   "input": "Solid-state battery",
+   "match": "AI judge",
+   "expected": "An encyclopedia-style article on how solid-state batteries work, their history, advantages and remaining challenges, with cited sources and a neutral tone."
+  },
+  {
+   "input": "Ada Lovelace",
+   "match": "AI judge",
+   "expected": "An article on her life and her work with Charles Babbage on the Analytical Engine, including her published notes with the first algorithm, with cited sources."
+  },
+  {
+   "input": "Great Barrier Reef",
+   "match": "AI judge",
+   "expected": "An article on its location, ecology, threats such as coral bleaching, and protection, with cited sources."
+  },
+  {
+   "input": "CRISPR gene editing",
+   "match": "AI judge",
+   "expected": "An article explaining how CRISPR-Cas9 works, its discovery (Doudna and Charpentier, Nobel Prize 2020), uses and the ethical debate, with cited sources."
+  },
+  {
+   "input": "Hanseatic League",
+   "match": "AI judge",
+   "expected": "An article on its origins, member cities such as Lübeck, its trade and its decline, with cited sources."
+  }
+ ],
+ "Data analyst": [
+  {
+   "input": "Which category grew its revenue the most from 2024 to 2025? Show monthly revenue by category in a chart.",
+   "match": "AI judge",
+   "expected": "Names Services as the largest increase in revenue (from 889,080 to 1,012,460), may add that Software grew fastest in percent (26.5%), and includes a chart of monthly revenue by category."
+  },
+  {
+   "input": "Which region had the highest revenue in 2025?",
+   "match": "AI judge",
+   "expected": "West, with 758,950."
+  },
+  {
+   "input": "What was the total revenue in 2025?",
+   "match": "AI judge",
+   "expected": "1,857,500."
+  },
+  {
+   "input": "Which month had the highest total revenue?",
+   "match": "AI judge",
+   "expected": "December 2025, with 172,190."
+  },
+  {
+   "input": "How did Hardware revenue change from 2024 to 2025?",
+   "match": "AI judge",
+   "expected": "It fell by about 4.8%, from 464,640 to 442,320."
+  }
+ ]
+}
+const readyCases=name=>(readyTests[name]||[]).map(c=>({...c}))
 // The autonomous general assistant, as the starter dialog makes it with its default settings.
 function generalAssistant(){
  const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
  const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
  const g=assistantFlow(model,[])
- g.id=crypto.randomUUID();g.sample=autonomousSample;g.budget={retries:1}
- Object.assign(g.nodes.find(n=>n.type==='agent'),{toolMode:'Autonomous',instructions:autonomousInstructions,extensions:{specialists:0,depth:1,packages:'',sources:'',github:false}})
+ g.id=crypto.randomUUID();g.sample=autonomousSample;g.budget={retries:1};g.testCases=readyCases('General assistant')
+ Object.assign(g.nodes.find(n=>n.type==='agent'),{toolMode:'Autonomous',instructions:autonomousInstructions,extensions:autonomousDefaults()})
  return {graph:g,model}
 }
 async function templates(){
@@ -399,15 +515,15 @@ const providerInfo={
 const serviceInfo={
  Tavily:{label:'Tavily API key',env:'TAVILY_API_KEY',link:'https://app.tavily.com/home',purpose:'Web search for agents and Web research',
    without:'Without a key, Studio searches DuckDuckGo and reads the pages itself. That works, but keyless searches are rate limited and may stop for a while.'},
- GitHub:{label:'GitHub token',env:'GITHUB_TOKEN',link:'https://github.com/settings/personal-access-tokens/new',purpose:'Finding skills in GitHub repositories',
-   without:'Without a token, GitHub allows 60 requests an hour from this computer. Skill searches stop until the limit resets. A fine-grained token with read access to public repositories is enough.'},
- // Chat apps (Deploy → Chat apps) for agents published on this computer.
+ GitHub:{label:'GitHub token',env:'GITHUB_TOKEN',link:'https://github.com/settings/personal-access-tokens/new',purpose:'Adding skills from GitHub links',
+   without:'Without a token, GitHub allows 60 requests an hour from this computer. A fine-grained token with read access to public repositories is enough.'},
+ // Chat apps (Deployments → Automations) for agents published on this computer.
  Telegram:{label:'Telegram bot token',env:'TELEGRAM_BOT_TOKEN',link:'https://t.me/BotFather',purpose:'Agents that answer in Telegram',
-   without:'Needed only for agents with Telegram in Deploy → Chat apps. Create a bot with @BotFather and paste its token.'},
+   without:'Needed only for agents with Telegram in Deployments → Automations. Create a bot with @BotFather and paste its token.'},
  'Slack bot':{label:'Slack bot token (xoxb-…)',env:'SLACK_BOT_TOKEN',link:'https://api.slack.com/apps',purpose:'Agents that answer in Slack',
-   without:'Needed only for agents with Slack in Deploy → Chat apps, with the Slack app token. Find it under OAuth & Permissions in your Slack app.'},
+   without:'Needed only for agents with Slack in Deployments → Automations, with the Slack app token. Find it under OAuth & Permissions in your Slack app.'},
  'Slack app':{label:'Slack app token (xapp-…)',env:'SLACK_APP_TOKEN',link:'https://api.slack.com/apps',purpose:'Slack Socket Mode, so no public address is needed',
-   without:'Needed only for agents with Slack in Deploy → Chat apps. Turn on Socket Mode in your Slack app and create an app-level token with connections:write.'}
+   without:'Needed only for agents with Slack in Deployments → Automations. Turn on Socket Mode in your Slack app and create an app-level token with connections:write.'}
 }
 // The services a workflow can use, including its library workflows.
 function servicesFor(g){
@@ -416,7 +532,6 @@ function servicesFor(g){
  for(const n of nodes){
    if(n.type==='agent'&&n.toolMode==='Autonomous'){
      if(n.extensions?.web!==false)out.add('Tavily')
-     if(n.extensions?.github||/github\.com/i.test(n.extensions?.sources||''))out.add('GitHub')
    }
    if(n.type==='tool'&&n.value==='Web research'&&n.searchProvider!=='Public sources')out.add('Tavily')
  }
@@ -513,8 +628,8 @@ function showAbilities(c,abilities){
  const kinds=[['images','Create images'],['video','Create videos'],...(c==='OpenAI'?[['speech','Speak answers']]:[])]
  box.hidden=!abilities
  if(!abilities)return
- box.innerHTML='<span>With this key:</span> '+kinds.map(([k,label])=>(abilities[k]?.length?icon('Check',13):icon('X',13))+'<span>'+label+'</span>').join(' · ')+
-   (abilities.video?.length?'':' <span>'+(c==='Gemini'?'Video needs a Google project with billing.':'Video needs a verified OpenAI organisation.')+'</span>')
+ box.innerHTML='<span>With this key:</span> '+kinds.map(([k,label])=>'<span class="ability">'+(abilities[k]?.length?icon('Check',13):icon('X',13))+label+'</span>').join(' · ')+
+   (abilities.video?.length?'':'. <span>'+(c==='Gemini'?'Video needs a Google project with billing.':'Video needs a verified OpenAI organisation.')+'</span>')
 }
 // The latest models: dated snapshots, previews and aliases are left out of the short list (Other model ID has them all).
 const latestModels=ids=>{
@@ -548,15 +663,18 @@ const contextChoices=[4096,8192,16384,32768,65536,131072,262144]
 const tokensLabel=n=>n>=1024?Math.round(n/1024)+'k':String(n)
 // Rough graphics memory a setup needs: the share of model weights on the GPU, the KV cache for every parallel request,
 // and working buffers. llama.cpp's automatic offload keeps layers on the processor when this does not fit.
-function setupMemory(m,s){
- const facts=m.facts||{},kv=(facts.kvPerToken||0)*s.context*s.parallel
+// Context memory: Automatic halves the KV cache (8-bit) only when full precision would not fit, as backend/local.js does.
+function setupMemory(m,s,free){
+ const facts=m.facts||{},full=(facts.kvPerToken||0)*s.context*s.parallel
  const share=s.device==='cpu'?0:s.layers==='auto'||s.layers==='all'?1:Math.min(1,Number(s.layers)/((facts.layers||32)+1))
- return {gpu:share?m.bytes*share+kv*share+400e6+s.context*s.parallel*3000:0,known:!!facts.kvPerToken,share}
+ const need=kv=>share?m.bytes*share+kv*share+400e6+s.context*s.parallel*3000:0
+ const small=s.device!=='cpu'&&(s.kv==='q8_0'||s.kv!=='f16'&&!!facts.kvPerToken&&free>0&&m.bytes+full+400e6+s.context*s.parallel*3000>free*0.9)
+ return {gpu:need(small?full/2:full),known:!!facts.kvPerToken,share,small}
 }
 function setupSummary(s,data){
  const device=s.device==='auto'?'Best GPU':s.device==='cpu'?'Processor only':s.device.replace(/^NVIDIA (GeForce )?|^AMD (Radeon )?/,'')
  const layers=s.device==='cpu'?'':s.layers==='auto'?' · auto offload':s.layers==='all'?' · all layers on GPU':' · '+s.layers+' GPU layers'
- return device+' · '+tokensLabel(s.context)+' context'+layers+(s.parallel>1?' · '+s.parallel+' at once':'')+(s.thinking?' · thinks first':'')
+ return device+' · '+tokensLabel(s.context)+' context'+layers+(s.parallel>1?' · '+s.parallel+' at once':'')+(s.kv==='q8_0'?' · 8-bit context memory':s.kv==='f16'?' · full-precision context memory':'')+(s.lookup?' · reuses text':'')+(s.thinking?' · thinks first':'')
 }
 async function deviceSetup(initial){
  const box=$('providerFields')
@@ -575,7 +693,7 @@ async function deviceSetup(initial){
    if(!visible())return
    try{
      data=await call(action,extra)
-     if(data.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended}
+     if(data.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended,models:(data.models||[]).filter(m=>m.installed).map(m=>'device:'+m.id)}
      if(!visible())return
      notice=''
      if(data.added){selectedId=data.added;draft=null;adding=false;sourceText='';reveal=true}
@@ -602,13 +720,13 @@ async function deviceSetup(initial){
    const gpus=data.devices||[]
    const best=gpus.find(d=>d.name===data.auto)
    const target=setup.device==='auto'?best:gpus.find(d=>d.name===setup.device)
-   const need=setupMemory(chosen,setup)
+   const need=setupMemory(chosen,setup,target?.free)
    const tight=target&&need.share&&need.gpu>target.free
    const ceiling=Math.min(chosen.facts?.trained||131072,262144)
    const contexts=[...new Set([...contextChoices.filter(n=>n<=ceiling),setup.context])].sort((a,b)=>a-b)
    const shortName=n=>n.replace(/^NVIDIA (GeForce )?|^AMD (Radeon )?|\(R\)|\(TM\)/g,'')
    const memory=`<p class="memory ${tight?'danger':''}">${setup.device==='cpu'?'Runs in system memory, without the graphics card.':
-         `Needs about ${sizeLabel(need.gpu)} of graphics memory${need.known?'':' (more for long contexts)'}${target?' · '+sizeLabel(target.free)+' free on '+esc(target.name):''}.`}
+         `Needs about ${sizeLabel(need.gpu)} of graphics memory${need.known?'':' (more for long contexts)'}${need.small&&setup.kv!=='q8_0'?' with 8-bit context memory':''}${target?' · '+sizeLabel(target.free)+' free on '+esc(target.name):''}.`}
          ${tight?(setup.layers==='auto'?' Automatic offload will keep some layers on the processor, which is slower.':' Lower the context or GPU layers, or choose Automatic.'):''}</p>`
    const scroll=info.querySelector('.deviceModels')?.scrollTop
    // Only installed models are listed, plus the one being set up and the one chosen: the model an agent or template
@@ -658,6 +776,8 @@ async function deviceSetup(initial){
            <option value="some" ${typeof draft.layers==='number'?'selected':''}>Set the number of layers</option></select></label>
          ${typeof draft.layers==='number'&&draft.device!=='cpu'?`<label class="field">GPU layers${chosen.facts?.layers?' (model has '+chosen.facts.layers+')':''}<input id="setupLayerCount" type="number" min="0" max="999" value="${draft.layers}"></label>`:''}
          <label class="field">Requests at once<select id="setupParallel">${[1,2,3,4].map(n=>`<option ${n===draft.parallel?'selected':''}>${n}</option>`).join('')}</select></label>
+         <label class="field">Context memory<select id="setupKv" ${draft.device==='cpu'?'disabled':''}><option value="auto">Automatic</option><option value="f16" ${draft.kv==='f16'?'selected':''}>Full precision</option><option value="q8_0" ${draft.kv==='q8_0'?'selected':''}>8-bit · half the memory</option></select></label>
+         <label class="check"><input type="checkbox" id="setupLookup" ${draft.lookup?'checked':''}><span>Reuse text from the conversation<small>Faster when answers repeat text from the message or documents, such as corrections, extraction and quotes.</small></span></label>
          ${chosen.reasons?`<label class="check"><input type="checkbox" id="setupThinking" ${draft.thinking?'checked':''}><span>Think before answering<small>Slower, but more accurate on hard, multi-step tasks. Off, the model answers straight away.</small></span></label>`:''}
          ${memory}
          <div class="row"><button id="saveSetup">${icon('Check',15)}Save setup</button><button id="closeSetup" class="ghost">Cancel</button>
@@ -671,7 +791,7 @@ async function deviceSetup(initial){
      ${notice?`<p class="danger" role="alert">${esc(notice)}</p>`:''}
      ${loading?`<p aria-live="polite">${esc(data.phase)} · ${Math.floor(100*data.done/data.total)}%</p>
        <progress value="${data.done}" max="${data.total}"></progress><button id="cancelDevice" class="outline">Cancel setup</button>`:
-       `<p class="${failed||!enough?'danger':''}">${failed?esc(data.error):active?'Ready · '+esc(data.device)+(data.layers&&data.device!=='CPU'?' · '+esc(data.layers):''):chosen.installed?'':!enough?'Free up disk space to continue.':chosen.source==='file'?'Studio needs its runtime ('+sizeLabel(chosen.remaining)+' from GitHub) before it can load this file.':'Downloads '+sizeLabel(chosen.remaining)+' from Hugging Face and any required runtime from GitHub.'}</p>
+       `<p class="${failed||!enough?'danger':''}">${failed?esc(data.error):active?'Ready · '+esc(data.device)+(data.layers&&data.device!=='CPU'?' · '+esc(data.layers):'')+(data.smallKv?' · 8-bit context memory':'')+(data.speeds?.[chosen.id+'|'+(current?.id||'')]?' · '+'{} tokens/s'.replace('{}',data.speeds[chosen.id+'|'+(current?.id||'')]):''):chosen.installed?'':!enough?'Free up disk space to continue.':chosen.source==='file'?'Studio needs its runtime ('+sizeLabel(chosen.remaining)+' from GitHub) before it can load this file.':'Downloads '+sizeLabel(chosen.remaining)+' from Hugging Face and any required runtime from GitHub.'}</p>
        ${!active?`<button id="prepareDevice" class="outline full" ${(!enough&&!chosen.installed)||draft?'disabled':''}>${icon(chosen.installed?'Play':'Download',16)}${chosen.installed?'Load and check device':'Download and set up'}</button>`:'<button id="releaseDevice" class="outline">Unload from memory</button>'}`}
      <details><summary>Storage and runtime</summary><p>llama.cpp with Vulkan. The model unloads after 10 idle minutes.${chosen.path?' Model file: '+esc(chosen.path)+'.':''} Files stay in <br>${esc(data.folder)}</p></details>
      <input type="hidden" id="modelName" value="${esc(chosen.id)}">`
@@ -682,10 +802,11 @@ async function deviceSetup(initial){
      const layers=$('setupLayers')?.value
      return {...draft,name:$('setupName').value,device:$('setupDevice').value,context:Number($('setupContext').value),
        layers:layers==='some'?Number($('setupLayerCount')?.value??chosen.facts?.layers??20):layers,parallel:Number($('setupParallel').value),
+       kv:$('setupKv').value==='auto'?undefined:$('setupKv').value,lookup:$('setupLookup').checked||undefined,
        ...($('setupThinking')?.checked?{thinking:true}:{thinking:undefined})}
    }
    info.querySelectorAll('[data-model]').forEach(b=>b.onclick=()=>{selectedId=b.dataset.model;draft=null;notice='';render()})
-   if(draft)for(const id of ['setupDevice','setupContext','setupLayers','setupParallel','setupThinking'])if($(id))$(id).onchange=()=>{draft=read();render()}
+   if(draft)for(const id of ['setupDevice','setupContext','setupLayers','setupParallel','setupKv','setupLookup','setupThinking'])if($(id))$(id).onchange=()=>{draft=read();render()}
    if($('setupLayerCount'))$('setupLayerCount').onchange=()=>{draft=read();render()}
    if($('setupName'))$('setupName').oninput=()=>{draft.name=$('setupName').value}
    $('setupPick').onchange=()=>{
@@ -1087,7 +1208,7 @@ const menus={
    ['Search','Find a block',findBlock],[()=>$('compactView').getAttribute('aria-pressed')==='true'?'Check':'Layers','Hide resources attached to agents',()=>$('compactView').click()],
    [()=>$('codeView').getAttribute('aria-pressed')==='true'?'Check':'Braces','Project as code',()=>$('codeView').click()],[()=>$('library').hidden?'PanelLeft':'Check','Components panel',toggleLibrary],'-',
    ['ChevronRight','Next tab',()=>activate((workspace.index+1)%sessions.length)],['X','Close tab',()=>closeTab(workspace.index)]],
- Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],['ShieldCheck','Permissions',security],'-',['CircleCheck','Tests & limits',openHarness],['BookOpen','Project resources',()=>{if(!busy)resourceBrowser(node(selected))}],['Folder','Storage & exports',storageInfo]],
+ Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],['ShieldCheck','Permissions',security],'-',['CircleCheck','Test settings',openHarness],['BookOpen','Project resources',()=>{if(!busy)resourceBrowser(node(selected))}],['Folder','Storage & exports',storageInfo]],
  Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips]]
 }
 menus.Settings.push('-',['Settings2','Language',languageSettings],['Moon','Appearance',appearanceSettings])
@@ -1231,7 +1352,6 @@ function initWorkspace(){
  }
  $('models').innerHTML=icon('BrainCircuit',17)+'<span>Models</span>'
  $('models').onclick=()=>modelLibrary()
- $('viewMode').onclick=()=>setView(!simpleView())
  $('models').title='Models and API keys';$('security').title='Permissions';$('security').setAttribute('aria-label','Permissions');$('run').title='Test the workflow, inspect runs and deploy it'
  $('newTab').innerHTML=icon('Plus',17);$('newTab').onclick=blankProject;configureNavigation()
  $('guide').innerHTML=icon('Sparkles',16)+'Quick start';$('guide').onclick=guide;$('guide').hidden=true
@@ -1293,34 +1413,22 @@ function autonomousServices(g){
 function testAutonomous(signal,counts={models:0},spend=costMeter(),activity){
  return (n,payload,event,run)=>requestAutonomous(n,payload,signal,{run,counts,spend,activity,testing:true})
 }
-async function openHarness(fromDeploy=false){
+// Test settings: the test questions and their checks, a comparison or skill improvement, and the limits every run
+// uses. Changes save as they are made; Test → Test cases runs them.
+async function openHarness(after){
  if(busy)return
- await askForServices(graph)
  const modelsUsed=[...new Set(graph.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>modelFor(n)).filter(m=>m!==models[0]))]
- const online=graph.nodes.filter(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(n.value)).map(n=>n.mcpName||n.value)
- const baseline=graph.revisedFrom&&workspace.projects.find(p=>p.id===graph.revisedFrom&&p!==graph)
- const baselineOnline=baseline?baseline.nodes.filter(n=>n.type==='tool'||['agent','decision'].includes(n.type)&&cloudModel(modelFor(n))).map(n=>n.type==='tool'?n.name:modelLabel(modelFor(n))):[]
- const external=[...new Set([...modelsUsed.filter(m=>provider(m)!=='On device').map(modelLabel),...online,...baselineOnline,...autonomousServices(graph),...autonomousServices(baseline)])]
  const cases=workflowDefaults(graph)
  const budget=graph.budget||{}
- dialog('Tests & limits · '+esc(graph.name),'<div id="harness"><div class="segments" role="tablist"><button type="button" role="tab" data-pane="tests" class="on" aria-selected="true">Tests</button><button type="button" role="tab" data-pane="limits" aria-selected="false">Limits</button></div><div data-pane-box="limits" hidden><p>Limits apply to every run, in tests and after deployment.</p>'+
+ dialog('Test settings · '+esc(graph.name),'<div id="harness"><div class="segments" role="tablist"><button type="button" role="tab" data-pane="tests" class="on" aria-selected="true">Tests</button><button type="button" role="tab" data-pane="limits" aria-selected="false">Limits</button></div><div data-pane-box="limits" hidden><p>Limits apply to every run, in tests and after deployment.</p>'+
    '<div class="hLimits">'+['models','tools'].map(k=>'<label class="field">'+(k==='models'?'Model calls':'Tool calls')+' per run<input type="number" min="0" max="500" id="cap'+k+'" value="'+esc(budget[k])+'" placeholder="No additional limit"></label>').join('')+'</div>'+
-   '<small>Leave blank for the defaults; 0 blocks calls.</small><details class="hAdvanced"><summary>Context, recovery and evaluation</summary><div class="hLimits"><label class="field">Context limit per call (characters)<input id="capcontext" type="number" min="100" max="75000" placeholder="Model default" value="'+esc(budget.context)+'"></label><label class="field">Additional model attempts<select id="capretries">'+[0,1,2].map(i=>'<option '+(budget.retries===i?'selected':'')+'>'+i+'</option>').join('')+'</select></label><label class="field">Target duration per test (seconds)<input id="timeGoal" type="number" min="1" max="600" value="'+esc(graph.evaluation?.seconds)+'" placeholder="No target"></label><label class="field">Cost per call for models without a known price ($)<input id="callPrice" type="number" min="0" step="any" value="'+esc(graph.evaluation?.price)+'" placeholder="Optional"></label></div><p>Calls over the context limit stop. Retries count toward the budget.</p></details></div><div data-pane-box="tests" id="testsPane"><p class="hint">Each test starts with fresh memory. Up to 200 cases; AI judge asks a model whether the answer meets the expectation.</p><div id="testRows"></div><div class="rowActions"><button class="outline" id="moreTests">+ Add case</button> <button class="outline" id="importChats" title="Import transcripts.jsonl downloaded from a deployed agent">Import chats</button><input type="file" id="chatFile" accept=".jsonl,.json,.txt" hidden> <button class="outline" id="importCsv" title="Columns: input, expected, check">Import CSV</button><input type="file" id="csvFile" accept=".csv,.txt" hidden> <button class="outline" id="exportCsv">Export CSV</button></div><label class="field">Compare pass rate, time and cost with<select id="compareModel"><option value="">No comparison</option>'+(baseline?'<option selected value="@original">Original workflow &middot; '+esc(baseline.name)+'</option>':'')+planningModels().filter(m=>!modelsUsed.includes(m)).map(m=>'<option value="'+esc(m)+'">'+esc(modelLabel(m))+'</option>').join('')+'</select></label><label class="field">AI judge model<select id="judgeModel"><option value="">Default model, or this project’s first AI model</option>'+[...new Set([...modelsUsed,...planningModels()])].map(m=>'<option value="'+esc(m)+'" '+(graph.evaluation?.judge===m?'selected':'')+'>'+esc(modelLabel(m))+'</option>').join('')+'</select><small>Small models often misjudge.</small></label>'+
-   '<p>Saving includes test inputs and expectations in project files. Results stay in this dialog unless downloaded.</p>'+
-   (external.length?'<label class="check"><input type="checkbox" id="agreeTests"> Allow online calls for this batch to '+esc(external.join(', '))+'. Inputs, model instructions, documents and results may be shared. Charges may apply.</label>':'')+
-   '</div><p id="testStatus" role="status"></p><div id="testResults"></div><button hidden id="downloadTests" class="outline">Download results</button></div>',fromDeploy===true?'Save and return to Deploy':'Save settings',()=>{
-     try{
-       const data=read()
-       checkpoint()
-       graph.budget=data.budget;graph.evaluation=data.evaluation;graph.testCases=data.testCases.filter(t=>t.input)
-       save();toast('Harness settings saved')
-       if(fromDeploy===true)$('modal').addEventListener('close',()=>deploy(),{once:true})
-     }catch(e){$('testStatus').textContent=e.message;return false}
-   })
+   '<small>Leave blank for the defaults; 0 blocks calls.</small><details class="hAdvanced"><summary>Context, recovery and evaluation</summary><div class="hLimits"><label class="field">Context limit per call (characters)<input id="capcontext" type="number" min="100" max="75000" placeholder="Model default" value="'+esc(budget.context)+'"></label><label class="field">Additional model attempts<select id="capretries">'+[0,1,2].map(i=>'<option '+(budget.retries===i?'selected':'')+'>'+i+'</option>').join('')+'</select></label><label class="field">Target duration per test (seconds)<input id="timeGoal" type="number" min="1" max="600" value="'+esc(graph.evaluation?.seconds)+'" placeholder="No target"></label><label class="field">Cost per call for models without a known price ($)<input id="callPrice" type="number" min="0" step="any" value="'+esc(graph.evaluation?.price)+'" placeholder="Optional"></label></div><p>Calls over the context limit stop. Retries count toward the budget.</p></details></div><div data-pane-box="tests" id="testsPane"><p class="hint">Each test starts with fresh memory. Up to 200 cases; AI judge asks a model whether the answer meets the expectation.</p><div id="testRows"></div><div class="rowActions"><button class="outline" id="moreTests">+ Add case</button> <button class="outline" id="suggestTests" title="An AI model drafts five cases from the instructions, tools and knowledge. Review them before running.">Suggest cases</button> <details class="caseMenu"><summary class="outline">Import / export</summary><div><button id="importChats" title="transcripts.jsonl downloaded from a deployed agent">Import chats…</button><button id="importCsv" title="Columns: input, expected, check">Import CSV…</button><button id="exportCsv">Export CSV</button></div></details><input type="file" id="chatFile" accept=".jsonl,.json,.txt" hidden><input type="file" id="csvFile" accept=".csv,.txt" hidden></div><label class="field">AI judge model<select id="judgeModel"><option value="">Default model, or this project’s first AI model</option>'+judgeModels(modelsUsed).map(m=>'<option value="'+esc(m)+'" '+(graph.evaluation?.judge===m?'selected':'')+'>'+esc(modelLabel(m))+'</option>').join('')+'</select><small>Small models often misjudge.</small></label>'+
+   '</div><p id="settingsStatus" class="danger" role="alert"></p></div>')
  $('testsPane').insertAdjacentHTML('beforeend',evolutionControls(graph))
+ if($('evolveSkill'))$('evolveSkill').value=graph.evaluation?.improve||''
  const tabs=$('harness').querySelectorAll('[data-pane]')
  tabs.forEach(b=>b.onclick=()=>tabs.forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-selected',String(on));$('harness').querySelector('[data-pane-box="'+x.dataset.pane+'"]').hidden=!on}))
- const root=$('testRows'),status=$('testStatus'),results=$('testResults'),downloadButton=$('downloadTests')
+ const root=$('testRows'),status=$('settingsStatus')
  function append(t={}){
    const row=document.createElement('div')
    row.className='hCase'
@@ -1331,19 +1439,50 @@ async function openHarness(fromDeploy=false){
      expected.placeholder=expected.disabled?'No expected text needed':select.value==='In order'?'One phrase per line':select.value==='AI judge'?'What a good answer must do, e.g. says returns take 30 days and asks for the receipt':'Expected text'
    }
    select.onchange=update;update()
-   row.lastChild.onclick=()=>{row.remove();$('moreTests').disabled=false;invalidate()}
+   row.lastChild.onclick=()=>{row.remove();$('moreTests').disabled=false;keep()}
 
    root.append(row);$('moreTests').disabled=root.children.length>=200
  }
  cases.forEach(append)
- function invalidate(){
-   if(!results.children.length)return
-   status.textContent='Test settings changed. Run again to update results.'
-   results.replaceChildren()
-   downloadButton.hidden=true
+ if(!cases.length)append()
+ // Each valid change is saved; until a change is valid, the message says what to fix. One undo step per window.
+ let timer,undoable=true
+ function keep(){
+   clearTimeout(timer)
+   timer=setTimeout(()=>{
+     if(!$('harness'))return
+     try{
+       const data=read(),testCases=data.testCases.filter(t=>t.input.trim())
+       status.textContent=''
+       if(JSON.stringify([graph.budget||{},graph.evaluation||{},graph.testCases||[]])===JSON.stringify([data.budget,data.evaluation,testCases]))return
+       if(undoable){checkpoint();undoable=false}
+       graph.budget=data.budget;graph.evaluation=data.evaluation;graph.testCases=testCases
+       save()
+     }catch(e){status.textContent=e.message}
+   },300)
  }
- $('harness').addEventListener('input',e=>{if(e.target.id!=='agreeTests')invalidate()})
- $('moreTests').onclick=()=>{append();invalidate()}
+ $('harness').addEventListener('input',keep)
+ $('harness').addEventListener('change',keep)
+ $('modal').addEventListener('close',()=>{if(timer){clearTimeout(timer);timer=null;try{const data=read();graph.budget=data.budget;graph.evaluation=data.evaluation;graph.testCases=data.testCases.filter(t=>t.input.trim());save()}catch{}}},{once:true})
+ if(after)$('modal').addEventListener('close',after,{once:true})
+ $('moreTests').onclick=()=>{append()}
+ // The import and export menu closes once an item is chosen.
+ $('harness').querySelector('.caseMenu div').addEventListener('click',e=>{if(e.target.closest('button'))e.currentTarget.parentElement.open=false})
+ $('suggestTests').onclick=async()=>{
+   const button=$('suggestTests'),label=button.textContent
+   const room=200-[...root.children].filter(r=>r.children[0].value.trim()).length
+   if(room<=0){status.textContent='Remove a case first. Tests hold up to 200 cases.';return}
+   button.disabled=true;button.textContent='Suggesting…';status.textContent=''
+   try{
+     const existing=[...root.children].map(r=>r.children[0].value.trim()).filter(Boolean)
+     const fresh=(await suggestCases(graph,existing,$('judgeModel').value)).slice(0,room)
+     if(!$('harness'))return
+     for(const r of [...root.children])if(!r.children[0].value.trim()&&!r.children[2].value.trim())r.remove()
+     fresh.forEach(append)
+     keep()
+   }catch(err){status.textContent=err.message}
+   finally{button.disabled=false;button.textContent=label}
+ }
  $('importChats').onclick=()=>$('chatFile').click()
  $('chatFile').onchange=async e=>{
    const file=e.target.files[0]
@@ -1364,7 +1503,7 @@ async function openHarness(fromDeploy=false){
        root.lastChild.children[0].title=(c.rating==='down'?'Rated not helpful':c.rating==='up'?'Rated helpful':'Not rated')+(c.note?': '+c.note:'')+(c.answer?'\nEarlier answer: '+c.answer.slice(0,600):'')
      }
      const poor=fresh.filter(c=>c.rating==='down').length
-     invalidate()
+     keep()
      status.textContent='Imported '+fresh.length+' chat'+(fresh.length===1?'':'s')+(poor?', '+poor+' rated not helpful':'')+'. Add the text each answer should contain, or remove cases you do not need. Chats can include personal details: review them before saving.'
    }catch(err){status.textContent=err.message}
  }
@@ -1390,7 +1529,7 @@ async function openHarness(fromDeploy=false){
        return {input:input.trim(),expected,match:checks.find(c=>c.toLowerCase()===check.toLowerCase())||(expected.trim()?'Contains':'Contains')}
      }).filter(c=>c.input)
      added.forEach(append)
-     invalidate()
+     keep()
      status.textContent='Imported '+added.length+' case'+(added.length===1?'':'s')+(body.length>room?'. Skipped '+(body.length-room)+' over the 200-case limit.':'.')
    }catch(err){status.textContent=err.message}
  }
@@ -1411,112 +1550,122 @@ async function openHarness(fromDeploy=false){
    for(const id of ['capcontext','timeGoal','callPrice'])if(!$(id).validity.valid)throw Error('Review context, time and cost settings.')
    if($('capcontext').value)budget.context=Number($('capcontext').value)
    if(+$('capretries').value)budget.retries=Number($('capretries').value)
-   return {budget,testCases,evaluation:{seconds:$('timeGoal').value,price:$('callPrice').value,...($('judgeModel').value?{judge:$('judgeModel').value}:{})}}
+   return {budget,testCases,evaluation:{seconds:$('timeGoal').value,price:$('callPrice').value,...($('judgeModel').value?{judge:$('judgeModel').value}:{}),...($('evolveSkill')?.value?{improve:$('evolveSkill').value}:{})}}
  }
- let control
- const launch=document.createElement('button')
- launch.id='runTests';launch.className='outline';launch.textContent='Run tests'
- $('confirm').before(launch)
- $('modal').addEventListener('close',()=>control?.abort(),{once:true})
- launch.onclick=async()=>{
-   if(control){control.abort();return}
-   const locked=[...$('harness').querySelectorAll('button,input,select,textarea'),$('confirm')].filter(el=>!el.disabled)
-   const sets=[]
-   try{
-     const data=read()
-     if(!data.testCases.length||data.testCases.some(c=>!c.input.trim()))throw Error('Enter input for each case.')
-     if(external.length&&!$('agreeTests').checked)throw Error('Review online access before running the batch.')
-     const other=$('compareModel').value,skill=$('evolveSkill')?.value
-     let proposal
-     if(skill&&other)throw Error('Select No comparison first. Skill improvement compares the candidate automatically.')
-     if(skill&&graph.nodes.some(n=>n.type==='action'||n.type==='tool'&&studioSecurity().approvalNeeded(n)))throw Error('Use a test workflow without write actions for automatic improvement.')
-     const variants=[{label:modelsUsed.length===1?modelLabel(modelsUsed[0]):'Current models',graph:{...structuredClone(graph),budget:data.budget}}]
-     if(other==='@original'&&baseline){
-       variants[0].label='Revised'
-       variants.push({label:'Original',graph:structuredClone(baseline)})
-     }else if(other)variants.push({label:modelLabel(other),graph:withModel({...structuredClone(graph),budget:data.budget},other)})
-     for(const v of variants){v.graph=withLibrary(v.graph);createWorkflow(v.graph).plan()}
-     control=new AbortController()
-     const signal=control.signal
-     locked.forEach(el=>el.disabled=true)
-     results.replaceChildren();downloadButton.hidden=true;launch.textContent='Stop'
-     for(const v of variants){
-       const records=new Array(data.testCases.length)
-       // On-device models handle one request at a time. Cloud batches run four cases at once.
-       const width=v.graph.nodes.some(n=>['agent','decision'].includes(n.type)&&provider(modelFor(n))==='On device')?1:4
-       let next=0,done=0
-       const heading=document.createElement('h3')
-       heading.textContent=v.label
-       if(variants.length>1)results.append(heading)
-       const box=document.createElement('div');results.append(box)
-       const flow=createWorkflow(v.graph)
-       async function worker(){
-         while(next<data.testCases.length){
-           const i=next++,c=data.testCases[i]
-           signal.throwIfAborted()
-           const result={...c,model:v.label,models:0,tools:0,steps:[]},meter=costMeter()
-           const start=performance.now()
-           try{
-             const iterator=flow.execute(c.input,new Map(),{
-               autonomous:testAutonomous(signal,result,meter),
-               signal,script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,searchDocuments,
-               generate:r=>{result.models++;return generateAnswer(r,null,signal,false,meter)},
-               lookupStarted:()=>result.tools++,
-               finish:(n,state)=>result.steps.push(n.name+' · '+state)
-             })
-             const response=await iterator.next()
-             if(!response.done)await iterator.return()
-             result.draft=!response.done
-             result.output=response.done?response.value.answer:response.value.draft
-             if(c.match==='AI judge'){const verdict=await judgeAnswer(c,result.output,signal,meter,data.evaluation.judge);result.status=verdict.pass?'Pass':'Fail';result.reason=verdict.reason}
-             else result.status=checkExpectation(c,result.output)
-           }catch(e){
-             signal.throwIfAborted()
-             result.status='Error';result.output=e.message
-           }
-           result.ms=Math.round(performance.now()-start)
-           result.tokens={input:meter.input,output:meter.output}
-           if(meter.input||meter.output||meter.unpriced)result.estimatedCostUSD=Number((meter.usd+(data.evaluation.price!==''?meter.unpriced*Number(data.evaluation.price):0)).toFixed(6))
-           if(meter.unpriced&&data.evaluation.price==='')result.unpricedCalls=meter.unpriced
-           if(data.evaluation.seconds&&result.ms>1000*data.evaluation.seconds&&result.status!=='Error'){result.status='Fail';result.overTime=true}
-           records[i]=result
-           const detail=document.createElement('details')
-           detail.open=result.status!=='Pass'&&data.testCases.length<=20
-           detail.innerHTML='<summary>'+esc(result.status)+' · Case '+(i+1)+(result.draft?' · Draft only':'')+' · '+result.models+' model calls · '+result.tools+' tool calls · '+result.ms+' ms'+(result.overTime?' · Too slow':'')+(result.estimatedCostUSD!=null?' · Est. USD '+result.estimatedCostUSD+(result.unpricedCalls?' + '+result.unpricedCalls+' unpriced':''):'')+'</summary>'+(result.reason?'<p>Judge · '+esc(result.reason)+'</p>':'')+'<pre>'+esc(result.output)+'</pre><small>'+esc(result.steps.join(' → '))+'</small>'
-           detail.style.order=i;box.append(detail)
-           status.textContent=v.label+' · '+(++done)+' of '+data.testCases.length+' cases done…'
-         }
+}
+// Models for the AI judge: the ones this project uses first, then the default model, presets and the models of other
+// projects and the models installed on this computer, each only if it can run now (a model on this computer, or a
+// cloud model with its key).
+function judgeModels(used=[]){
+ const all=[...used,workspace.defaultModel,...(deviceAdvice?.models||[]),...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>n.model))]
+ return [...new Set(all)].filter(m=>m&&m!==models[0]&&(provider(m)==='On device'||cloudModel(m)&&hasKey(provider(m))||used.includes(m)))
+}
+// Runs the test questions through the workflow, four at a time on cloud models, with each answer, its calls, time and
+// estimated cost; also the compared version, or a skill improved from the failures, when Test settings asks for one.
+// The online services it uses are confirmed once per project, and again when they change.
+async function runTestBatch({status,results,downloadButton,signal}){
+ const modelsUsed=[...new Set(graph.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>modelFor(n)).filter(m=>m!==models[0]))]
+ const baseline=graph.revisedFrom&&workspace.projects.find(p=>p.id===graph.revisedFrom&&p!==graph)
+ const sets=[]
+ const data={budget:graph.budget||{},testCases:workflowDefaults(graph),evaluation:graph.evaluation||{}}
+ if(!data.testCases.length)throw Error('Add a test question in Test settings.')
+ const skill=graph.nodes.some(n=>n.id===data.evaluation.improve)?data.evaluation.improve:''
+ // A revised workflow is tested beside its original, unless a skill is being improved, which compares by itself.
+ const original=!skill&&baseline
+ const external=[...new Set([...testServices(graph),...(original?testServices(baseline):[])])]
+ if(external.length&&graph.testConsent!==external.join('\n')){
+   const allowed=await new Promise(resolve=>{
+     dialog('Run tests online?','<p>'+external.map(esc).join('<br>')+'</p><p>Test questions, instructions, documents and answers go to these services. Charges may apply. Studio asks again if this list changes.</p>','Run tests',()=>{graph.testConsent=external.join('\n');save();resolve(true)})
+     $('modal').addEventListener('close',()=>resolve(false),{once:true})
+   })
+   if(!allowed||signal.aborted)return null
+ }
+ let proposal
+ if(skill&&graph.nodes.some(n=>n.type==='action'||n.type==='tool'&&studioSecurity().approvalNeeded(n)))throw Error('Use a test workflow without write actions for automatic improvement.')
+ const variants=[{label:modelsUsed.length===1?modelLabel(modelsUsed[0]):'Current models',graph:{...structuredClone(graph),budget:data.budget}}]
+ if(original){
+   variants[0].label='Revised'
+   variants.push({label:'Original',graph:structuredClone(baseline)})
+ }
+ for(const v of variants){v.graph=withLibrary(v.graph);createWorkflow(v.graph).plan()}
+ results.replaceChildren();downloadButton.hidden=true
+ for(const v of variants){
+   const records=new Array(data.testCases.length)
+   // On-device models handle one request at a time. Cloud batches run four cases at once.
+   const width=v.graph.nodes.some(n=>['agent','decision'].includes(n.type)&&provider(modelFor(n))==='On device')?1:4
+   let next=0,done=0
+   const heading=document.createElement('h3')
+   heading.textContent=v.label
+   if(variants.length>1)results.append(heading)
+   const box=document.createElement('div');results.append(box)
+   const flow=createWorkflow(v.graph)
+   async function worker(){
+     while(next<data.testCases.length){
+       const i=next++,c=data.testCases[i]
+       signal.throwIfAborted()
+       const result={...c,model:v.label,models:0,tools:0,steps:[]},meter=costMeter()
+       const start=performance.now()
+       try{
+         const iterator=flow.execute(c.input,new Map(),{
+           autonomous:testAutonomous(signal,result,meter),
+           signal,script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,searchDocuments,
+           generate:r=>{result.models++;return generateAnswer(r,null,signal,false,meter)},
+           lookupStarted:()=>result.tools++,
+           finish:(n,state)=>result.steps.push(n.name+' · '+state)
+         })
+         const response=await iterator.next()
+         if(!response.done)await iterator.return()
+         result.draft=!response.done
+         result.output=response.done?response.value.answer:response.value.draft
+         if(c.match==='AI judge'){const verdict=await judgeAnswer(c,result.output,signal,meter,data.evaluation.judge);result.status=verdict.pass?'Pass':'Fail';result.reason=verdict.reason}
+         else result.status=checkExpectation(c,result.output)
+       }catch(e){
+         signal.throwIfAborted()
+         result.status='Error';result.output=e.message
        }
-       box.style.display='flex';box.style.flexDirection='column'
-       await Promise.all(Array.from({length:Math.min(width,data.testCases.length)},worker))
-       sets.push({label:v.label,records})
-       if(skill&&sets.length===1){
-         status.textContent='Reviewing failures and improving the skill...'
-         proposal=await evolveSkill(v.graph,skill,records,signal)
-         if(proposal.copy)variants.push({label:'Candidate',graph:withLibrary(proposal.copy)})
-       }
+       result.ms=Math.round(performance.now()-start)
+       result.tokens={input:meter.input,output:meter.output}
+       if(meter.input||meter.output||meter.unpriced)result.estimatedCostUSD=Number((meter.usd+(data.evaluation.price!==''?meter.unpriced*Number(data.evaluation.price):0)).toFixed(6))
+       if(meter.unpriced&&data.evaluation.price==='')result.unpricedCalls=meter.unpriced
+       if(data.evaluation.seconds&&result.ms>1000*data.evaluation.seconds&&result.status!=='Error'){result.status='Fail';result.overTime=true}
+       records[i]=result
+       const detail=document.createElement('details')
+       detail.open=result.status!=='Pass'&&data.testCases.length<=20
+       detail.innerHTML='<summary>'+esc(result.status)+' · Case '+(i+1)+(result.draft?' · Draft only':'')+' · '+result.models+' model calls · '+result.tools+' tool calls · '+result.ms+' ms'+(result.overTime?' · Too slow':'')+(result.estimatedCostUSD!=null?' · Est. USD '+result.estimatedCostUSD+(result.unpricedCalls?' + '+result.unpricedCalls+' unpriced':''):'')+'</summary>'+(result.reason?'<p>Judge · '+esc(result.reason)+'</p>':'')+'<pre>'+esc(result.output)+'</pre><small>'+esc(result.steps.join(' → '))+'</small>'
+       detail.style.order=i;box.append(detail)
+       status.textContent=v.label+' · '+(++done)+' of '+data.testCases.length+' cases done…'
      }
-     const summary=sets.map(s=>batchSummary(s.label,s.records))
-     status.textContent=summary.map(s=>s.text).join(' | ')
-     if(sets.length>1){
-       const table=document.createElement('table');table.className='compareTable'
-       table.innerHTML='<tr><th>Version</th><th>Passed</th><th>Failed</th><th>Avg time</th><th>Avg cost per chat</th></tr>'+summary.map(s=>'<tr><td>'+esc(s.label)+'</td><td>'+s.passed+' of '+s.total+'</td><td>'+s.failed+'</td><td>'+(s.ms/1000).toFixed(1)+' s</td><td>'+(s.cost==null?'—':'$'+s.cost.toFixed(4))+'</td></tr>').join('')
-       results.prepend(table)
-     }
-     signal.throwIfAborted()
-     if(proposal?.note)status.textContent+=' '+proposal.note
-     if(proposal?.copy)recordEvolution(proposal,data,betterSkill(sets[0].records,sets[1].records))
-     const records=sets[0].records
-     const tested={...graph,budget:data.budget,evaluation:data.evaluation,testCases:data.testCases}
-     session().lastCheck={signature:JSON.stringify(tested),total:records.length,passed:records.filter(r=>r.status==='Pass').length,failed:records.filter(r=>r.status==='Fail'||r.status==='Error').length,drafts:records.filter(r=>r.draft).length,cost:summary[0].cost,ms:summary[0].ms}
-     downloadButton.hidden=false
-     downloadButton.onclick=()=>download('harness-results.json',JSON.stringify(sets.flatMap(s=>s.records),null,2))
-   }catch(e){status.textContent=control?.signal.aborted?'Stopped':e.message}
-   finally{
-     launch.textContent='Run tests';locked.forEach(el=>el.disabled=false);control=null
-     if($('agreeTests'))$('agreeTests').checked=false
+   }
+   box.style.display='flex';box.style.flexDirection='column'
+   await Promise.all(Array.from({length:Math.min(width,data.testCases.length)},worker))
+   sets.push({label:v.label,records})
+   if(skill&&sets.length===1){
+     status.textContent='Reviewing failures and improving the skill...'
+     proposal=await evolveSkill(v.graph,skill,records,signal)
+     if(proposal.copy)variants.push({label:'Candidate',graph:withLibrary(proposal.copy)})
    }
  }
+ const summary=sets.map(s=>batchSummary(s.label,s.records))
+ status.textContent=summary.map(s=>s.text).join(' | ')
+ if(sets.length>1){
+   const table=document.createElement('table');table.className='compareTable'
+   table.innerHTML='<tr><th>Version</th><th>Passed</th><th>Failed</th><th>Avg time</th><th>Avg cost per chat</th></tr>'+summary.map(s=>'<tr><td>'+esc(s.label)+'</td><td>'+s.passed+' of '+s.total+'</td><td>'+s.failed+'</td><td>'+(s.ms/1000).toFixed(1)+' s</td><td>'+(s.cost==null?'—':'$'+s.cost.toFixed(4))+'</td></tr>').join('')
+   results.prepend(table)
+ }
+ signal.throwIfAborted()
+ if(proposal?.note)status.textContent+=' '+proposal.note
+ if(proposal?.copy)recordEvolution(proposal,data,betterSkill(sets[0].records,sets[1].records))
+ const records=sets[0].records
+ session().lastCheck={signature:JSON.stringify(graph),total:records.length,passed:records.filter(r=>r.status==='Pass').length,failed:records.filter(r=>r.status==='Fail'||r.status==='Error').length,drafts:records.filter(r=>r.draft).length,cost:summary[0].cost,ms:summary[0].ms}
+ downloadButton.hidden=false
+ downloadButton.onclick=()=>download('test-results.json',JSON.stringify(sets.flatMap(s=>s.records),null,2))
+ return session().lastCheck
+}
+// The cloud models and online services a test run of this workflow uses.
+function testServices(g){
+ const online=g.nodes.filter(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(n.value)).map(n=>n.mcpName||n.value)
+ const cloud=[...new Set(g.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>modelFor(n)).filter(m=>m!==models[0]&&provider(m)!=='On device'))].map(modelLabel)
+ return [...new Set([...cloud,...online,...autonomousServices(g)])]
 }
 function checkExpectation(c,output){return createWorkflow.checkExpectation(c,output)}
 
@@ -1541,7 +1690,10 @@ function workflowDefaults(g){
  const sample=webExample(g)||g.sample||notes?.value.trim().split(/\s+/).slice(0,5).join(' ')||'Hello'
  const inputs=g.examples?.length?g.examples.slice(0,5):[sample]
  const synthesis=paper&&agents.some(n=>n.behavior==='Report'&&modelFor(n)!==models[0]&&!/0\.5B/i.test(modelFor(n)))
- const cases=g.testCases?.length?g.testCases.slice(0,200):inputs.map(input=>({input,match:notes?'Source passage':synthesis?'Cited synthesis':'Contains',expected:''}))
+ // Without saved cases, only a check that means something is filled in; a plain Contains with no expected text
+ // would pass any answer, so there is none.
+ const match=notes?'Source passage':synthesis?'Cited synthesis':paper?'Contains':''
+ const cases=g.testCases?.length?g.testCases.slice(0,200):match?inputs.map(input=>({input,match,expected:''})):[]
  return cases.map(t=>paper&&!t.expected&&t.match==='Contains'?{...t,match:'In order',expected:'## Sources\n[1]\nhttps://'}:{...t})
 }
 function testDisclosure(g){
@@ -1552,62 +1704,6 @@ function testDisclosure(g){
  }
  if(!services.size)return 'Runs locally with fresh memory.'
  return 'Running sends data to '+[...services].join(', ')+(services.size===1&&services.has('OpenAlex / Crossref')?'. Use public topics only.':'. Check inputs before running. Charges may apply.')
-}
-function quickTest(box){
- const launch=box.querySelector('#testBeforeDeploy'),edit=box.querySelector('#configureTests'),status=box.querySelector('#releaseCheck')
- const samples=workflowDefaults(graph)
- const summary=document.createElement('p')
- summary.textContent=(samples.length===1?'Test question · '+samples[0].input:samples.length+' test cases')+(samples[0]?.match==='Source passage'?' · Checks for a matching passage':samples[0]?.match==='Cited synthesis'?' · Checks for a written report citing at least two linked abstracts':'')+' · '+testDisclosure(graph)
- launch.before(summary)
- if(samples.length>1){const preview=document.createElement('details');preview.innerHTML='<summary>View test inputs</summary>'+samples.map(c=>'<p>'+esc(c.input)+'</p>').join('');launch.before(preview)}
- edit.onclick=()=>openHarness(true)
- let control
- launch.onclick=async()=>{
-   if(control){control.abort();return}
-   const project=structuredClone(graph),tab=session()
-   const abort=control=new AbortController(),signal=abort.signal
-   const stop=()=>abort.abort()
-   const observer=new MutationObserver(()=>{if(!box.isConnected)stop()})
-   observer.observe($('panel'),{subtree:true,childList:true})
-   launch.textContent='Stop test';edit.disabled=true
-   status.classList.remove('danger')
-   box.querySelectorAll('.quickResult').forEach(el=>el.remove())
-   const result={signature:JSON.stringify(project),passed:0,failed:0,total:samples.length,drafts:0}
-   delete tab.lastCheck
-   try{
-     const workflow=createWorkflow(project)
-     workflow.plan()
-     for(const [i,c] of samples.entries()){
-       signal.throwIfAborted()
-       status.textContent='Running test '+(i+1)+' of '+samples.length+'…'
-       const start=performance.now()
-       let output='',label
-       try{
-         const it=workflow.execute(c.input,new Map(),{signal,autonomous:testAutonomous(signal,undefined,undefined,(n,text)=>{if(!signal.aborted)status.textContent=n.name+' - '+text}),script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,searchDocuments,
-           generate:r=>generateAnswer(r,null,signal),activity:(n,text)=>{if(!signal.aborted)status.textContent=n.name+' · '+text}})
-         const reply=await it.next()
-         if(!reply.done){result.drafts++;await it.return()}
-         output=reply.done?reply.value.answer:reply.value.draft
-         label=c.match==='AI judge'?((await judgeAnswer(c,output,signal)).pass?'Pass':'Fail'):checkExpectation(c,output)
-         if(project.evaluation?.seconds&&performance.now()-start>1000*Number(project.evaluation.seconds))label='Fail'
-         if(label==='Inspect')label=output?.trim()?'Completed':'Fail'
-       }catch(e){signal.throwIfAborted();label='Error';output=e.message}
-       if(label==='Pass')result.passed++
-       if(label==='Fail'||label==='Error')result.failed++
-       const detail=document.createElement('details')
-       detail.className='quickResult';detail.open=label==='Error'||label==='Fail'
-       detail.innerHTML='<summary>'+label+' · '+((performance.now()-start)/1000).toFixed(1)+' s · View output</summary><pre>'+esc(output)+'</pre>'
-       box.append(detail)
-     }
-     tab.lastCheck=result
-     status.textContent=testSummary(result)
-     status.classList.toggle('danger',!!result.failed)
-   }catch(e){status.textContent=signal.aborted?'Test stopped.':e.message}
-   finally{
-     observer.disconnect()
-     control=null;launch.textContent='Run workflow tests';edit.disabled=false
-   }
- }
 }
 function testSummary(test){
  const ungraded=test.total-test.failed-test.passed
@@ -1624,22 +1720,6 @@ function connectedLayers(){
  const layers=[]
  for(const n of flow)(layers[depth.get(n.id)]??=[]).push(n)
  return layers.filter(Boolean)
-}
-// Simple view hides settings most agents do not need. It changes what is shown, never what runs.
-const simpleView=()=>workspace.view!=='advanced'
-// A switch, so it reads the same whichever way it is set.
-function viewToggle(simple){
- const b=$('viewMode');b.innerHTML='<span class="switch" aria-hidden="true"></span>Advanced settings'
- b.setAttribute('role','switch');b.setAttribute('aria-checked',String(!simple))
-}
-function setView(simple){
- workspace.view=simple?'simple':'advanced'
- persistProjects()
- document.body.classList.toggle('simpleView',simple)
- viewToggle(simple)
- library()
- if(selected&&node(selected)&&mode==='edit')show(selected)
- toast(simple?'Advanced settings hidden · they still apply':'Advanced settings shown')
 }
 // RFC 4180 style: quoted fields may contain commas, quotes ("") and line breaks.
 function parseCsv(text){
@@ -1658,13 +1738,27 @@ function parseCsv(text){
  if(field||row.length){row.push(field);rows.push(row)}
  return rows
 }
-// A copy of the project with every AI step on another model, for side-by-side tests.
-function withModel(g,model){
- for(const n of g.nodes)if(['agent','decision'].includes(n.type)&&modelFor(n)!==models[0]){n.model=model;delete n.limit;delete n.temperature}
- for(const p of Object.values(g.library||{}))withModel(p,model)
- return g
-}
 // Asks a model whether an answer meets the expectation. Uses the default model, or the project's first AI model.
+// Suggest cases in Test settings: one model call drafts five AI-judge cases from what the agent is set up to do.
+async function suggestCases(g,existing=[],chosen){
+ const model=[chosen||g.evaluation?.judge,workspace.defaultModel,...g.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>modelFor(n))].find(m=>m&&m!==models[0])
+ if(!model)throw Error('Suggesting cases needs an AI model. Set a default model in Models.')
+ const blocks=g.nodes.map(n=>n.type==='agent'?'Agent '+(n.name||'')+': '+[n.role,n.systemPrompt].filter(Boolean).join('\n').slice(0,3000)+(n.toolMode==='Autonomous'?' (works autonomously: searches the web, reads and writes files, runs code)':'')
+   :n.type==='knowledge'?'Knowledge '+(n.name||'')+': '+String(n.value||'').slice(0,1500)
+   :['tool','function','skill','action'].includes(n.type)?n.type[0].toUpperCase()+n.type.slice(1)+': '+(n.name||n.value||''):'').filter(Boolean)
+ const reply=await generateAnswer({provider:provider(model),model:modelId(model),history:[],passages:'',temperature:0.3,limit:4000,
+   instructions:'You write test cases for an AI agent. Write 5 realistic requests a person would send it, covering typical requests and edge cases such as missing details or a request it should decline. For each, write what a good answer must do, specific enough for a reviewer to decide pass or fail. Use only what the setup shows; do not invent facts the agent cannot know. Write in the language of the setup. Reply with JSON only: {"tests":[{"input":"...","expected":"..."}]}.',
+   input:'Agent name: '+(g.name||'')+'\n\n'+blocks.join('\n\n').slice(0,12000)+(existing.length?'\n\nExisting test inputs (write different ones):\n'+existing.slice(0,50).join('\n').slice(0,4000):''),
+   json:{name:'tests',schema:{type:'object',properties:{tests:{type:'array',items:{type:'object',properties:{input:{type:'string'},expected:{type:'string'}},required:['input','expected'],additionalProperties:false}}},required:['tests'],additionalProperties:false}}},null,null,false)
+ const raw=String(reply).replace(/<think>[\s\S]*?<\/think>/gi,'')
+ let data
+ try{data=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1))}catch{}
+ const seen=new Set(existing.map(t=>t.toLowerCase()))
+ const tests=(Array.isArray(data?.tests)?data.tests:[]).map(t=>({input:String(t?.input||'').trim().slice(0,4000),expected:String(t?.expected||'').trim().slice(0,4000),match:'AI judge'}))
+   .filter(t=>t.input&&t.expected&&!seen.has(t.input.toLowerCase())).slice(0,5)
+ if(!tests.length)throw Error('The model did not suggest usable cases. Try again or choose a larger model as AI judge.')
+ return tests
+}
 async function judgeAnswer(c,output,signal,meter,chosen){
  const judge=[chosen||graph.evaluation?.judge,workspace.defaultModel,...graph.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>modelFor(n))].find(m=>m&&m!==models[0])
  if(!judge)throw Error('AI judge needs an AI model. Set a default model in Models.')

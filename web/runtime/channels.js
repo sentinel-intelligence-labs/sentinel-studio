@@ -59,7 +59,7 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
  const norm=u=>String(u||'').trim().toLowerCase().replace(/^@/,'').replace(kind==='whatsapp'?/\D/g:/$^/,'')
  const list=new Set(users.map(norm))
  const allowed=e=>!list.size||[e.user,e.name].some(u=>u&&list.has(norm(u)))
- const sessions=new Map(),queues=new Map(),waiting=new Map(),reviews=new Map()
+ const sessions=new Map(),queues=new Map(),waiting=new Map(),reviews=new Map(),allowedHere=new Map()
  const key=e=>e.chat+(e.thread?'/'+e.thread:'')
  const remember=(map,k,v)=>{map.delete(k);map.set(k,v);if(map.size>1000)map.delete(map.keys().next().value)}
  // One message at a time per conversation; others wait their turn.
@@ -79,11 +79,21 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
      extra.post(token).catch(err=>{report(title,err);finish(false)})
    })
  }
+ // The agent's question: its answers as buttons; a message the person writes while it waits answers it too.
+ function question(e,request){
+   const choices=(Array.isArray(request.choices)?request.choices:[]).slice(0,6).map(String)
+   return buttons(e,'question',{choices,chat:key(e),post:token=>adapter.send(e,String(request.command||'').slice(0,1500)+(choices.length>3?'\n\n'+choices.map((c,i)=>(i+1)+'. '+c).join('\n'):'')+(choices.length?'\n\nChoose an answer, or write your own.':''),choices.length?choices.map((c,i)=>({id:token+':'+i,label:c.slice(0,60)})):undefined)})
+ }
  // An approval in Ask mode: the person who sent the message chooses Allow or Deny.
  function approve(e,request){
+   if(request?.shell==='question')return question(e,request)
+   if(request?.shell==='plan')return question(e,{...request,command:'Approve this plan before the agent acts outside its workspace?\n\n'+String(request.command||'')})
+   // Like a step allowed for this conversation: allowed at once.
+   const rule=(typeof createWorkflow==='function'?createWorkflow:require('./engine')).approvalKey(request)
+   if(rule&&allowedHere.get(key(e))?.has(rule))return Promise.resolve(true)
    const what=String(request?.command||'').slice(0,1500)
    const label=request?.shell==='computer'?'The agent wants to use the screen, mouse and keyboard of the computer it runs on:':request?.shell==='browser'||/browser/i.test(request?.shell||'')?'The agent wants to do this in the browser:':request?.shell?'The agent wants to run this '+request.shell+' command:':'The agent wants to do this:'
-   return buttons(e,'approve',{post:token=>adapter.send(e,label+'\n\n'+what,[{id:token+':y',label:'Allow'},{id:token+':n',label:'Deny'}])})
+   return buttons(e,'approve',{rule,chat:key(e),post:token=>adapter.send(e,label+'\n\n'+what,[{id:token+':y',label:'Allow'},...(rule?[{id:token+':c',label:'Allow for this chat'}]:[]),{id:token+':n',label:'Deny'}])})
  }
  async function deliver(e,reply){
    if(reply?.error)return adapter.send(e,reply.error)
@@ -124,6 +134,8 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
      const [token,choice]=String(e.button).split(':'),w=waiting.get(token)
      if(!w){await adapter.done?.(e,'This is no longer waiting.');return}
      if(w.user!==e.user){await adapter.done?.(e,'Only the person who sent the message can answer this.',true);return}
+     if(w.type==='question'){const c=w.choices?.[+choice];if(c==null)return;await adapter.done?.(e,c);return w.finish(c)}
+     if(choice==='c'&&w.rule){if(!allowedHere.has(w.chat))remember(allowedHere,w.chat,new Set());allowedHere.get(w.chat).add(w.rule);await adapter.done?.(e,'Allowed for this chat');return w.finish(true)}
      const yes=choice==='y'
      await adapter.done?.(e,w.type==='review'?(yes?'Approved':'Declined'):(yes?'Allowed':'Denied'))
      if(w.type!=='review')return w.finish(yes)
@@ -134,8 +146,11 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
    if(!allowed(e))return adapter.send(e,'You can\'t use this agent yet. Ask its owner to add your '+channelKinds[kind].user+': '+e.user)
    const text=String(e.text||'').trim()
    if(/^\/start\b/i.test(text)&&!e.attachments?.length)return adapter.send(e,greeting||'Hi! Send a message to start.')
-   if(/^\/(new|reset)\b/i.test(text)){sessions.delete(key(e));reviews.delete(key(e));return adapter.send(e,'Started a new conversation.')}
+   if(/^\/(new|reset)\b/i.test(text)){sessions.delete(key(e));reviews.delete(key(e));allowedHere.delete(key(e));return adapter.send(e,'Started a new conversation.')}
    if(!text&&!e.attachments?.length)return
+   // A message while the agent waits for this person's answer is that answer, not a new message in the queue.
+   const asked=text&&[...waiting.values()].find(w=>w.type==='question'&&w.chat===key(e)&&w.user===e.user)
+   if(asked)return asked.finish(/^\d$/.test(text)&&asked.choices[+text-1]||text.slice(0,2000))
    if(text.length>20000)return adapter.send(e,'That message is too long. Send up to 20,000 characters.')
    return queued(e,()=>{
      const review=reviews.get(key(e))
@@ -179,7 +194,7 @@ function telegramBot(token,{fetch=globalThis.fetch,state,report}={}){
    return {name:name.slice(0,120),type:file.mime_type||(m.photo?'image/jpeg':m.voice?'audio/ogg':'application/octet-stream'),data:data.toString('base64')}
  }
  const adapter={kind:'telegram',limit:4000,
-   send:(e,text,buttons)=>api('sendMessage',{chat_id:e.chat,text,...(e.thread?{message_thread_id:e.thread}:{}),...(buttons?{reply_markup:{inline_keyboard:[buttons.map(b=>({text:b.label,callback_data:b.id}))]}}:{})}),
+   send:(e,text,buttons)=>api('sendMessage',{chat_id:e.chat,text,...(e.thread?{message_thread_id:e.thread}:{}),...(buttons?{reply_markup:{inline_keyboard:buttons.length>2?buttons.map(b=>[{text:b.label,callback_data:b.id}]):[buttons.map(b=>({text:b.label,callback_data:b.id}))]}}:{})}),
    typing:e=>api('sendChatAction',{chat_id:e.chat,action:'typing',...(e.thread?{message_thread_id:e.thread}:{})}),
    done:async(e,label,alert)=>{
      await api('answerCallbackQuery',{callback_query_id:e.ref.id,text:label,...(alert?{show_alert:true}:{})}).catch(()=>{})

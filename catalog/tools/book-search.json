@@ -1,0 +1,35 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Book search",
+ "description": "Finds books by title, author or subject in Open Library, with authors, first publication year and number of editions. Use it when the user asks about books.",
+ "author": "Sentinel Studio",
+ "category": "Research",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.book-search",
+   "name": "Book search",
+   "version": "1.0",
+   "description": "Finds books by title, author or subject in Open Library, with authors, first publication year and number of editions. Use it when the user asks about books.",
+   "summary": "Reads Open Library (openlibrary.org). Approve openlibrary.org in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "A title, author or subject, such as Dune or Ursula Le Guin"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://openlibrary.org/search.json?q={{query}}&limit=5&fields=key,title,author_name,first_publish_year,edition_count,number_of_pages_median",
+    "pick": "docs"
+   }
+  }
+ ]
+}

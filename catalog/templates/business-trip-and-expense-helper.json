@@ -20,6 +20,31 @@
     "input": "How much is 250 USD in EUR?",
     "match": "Contains",
     "expected": "EUR"
+   },
+   {
+    "input": "I’m in Singapore from Monday to Thursday next week. What weather should I pack for, what is the time difference to London, and how much is a per diem of 95 SGD a day for 4 days in euros?",
+    "match": "AI judge",
+    "expected": "Answers all three parts under their own headings: a forecast for Singapore, the time difference to London from the date tool, and 380 SGD converted to euros with the rate and its date named."
+   },
+   {
+    "input": "What time is it now in Tokyo and in New York?",
+    "match": "AI judge",
+    "expected": "Gives the current local time in both cities from the date tool, and the difference between them."
+   },
+   {
+    "input": "Convert 250 US dollars to Swiss francs.",
+    "match": "AI judge",
+    "expected": "Gives the amount in Swiss francs and names the exchange rate and its date."
+   },
+   {
+    "input": "A dinner cost 180 euros. What is a 12% tip and the total?",
+    "match": "AI judge",
+    "expected": "Tip 21.60 euros, total 201.60 euros."
+   },
+   {
+    "input": "What is the price of 1,200 euros before 19% VAT is added, if 1,200 includes VAT?",
+    "match": "AI judge",
+    "expected": "About 1,008.40 euros before VAT, with 191.60 euros of VAT."
    }
   ]
  }

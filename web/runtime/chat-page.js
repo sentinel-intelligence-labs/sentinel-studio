@@ -114,6 +114,11 @@ body.sideClosed #topName{display:block}
 .act ul li{padding:1px 0;overflow-wrap:anywhere}
 .act ul li.thinking{display:flex;align-items:center;gap:6px;color:var(--soft)}.act ul li.thinking svg{width:14px;height:14px}
 .act ul li.code{padding:4px 0}
+.act li.changes{padding:4px 0}.act li.changes small{color:var(--faint);font-size:12.5px}.act li.changes>div,.act li.changes summary{display:flex;gap:8px;align-items:center;padding:1px 0;cursor:pointer;list-style:none}.act li.changes summary::-webkit-details-marker{display:none}.act li.changes em{font-style:normal;color:var(--faint);font-size:12.5px;margin-left:auto;font-variant-numeric:tabular-nums}
+.act li.changes pre{margin:2px 0 6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--code);font:12px/1.45 ui-monospace,Consolas,monospace;overflow:auto;max-height:320px}.act li.changes pre .add{color:var(--ok)}.act li.changes pre .del{color:var(--danger)}
+.act li.plan{padding:2px 0 6px}.act li.plan small{color:var(--faint);font-size:12.5px}
+.act li.plan ol{margin:2px 0 0;padding:0;border:0}.act li.plan ol li{display:flex;align-items:center;gap:7px}.act li.plan svg{width:13px;height:13px;color:var(--faint)}
+.act li.plan li.done{color:var(--faint);text-decoration:line-through}.act li.plan li.done svg{color:var(--ok)}.act li.plan li.now{color:var(--ink)}.act li.plan li.now svg{color:var(--ink)}
 /* A run with one agent: its row would repeat the heading, so its activity sits directly under the heading. */
 .acts.single .act>details>summary{display:none}
 .acts.single .act ul{margin:2px 0 6px 0}
@@ -133,6 +138,8 @@ body.sideClosed #topName{display:block}
 .ask span{flex:1;min-width:180px}.ask button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:5px 12px;font:inherit;cursor:pointer}
 .ask button.allow{background:var(--send);color:var(--sendInk);border-color:var(--send)}.ask button:disabled{opacity:.5;cursor:default}
 .asked{font-size:12px;color:var(--faint);margin:0 0 4px}
+.act ul li.question{padding:4px 0}.act li.question p{margin:0 0 6px;font-weight:550;color:var(--ink);white-space:pre-line}.act li.question p.detail{font-weight:400;color:var(--soft)}.act li.question .choices{display:flex;flex-wrap:wrap;gap:6px;width:100%}.act li.question .choices:empty{display:none}
+.act li.question form{display:flex;gap:6px;width:100%}.act li.question input{flex:1;min-width:0;border:1px solid var(--line);border-radius:7px;padding:5px 9px;font:inherit;background:var(--bg);color:var(--ink)}
 .act.failed b{color:var(--danger)}
 .ok{color:var(--ok)}.bad{color:var(--danger)}
 .spin{animation:spin 1s linear infinite;color:var(--accent)}
@@ -165,6 +172,19 @@ body.sideClosed #topName{display:block}
 #decline:hover{background:var(--hover);color:var(--ink)}
 #chips{display:flex;flex-wrap:wrap;gap:6px;padding:2px 4px 6px}
 #chips:empty{display:none}
+#tune.on svg{color:var(--accent)}
+#tuneDialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);padding:14px 18px 16px;width:min(440px,calc(100vw - 32px));box-shadow:0 12px 40px rgba(0,0,0,.2)}
+#tuneDialog::backdrop{background:rgba(0,0,0,.35)}
+.tuneHead{display:flex;align-items:center;justify-content:space-between;margin:0 0 2px;font-size:16px}.tuneHead .icon{padding:4px}
+#tunePanel{font-size:14px;max-height:65vh;overflow-y:auto}
+.tuneGroup{margin:8px 0 2px;font-size:12.5px;font-weight:600;color:var(--faint)}
+.tuneRow{display:flex;align-items:center;gap:8px;padding:3px 0;color:var(--ink)}.tuneRow label{display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer}
+.tuneRow small{color:var(--faint);font-size:12.5px}.tuneRow button{display:inline-flex;color:var(--soft);padding:3px;border-radius:6px}.tuneRow button:hover{background:var(--hover);color:var(--ink)}
+#tunePanel input[type=text],#tunePanel textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin:4px 0}
+#tunePanel textarea{resize:vertical;min-height:90px}
+.tuneActions{display:flex;align-items:center;gap:8px;margin-top:6px}.tuneActions .link{color:var(--accent);cursor:pointer;font-size:13.5px}.tuneActions .add{margin-left:auto;border:1px solid var(--line);border-radius:14px;padding:3px 12px}.tuneActions .add:hover{background:var(--hover)}
+#addSkill{color:var(--accent);padding:4px 0;font-size:13.5px}
+.tuneNote{margin:8px 0 0;font-size:12.5px;color:var(--faint)}.tuneAuto{padding:3px 0;color:var(--soft)}
 .sources{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
 .sources a{display:inline-flex;align-items:center;gap:6px;max-width:220px;border:1px solid var(--line);border-radius:14px;padding:3px 10px 3px 4px;font-size:12.5px;color:var(--soft);text-decoration:none;background:var(--bg)}
 .sources a:hover{background:var(--hover);color:var(--ink)}
@@ -192,6 +212,7 @@ body.sideClosed #topName{display:block}
  <div class="sideTop">__MARK__<b id="name" translate="no">__NAME__</b><span id="version" class="pill" hidden></span>
  <button id="collapse" class="icon" title="Close sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
  <button id="reset" class="nav"><svg viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>New chat</button>
+ <button id="tune" class="nav" aria-haspopup="dialog" data-choices="__CHOICES__"__TUNE_HIDDEN__><svg viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg>Tools and skills</button>
  <div id="recentsBox"><h2>Recents</h2><ul id="recents"></ul><p id="noChats">No chats yet</p></div>
  <div class="sideFoot"><details id="memoryBox" hidden><summary>What the agent remembers</summary><ul id="facts"></ul><button id="forgetAll" type="button">Forget everything</button></details><label id="teamOption" hidden><input type="checkbox" id="remember"> Remember team findings on this computer</label><p id="account" hidden></p><p>Chats are saved in this browser only.</p></div>
 </aside>
@@ -214,6 +235,7 @@ body.sideClosed #topName{display:block}
 <div id="starters" translate="no" data-list="__STARTERS__">__STARTER_BUTTONS__</div>
 </div><p class="fine"><span id="notice">AI answers can be wrong. Check important information.</span> · <a class="built" href="https://github.com/sentinel-intelligence-labs/sentinel-studio" target="_blank" rel="noopener">Built with Sentinel Studio</a></p></div>
 </div>
+<dialog id="tuneDialog" aria-labelledby="tuneTitle"><div class="tuneHead"><b id="tuneTitle">Tools and skills</b><button type="button" class="icon" id="tuneClose" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div id="tunePanel"></div></dialog>
 <script>
 /*SCRIPTS*/
 // The page's own words in the designer's language, or the reader's when it is set to follow the browser.
@@ -240,7 +262,7 @@ var ICON={
  speaker:'<svg viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/></svg>',
  trash:'<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
 }
-var info={},session,review,busy=false,attachments=[],token='',current=null,steerRun=null
+var chatAllowed={},info={},session,review,busy=false,attachments=[],token='',current=null,steerRun=null
 var filePrefix=MODE==='local'?'/agent-files/':'/files/'
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 
@@ -403,22 +425,48 @@ function botTurn(){
   // A command the agent wants to run on the computer it runs on waits here for Allow or Deny.
   ask:function(e){
    var step=steps[e.id];if(!step)return
+   // The agent's question: answers to choose from and a box for one's own.
+   if(e.shell==='question'||e.shell==='plan'){
+    unthink(step)
+    var q=document.createElement('li');q.className='question'
+    q.innerHTML='<p></p>'+(e.shell==='plan'?'<p class="detail" translate="no"></p>':'')+'<div class="ask" data-ask="'+String(e.ask).replace(/[^a-f0-9]/g,'')+'"><div class="choices"></div><form><input aria-label="Your answer"><button class="allow">Answer</button></form></div>'
+    q.querySelector('p').textContent=e.shell==='plan'?'Approve this plan before the agent acts outside its workspace?':String(e.command||'')
+    if(e.shell==='plan')q.querySelector('.detail').textContent=String(e.command||'')
+    var choices=Array.isArray(e.choices)?e.choices:[],box=q.querySelector('.ask'),input=q.querySelector('input')
+    input.placeholder=choices.length?'Or write your own answer':'Your answer'
+    var reply=function(text){
+     box.querySelectorAll('button,input').forEach(function(x){x.disabled=true})
+     fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,answer:String(text).slice(0,2000)})}).catch(function(){})
+    }
+    choices.forEach(function(c){var b=document.createElement('button');b.type='button';b.textContent=c;b.onclick=function(){reply(c)};q.querySelector('.choices').append(b)})
+    q.querySelector('form').onsubmit=function(ev){ev.preventDefault();if(input.value.trim())reply(input.value.trim())}
+    if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
+    step.li.querySelector('ul').append(q);label('Waiting for your answer','');follow();input.focus()
+    return
+   }
    var tool=e.shell==='tool',items=step.li.querySelectorAll('li.code'),li=items[items.length-1]
    // An action on a tool (a write, a message, a change) shows what it would do in its own row.
    if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});step.li.querySelector('ul').append(li)}
+   // Like a step allowed for this chat: allowed at once.
+   var rules=current&&(chatAllowed[current.id]=chatAllowed[current.id]||[])
+   if(e.rule&&rules&&rules.indexOf(e.rule)>=0){
+    fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:true})}).catch(function(){})
+    var auto=document.createElement('div');auto.className='asked';auto.textContent='Allowed for this chat';li.append(auto);return
+   }
    var box=document.createElement('div');box.className='ask';box.dataset.ask=e.ask
-   box.innerHTML='<span></span><button class="allow">Allow</button><button>Deny</button>'
+   box.innerHTML='<span></span><button class="allow">Allow</button>'+(e.rule&&rules?'<button class="chat">Allow for this chat</button>':'')+'<button>Deny</button>'
    box.firstChild.textContent=tool?'Allow this action?':e.shell==='computer'?'Let the agent use this computer?':e.shell==='browser'?'Allow this in the agent\'s browser?':e.background?'Run this in the background on the computer this agent runs on?':'Run this on the computer this agent runs on?'
-   box.querySelectorAll('button').forEach(function(b,i){b.onclick=function(){
+   box.querySelectorAll('button').forEach(function(b){b.onclick=function(){
      box.querySelectorAll('button').forEach(function(x){x.disabled=true})
-     fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:i===0})}).catch(function(){})
+     if(b.classList.contains('chat'))rules.push(e.rule)
+     fetch(endpoint,{method:'POST',headers:headers(),body:JSON.stringify({action:'approve',ask:e.ask,allow:b.classList.contains('allow')||b.classList.contains('chat')})}).catch(function(){})
    }})
    if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
    li.append(box);label(tool?'Waiting for you to allow an action':e.shell==='computer'?'Waiting for you to allow using the computer':e.shell==='browser'?'Waiting for you to allow a step':'Waiting for you to allow a command','');follow()
   },
   asked:function(e){
    var box=document.querySelector('.ask[data-ask="'+String(e.ask).replace(/[^a-f0-9]/g,'')+'"]');if(!box)return
-   var note=document.createElement('div');note.className='asked';note.textContent=e.allow?'Allowed':'Denied'
+   var note=document.createElement('div');note.className='asked';note.textContent=typeof e.answer==='string'?e.answer:e.allow?'Allowed':'Denied'
    box.replaceWith(note)
   },
   out:function(e){
@@ -428,6 +476,32 @@ function botTurn(){
    if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});step.li.querySelector('ul').append(li)}
    var saved=step.saved.lines.filter(function(x){return typeof x==='object'}).pop();if(saved){saved.out=String(e.text);saved.error=!!e.error}
    li.append(ioBlock('OUT',e.text,e.error));follow()
+  },
+  // What the task changed in its workspace: each file with the lines added and removed; a click shows the changes.
+  changes:function(e){
+   var step=steps[e.id];if(!step)return
+   var list=(e.files||[]).slice(0,40);step.saved.changes=list
+   var li=document.createElement('li');li.className='changes'
+   li.innerHTML='<small></small>';li.firstChild.textContent='Changed files · '+list.length
+   list.forEach(function(f){
+    var row=document.createElement(f.diff?'details':'div'),stat=f.code?'written by code':f.created?'new · '+f.added+(f.added===1?' line':' lines'):'+'+f.added+' −'+f.removed
+    row.innerHTML=f.diff?'<summary><span translate="no"></span><em></em></summary><pre></pre>':'<span translate="no"></span><em></em>'
+    row.querySelector('span').textContent=f.name;row.querySelector('em').textContent=stat
+    if(f.diff)String(f.diff).split('\n').forEach(function(l,i){var s=document.createElement('span');s.className=l[0]==='+'?'add':l[0]==='-'?'del':'';s.textContent=(i?'\n':'')+l;row.querySelector('pre').append(s)})
+    li.append(row)
+   })
+   step.li.querySelector('ul').append(li);follow()
+  },
+  // The agent's plan: one checklist at the top of its step, changed in place as steps are done.
+  plan:function(e){
+   var step=steps[e.id];if(!step)return
+   var list=(e.steps||[]).filter(function(s){return s&&s.title}).slice(0,20);step.saved.plan=list
+   var li=step.li.querySelector('li.plan')
+   if(!li){li=document.createElement('li');li.className='plan';step.li.querySelector('ul').prepend(li)}
+   var done=list.filter(function(s){return s.status==='done'}).length
+   li.innerHTML='<small></small><ol></ol>';li.firstChild.textContent='Plan · '+done+' of '+list.length+' done'
+   list.forEach(function(s){var item=document.createElement('li');item.className=s.status==='done'?'done':s.status==='in_progress'?'now':'';item.innerHTML=s.status==='done'?ICON.check:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/>'+(s.status==='in_progress'?'<circle cx="12" cy="12" r="3" fill="currentColor"/>':'')+'</svg>';item.append(document.createTextNode(s.title));li.lastChild.append(item)})
+   follow()
   },
   line:function(e){
    var step=steps[e.id];if(!step)return
@@ -454,7 +528,7 @@ function botTurn(){
 // A saved assistant turn, drawn again when a chat is opened from the sidebar.
 function replayBot(saved){
  var turn=botTurn()
- ;(saved.steps||[]).forEach(function(s,i){turn.start({id:i,name:s.name});(s.lines||[]).forEach(function(l){if(typeof l==='string')turn.line({id:i,text:l});else{turn.code({id:i,lang:l.lang,text:l.text});if(l.out!=null)turn.out({id:i,text:l.out,error:l.error})}});turn.end({id:i,status:s.status||'Done'},s.ms||0)})
+ ;(saved.steps||[]).forEach(function(s,i){turn.start({id:i,name:s.name});if(s.plan)turn.plan({id:i,steps:s.plan});(s.lines||[]).forEach(function(l){if(typeof l==='string')turn.line({id:i,text:l});else{turn.code({id:i,lang:l.lang,text:l.text});if(l.out!=null)turn.out({id:i,text:l.out,error:l.error})}});if(s.changes)turn.changes({id:i,files:s.changes});turn.end({id:i,status:s.status||'Done'},s.ms||0)})
  turn.done(!!saved.failed,saved.ms||0)
  turn.record.text=saved.text;turn.record.turn=saved.turn;turn.record.rating=saved.rating
  if(typeof saved.text==='string')showAnswer(turn)
@@ -788,6 +862,8 @@ async function run(body,turn){
   var part=JSON.parse(line)
   if(part.act==='start')turn.start(part);else if(part.act==='line')turn.line(part);else if(part.act==='end')turn.end(part)
   else if(part.act==='think')turn.think(part);else if(part.act==='code')turn.code(part);else if(part.act==='out')turn.out(part)
+  else if(part.act==='plan')turn.plan(part)
+  else if(part.act==='changes')turn.changes(part)
   else if(part.act==='ask')turn.ask(part);else if(part.act==='asked')turn.asked(part)
   else if(part.act==='run'){steerRun=part.run;entry.disabled=false;setSend()}
   // The result carries what was heard too, so it is recognised first.
@@ -828,6 +904,70 @@ function showFacts(){
  })
 }
 by('forgetAll').onclick=function(){saveFacts([])}
+// ---- Tools and skills. An agent set to let people change them lists its tools and skills here: each person can switch
+// them off and add skills of their own, which are instructions only. Kept in this browser and sent with each message.
+var closeIcon='<svg viewBox="0 0 24 24" width="16" height="16"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+var tune=by('tune'),tunePanel=by('tunePanel'),tuneDialog=by('tuneDialog'),offered=null,choicesKey='choices:'+location.pathname,choices={off:[],skills:[]},writing=false
+try{offered=JSON.parse(tune.dataset.choices||'null')}catch(e){}
+try{
+ var keptChoices=JSON.parse(localStorage.getItem(choicesKey)||'null')
+ if(keptChoices){
+  choices.off=(keptChoices.off||[]).filter(function(id){return typeof id==='string'})
+  choices.skills=(keptChoices.skills||[]).filter(function(s){return s&&typeof s.name==='string'&&typeof s.guide==='string'}).slice(0,8).map(function(s){return s.off?{name:s.name,guide:s.guide,off:true}:{name:s.name,guide:s.guide}})
+ }
+}catch(e){}
+function chosen(){
+ if(!offered)return null
+ var ids=offered.tools.concat(offered.skills).map(function(p){return p.id}),off=choices.off.filter(function(id){return ids.indexOf(id)>=0})
+ var mine=choices.skills.filter(function(s){return !s.off}).map(function(s){return {name:s.name,guide:s.guide}})
+ return off.length||mine.length?{off:off,skills:mine}:null
+}
+function saveChoices(){try{localStorage.setItem(choicesKey,JSON.stringify(choices))}catch(e){};tune.classList.toggle('on',!!chosen());showTune()}
+// A SKILL.md file: its name and description from the front matter, its text as the instructions.
+function skillFile(text,file){
+ var m=String(text).match(/^---\s*\n([\s\S]*?)\n---\s*\n?/),meta=m?m[1]:'',body=(m?text.slice(m[0].length):text).trim()
+ var field=function(k){var f=meta.match(new RegExp('^'+k+':\\s*(.+)$','m'));return f?f[1].trim().replace(/^["']|["']$/g,''):''}
+ var desc=field('description')
+ return {name:(field('name')||file.replace(/\.md$/i,'').replace(/^SKILL$/i,'My skill')).slice(0,60),guide:((desc?desc+'\n\n':'')+body).slice(0,24000)}
+}
+function showTune(){
+ if(!tuneDialog.open)return
+ var row=function(p,on){return '<div class="tuneRow"><label><input type="checkbox" data-id="'+esc(p.id)+'"'+(on?' checked':'')+'><span'+(p.capability?'':' translate="no"')+'>'+esc(p.name)+'</span></label></div>'}
+ var mine=choices.skills.map(function(s,i){return '<div class="tuneRow"><label><input type="checkbox" data-own="'+i+'"'+(s.off?'':' checked')+'><span translate="no">'+esc(s.name)+'</span><small>Yours</small></label><button type="button" data-drop="'+i+'" title="Remove" aria-label="Remove">'+closeIcon+'</button></div>'}).join('')
+ tunePanel.innerHTML=
+  (offered.tools.length?'<p class="tuneGroup">Tools</p>'+offered.tools.map(function(p){return row(p,choices.off.indexOf(p.id)<0)}).join(''):'')+
+  '<p class="tuneGroup">Skills</p>'+offered.skills.map(function(p){return row(p,choices.off.indexOf(p.id)<0)}).join('')+mine+
+  (writing?'<input type="text" id="skillName" maxlength="60" placeholder="Name"><textarea id="skillGuide" maxlength="24000" placeholder="Instructions, such as how to write or what to check"></textarea><div class="tuneActions"><label class="link">Upload SKILL.md<input type="file" id="skillUpload" accept=".md,text/markdown,text/plain" hidden></label><button type="button" class="add" id="skillAdd">Add</button></div>':
+   choices.skills.length<8?'<button type="button" id="addSkill">+ Add a skill</button>':'')+
+  '<p class="tuneNote">Only for your chats in this browser.</p>'+
+  // Automations the builder set: shown so people know, changed only by the builder.
+  (offered.automations&&offered.automations.length?'<p class="tuneGroup">Runs by itself</p>'+offered.automations.map(function(t){return '<div class="tuneAuto">'+esc(t)+'</div>'}).join('')+'<p class="tuneNote">Set by whoever published this agent.</p>':'')
+ tunePanel.querySelectorAll('[data-id]').forEach(function(box){box.onchange=function(){
+  var id=box.dataset.id;choices.off=choices.off.filter(function(x){return x!==id});if(!box.checked)choices.off.push(id);saveChoices()}})
+ tunePanel.querySelectorAll('[data-own]').forEach(function(box){box.onchange=function(){var s=choices.skills[+box.dataset.own];if(box.checked)delete s.off;else s.off=true;saveChoices()}})
+ tunePanel.querySelectorAll('[data-drop]').forEach(function(b){b.onclick=function(){choices.skills.splice(+b.dataset.drop,1);saveChoices()}})
+ if(by('addSkill'))by('addSkill').onclick=function(){writing=true;showTune();by('skillName').focus()}
+ if(by('skillAdd')){
+  by('skillAdd').onclick=function(){
+   var name=by('skillName').value.trim(),guide=by('skillGuide').value.trim()
+   if(!name)return by('skillName').focus()
+   if(!guide)return by('skillGuide').focus()
+   choices.skills.push({name:name,guide:guide});writing=false;saveChoices()
+  }
+  by('skillUpload').onchange=async function(e){
+   var f=e.target.files[0];if(!f)return
+   if(f.size>200000){statusLine.textContent='Choose a SKILL.md file of up to 200 KB.';return}
+   var s=skillFile(await f.text(),f.name);by('skillName').value=s.name;by('skillGuide').value=s.guide
+  }
+ }
+}
+if(offered){
+ tune.hidden=false;tune.classList.toggle('on',!!chosen())
+ // A window of its own; Escape, the close button or a click beside it closes it.
+ tune.onclick=function(){closeSide();writing=false;tuneDialog.showModal();showTune()}
+ by('tuneClose').onclick=function(){tuneDialog.close()}
+ tuneDialog.onclick=function(e){if(e.target===tuneDialog)tuneDialog.close()}
+}
 // A message for the task the agent is working on: it reads it at its next step.
 async function steerAgent(message){
  send.disabled=true
@@ -852,7 +992,7 @@ async function submit(ok){
  if(!review){addUser(message,files);entry.value='';fit();current.turns.push({role:'user',text:message,files:files});store()}
  var turn=botTurn(),body
  if(review)body={review:review,approved:ok,text:message}
- else{body={message:message,session:session};if(facts.length)body.memory=facts;if(attachments.length)body.attachments=attachments.map(function(a){return {name:a.name,type:a.type,data:a.data}})}
+ else{body={message:message,session:session};try{body.zone=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){};if(facts.length)body.memory=facts;var mineNow=chosen();if(mineNow)body.choices=mineNow;if(attachments.length)body.attachments=attachments.map(function(a){return {name:a.name,type:a.type,data:a.data}})}
  if(MODE==='local'){body.revision=info.revision;body.remember=remember.checked}
  var wasReview=review,heardShown=false
  heardNow=function(list){heardShown=true;showHeard(list);var rec=current.turns.filter(function(t){return t.role==='user'}).pop();if(rec)rec.heard=list;store()}
@@ -1030,7 +1170,9 @@ function chatStarters(project){
 // design is the builder's chat page design (pageDesign): title, logo, greeting, intro line, language and light or dark.
 // "preview" is the same page for the Studio preview, without a connection.
 // speech: speechSettings(project), or null when answers are not read aloud.
-function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf'],design={},speech=null){
+// choices: createWorkflow.adjustable(project), the tools and skills people may change, or null; with automations, the
+// automationNotes people see but cannot change.
+function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pdf'],design={},speech=null,choices=null){
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
  const d=design||{}
  const title=typeof d.title==='string'&&d.title.trim()?d.title.trim().slice(0,60):name
@@ -1062,7 +1204,7 @@ function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pd
    .replace('__CUSTOM__',greeting?' data-custom translate="no"':'').replace('__GREETING__',()=>esc(greeting||say('How can I help?')))
    .replace('__INTRO_HIDDEN__',intro?'':' hidden').replace('__INTRO__',()=>esc(intro))
    .replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__STARTER_BUTTONS__',()=>starters.map(t=>'<button type="button" title="'+esc(t)+'">'+esc(t)+'</button>').join(''))
-   .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts))).replace('__UILANG__',language)
+   .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts))).replace('__CHOICES__',()=>choices?esc(JSON.stringify({tools:choices.tools||[],skills:choices.skills||[],...(choices.automations?.length?{automations:choices.automations}:{})})):'').replace('__TUNE_HIDDEN__',choices&&mode==='preview'?'':' hidden').replace('__UILANG__',language)
    .replace('__SPEAK__',()=>speech?esc(JSON.stringify({engine:speech.engine==='OpenAI'?'server':'device',auto:!!speech.auto})):'')
    .replace('/*SCRIPTS*/',()=>scripts+'\n'+(Object.keys(carried).length?[i18n.pickLanguage,i18n.textTranslator,i18n.translatePage].join('\n')+'\nvar chatPageText='+JSON.stringify(carried).replace(/</g,'\\u003c')+'\n':'')+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+videoParts.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
 }

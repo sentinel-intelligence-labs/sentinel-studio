@@ -16,6 +16,38 @@ This product includes software developed by third parties:
   under the MIT License, see web/vendor/codemirror/LICENSE
 - js-yaml by Vitaly Puzrin (web/vendor/js-yaml.min.js), licensed under the
   MIT License, see web/vendor/js-yaml-LICENSE
+- Flowise Agentflow V2 templates by FlowiseAI, Inc. (tests/fixtures/flowise), used
+  as test files, licensed under the Apache License 2.0
+- Skills from anthropics/skills by Anthropic, PBC (catalog/skills/frontend-design.md,
+  catalog/skills/discernment-nudge.md and catalog/skills/internal-communications.md),
+  licensed under the Apache License 2.0, with changes noted at the end of each file
+- Skills from obra/superpowers by Jesse Vincent (catalog/skills/systematic-debugging.md,
+  catalog/skills/test-driven-development.md and
+  catalog/skills/verification-before-completion.md), with changes noted at the end of
+  each file, licensed under the MIT License:
+
+    MIT License
+
+    Copyright (c) 2025 Jesse Vincent
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
 
 Downloaded on first use, not included in this distribution (each keeps its own license):
 - Tesseract OCR through tesseract.js and tesseract.js-core (Apache License 2.0),

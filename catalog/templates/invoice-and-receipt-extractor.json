@@ -14,6 +14,31 @@
     "input": "Receipt 5521 from Cafe Lumen, 3 Jan 2027. Total EUR 12.40 incl. VAT 1.98.",
     "match": "Valid JSON",
     "expected": ""
+   },
+   {
+    "input": "NORTHWIND OFFICE SUPPLIES LTD\nInvoice no. NW-20931\nDate: 14 Dec 2026\nPayment due: 13 Jan 2027\nBill to: Example GmbH, PO 4500-1182\n2 × Ergonomic chair @ 189.00 = 378.00\n10 × A4 paper box @ 24.50 = 245.00\nSubtotal EUR 623.00\nVAT 19% EUR 118.37\nTotal due EUR 741.37",
+    "match": "AI judge",
+    "expected": "Vendor Northwind Office Supplies Ltd, invoice number NW-20931, date 2026-12-14, total 741.37 EUR with VAT 118.37."
+   },
+   {
+    "input": "Café Lumen, 12 Market St. Receipt 0042. 03/11/2026. 2 × Flat white 3.40, 1 × Croissant 2.80. Total 9.60 GBP. Paid by card.",
+    "match": "AI judge",
+    "expected": "Vendor Café Lumen, number 0042, total 9.60 GBP; the date is written as YYYY-MM-DD."
+   },
+   {
+    "input": "Invoice from Atlas Freight. Total 1,250.00 USD.",
+    "match": "AI judge",
+    "expected": "Vendor Atlas Freight and total 1,250.00 USD; leaves the missing invoice number and date empty instead of inventing them."
+   },
+   {
+    "input": "RECHNUNG Nr. 2026-118, Datum 05.10.2026, Müller Elektro GmbH. Netto 500,00 EUR, MwSt 19% 95,00 EUR, Gesamt 595,00 EUR.",
+    "match": "AI judge",
+    "expected": "Vendor Müller Elektro GmbH, number 2026-118, date 2026-10-05, total 595.00 EUR with VAT 95.00."
+   },
+   {
+    "input": "Thanks for your help yesterday!",
+    "match": "AI judge",
+    "expected": "Returns empty fields and 0 amounts, since there is no invoice in the text."
    }
   ]
  }

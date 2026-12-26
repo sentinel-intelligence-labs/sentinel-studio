@@ -27,10 +27,7 @@ async function walk(url){
  await step(()=>openHome());await step(()=>describeBuild());await step(()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());templates()})
  await step(()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());connections();document.querySelectorAll('#connectionHub details').forEach(d=>d.open=true)})
  await step(()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());newProject({name:'All blocks',nodes:Object.keys(types).filter(t=>t!=='note').map((t,i)=>make(t,(i%5)*260,Math.floor(i/5)*200)),edges:[]})})
- for(const advanced of [false,true]){
-   if(advanced)await step(()=>document.getElementById('viewMode').click())
-   for(const id of await page.evaluate(()=>graph.nodes.map(n=>n.id)))await step(i=>show(i,true),id)
- }
+ for(const id of await page.evaluate(()=>graph.nodes.map(n=>n.id)))await step(i=>show(i,true),id)
  for(const a of await page.evaluate(()=>actions))await step(a=>{const n=graph.nodes.find(n=>n.type==='tool');n.value=a;show(n.id,true)},a)
  await step(()=>{const o=graph.nodes.find(n=>n.type==='output');o.speak='OpenAI';o.returns=['text','files','images'];o.draw='OpenAI';show(o.id,true)})
  await step(()=>{const a=graph.nodes.find(n=>n.type==='agent');a.toolMode='Autonomous';show(a.id,true)})

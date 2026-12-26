@@ -243,3 +243,28 @@ test('an agent on this computer serves the chat page its builder designed',async
  assert.match(html,/title="Where is my parcel\?"/)
  assert.equal((await post({action:'info',revision:made.revision},'/apps/'+made.id)).name,'Order help')
 })
+test('schedules, triggers and chat apps are set after publishing and stay across versions',async t=>{
+ const {post}=await setup(t)
+ const made=await post({action:'publish',project:flow('Uppercase')})
+ assert.deepEqual(made.automation,{})
+ const on=await post({action:'automate',id:made.id,revision:made.revision,automations:{schedules:[{name:'Morning',every:'day',at:'07:00',message:'good morning'}]}})
+ assert.equal(on.code,200)
+ assert.equal(on.schedules[0].name,'Morning')
+ assert.equal(on.automation.schedules[0].message,'good morning')
+ // An update keeps them, even when its project has none.
+ const next=await post({action:'publish',project:flow('Lowercase'),id:made.id,revision:on.revision})
+ assert.equal(next.live,2)
+ assert.equal(next.schedules[0].name,'Morning')
+ // A version that stops for approval cannot run on a schedule.
+ const approval={...flow('Lowercase'),nodes:[...flow('Lowercase').nodes,{type:'approval',id:'a'}],edges:[['i','f'],['f','a'],['a','o']]}
+ assert.match((await post({action:'publish',project:approval,id:made.id,revision:next.revision})).error,/approve/)
+ assert.match((await post({action:'automate',id:made.id,revision:next.revision,automations:{nothing:[]}})).error,/lists/)
+ // Hosted chat apps need a server; WhatsApp is refused on this computer.
+ assert.match((await post({action:'automate',id:made.id,revision:next.revision,automations:{channels:[{kind:'whatsapp',users:'123'}]}})).error,/public HTTPS/)
+ const off=await post({action:'automate',id:made.id,revision:next.revision,automations:{schedules:[]}})
+ assert.deepEqual([off.schedules,off.automation],[[],{}])
+ // Restoring v1 keeps the deployment's own (now none).
+ const back=await post({action:'restore',id:made.id,revision:off.revision,number:1})
+ assert.deepEqual(back.schedules,[])
+ await post({action:'pause',id:made.id,revision:back.revision})
+})

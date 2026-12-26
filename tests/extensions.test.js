@@ -52,31 +52,23 @@ test('model turn cap includes specialists and the final summary',async t=>{
  await run({steps:4,extensions:{specialists:4,depth:2}},async()=>{calls++;return spawn()})
  assert.ok(calls<=5)
 })
-test('tools are opt-in, packages need code and source policy is checked before network access',async t=>{
+test('tools are opt-in, packages need code and the package policy is checked before any install',async t=>{
  const {run,workspaces}=environment(t)
  await run({},async q=>{
-   assert.ok(!q.tools.some(t=>['install_package','fetch_skill','spawn_agent'].includes(t.name)))
+   assert.ok(!q.tools.some(t=>['install_package','spawn_agent'].includes(t.name)))
    return {text:'OK'}
  })
- t.mock.method(webTools,'readWebPage',async()=>{throw Error('Unexpected network')})
+ // Agents read skills only from the project: old skill-source settings give them no way to fetch one.
+ await run({extensions:{github:true,sources:'Team | https://github.com/team/skills'}},async q=>{
+   assert.ok(!q.tools.some(t=>['find_skills','fetch_skill'].includes(t.name)))
+   return {text:'OK'}
+ })
  t.mock.method(workspaces,'installPackage',async()=>{throw Error('Unexpected install')})
  let i=0
- const r=await run({extensions:{github:true,packages:'example==1.0'}},async()=>[
-   invoke('fetch_skill',{source:'https://example.org/SKILL.md'}),
-   invoke('install_package',{package:'example==2.0'}),{text:'Done'}][i++])
- assert.equal(webTools.readWebPage.mock.callCount(),0)
+ const r=await run({extensions:{packages:'example==1.0'}},async()=>[invoke('install_package',{package:'example==2.0'}),{text:'Done'}][i++])
  assert.equal(workspaces.installPackage.mock.callCount(),0)
- assert.equal(r.steps.filter(s=>s.error).length,2)
+ assert.equal(r.steps.filter(s=>s.error).length,1)
  await run({extensions:{packages:'*'},code:false},async q=>{assert.ok(!q.tools.some(t=>t.name==='install_package'));return {text:'ok'}})
-})
-test('skill validation, GitHub normalization and review-only retention',async t=>{
- const {run}=environment(t)
- t.mock.method(webTools,'readWebPage',async url=>({data:Buffer.from(url.includes('bad')?'Bad':'---\nname: review\n---\nInspect notes.')}))
- const calls=['bad','good'].map(s=>invoke('fetch_skill',{source:'https://github.com/org/repo/blob/main/'+s+'/SKILL.md'}))
- const result=await run({extensions:{github:true}},async()=>calls.shift()||{text:'Done'})
- assert.equal(result.proposals.length,1)
- assert.match(result.proposals[0].description,/raw.githubuserContent.com\/org\/repo\/main\/good/i)
- assert.equal(result.proposals[0].name,'review')
 })
 // A small PyPI: packages[name] lists versions oldest first, each with its dependencies.
 function pypi(t,packages){
@@ -128,57 +120,6 @@ test('versions, specifiers and markers follow Python packaging rules',()=>{
  for(const [m,ok] of [['python_version < "3.8"',false],['sys_platform == "win32" or os_name == "posix"',true],['(python_version >= "3.9" and implementation_name == "cpython")',true],['extra == "test"',false],['"3.10" <= python_version',true],['platform_machine in "x86_64 aarch64"',false]])
    assert.equal(markerMatches(m),ok,m)
 })
-test('find_skills lists registries and GitHub folders, and fetch_skill loads only approved ones',async t=>{
- const {run}=environment(t)
- const skill=(name,description)=>Buffer.from('---\nname: '+name+'\ndescription: >\n  '+description+'\n---\nSteps for '+name+'.')
- const pages={
-   'https://skills.example.org/index.json':Buffer.from(JSON.stringify({skills:[{name:'excel-charts',description:'Excel workbooks with native charts',path:'excel/SKILL.md'},{name:'bad',url:'http://insecure.example/SKILL.md'}]})),
-   'https://skills.example.org/excel/SKILL.md':skill('excel-charts','Build Excel workbooks with native charts'),
-   'https://api.github.com/repos/team/skills':Buffer.from('{"default_branch":"main"}'),
-   'https://api.github.com/repos/team/skills/git/trees/main?recursive=1':Buffer.from(JSON.stringify({tree:[{type:'blob',path:'finance/returns/SKILL.md'},{type:'blob',path:'README.md'},{type:'blob',path:'broken/SKILL.md'}]})),
-   'https://raw.githubusercontent.com/team/skills/main/finance/returns/SKILL.md':skill('stock-returns','Compute daily returns and correlations'),
-   'https://raw.githubusercontent.com/team/skills/main/broken/SKILL.md':Buffer.from('<html>'),
-   'https://raw.githubusercontent.com/someone/else/main/SKILL.md':skill('stranger','Unlisted skill')
- }
- t.mock.method(webTools,'readWebPage',async(url,signal,q,options)=>{
-   assert.equal(options.noRedirect,true)
-   if(!pages[url])throw Error('Unexpected '+url)
-   return {data:pages[url]}
- })
- t.mock.method(webTools,'searchWeb',async()=>{throw Error('GitHub search is off')})
- const results=[]
- const calls=[invoke('find_skills',{query:'correlation of stock returns'}),invoke('find_skills',{query:'excel charts'}),
-   invoke('fetch_skill',{source:'stock-returns'}),invoke('fetch_skill',{source:'https://skills.example.org/excel/SKILL.md'}),
-   invoke('fetch_skill',{source:'https://github.com/someone/else/blob/main/SKILL.md'}),{text:'Done'}]
- const r=await run({extensions:{sources:'Shared index | https://skills.example.org/index.json\nTeam | https://github.com/team/skills'}},async q=>{
-   const last=q.conversation.at(-1)
-   if(last?.results)results.push(...last.results.map(x=>x.content))
-   return calls.shift()
- })
- assert.match(results[0],/stock-returns: Compute daily returns and correlations\n  fetch_skill source: https:\/\/raw\.githubusercontent\.com\/team\/skills\/main\/finance\/returns\/SKILL\.md \(registry\)/)
- assert.doesNotMatch(results[0],/excel-charts|broken/)
- assert.match(results[1],/^- excel-charts/)
- assert.match(results[2],/Steps for stock-returns/)
- assert.match(results[3],/Steps for excel-charts/)
- assert.match(results[4],/approved skill source/)
- assert.deepEqual(r.proposals.map(p=>p.name),['stock-returns','excel-charts'])
- assert.ok(r.steps.some(s=>s.name==='find_skills'&&s.detail==='correlation of stock returns'))
-})
-test('with GitHub allowed, find_skills searches GitHub for skill files and repositories',async t=>{
- const {run}=environment(t)
- t.mock.method(webTools,'searchWeb',async q=>{
-   assert.match(q,/^site:github\.com SKILL\.md pdf forms/)
-   return {sources:[{url:'https://github.com/acme/tools/blob/main/pdf/SKILL.md'},{url:'https://github.com/acme/tools/issues/4'},{url:'https://example.org/pdf'}]}
- })
- t.mock.method(webTools,'readWebPage',async url=>{
-   if(url==='https://raw.githubusercontent.com/acme/tools/main/pdf/SKILL.md')return {data:Buffer.from('---\nname: pdf-forms\ndescription: Fill PDF forms\n---\nUse pypdf.')}
-   throw Error('Unexpected '+url)
- })
- let seen
- const calls=[invoke('find_skills',{query:'PDF forms'}),{text:'Done'}]
- await run({extensions:{github:true}},async q=>{seen=q.conversation.at(-1)?.results?.[0]?.content||seen;return calls.shift()})
- assert.match(seen,/pdf-forms: Fill PDF forms\n  fetch_skill source: https:\/\/raw\.githubusercontent\.com\/acme\/tools\/main\/pdf\/SKILL\.md \(GitHub\)/)
-})
 test('a deployed chat streams every autonomous step',async t=>{
  const {workspaces}=environment(t)
  const spec=require('../web/runtime/agent-server').deploymentSpec({name:'Steps',nodes:[{id:'i',type:'input'},{type:'agent',id:'a',name:'Analyst',model:'gpt-4.1',toolMode:'Autonomous',code:false},{type:'output',id:'o'}],edges:[['i','a'],['a','o']]})
@@ -189,26 +130,6 @@ test('a deployed chat streams every autonomous step',async t=>{
  assert.equal(out.answer,'Finished')
  assert.deepEqual(steps.slice(0,3),['Analyst · Writing · a.txt','Analyst · Reading · missing.txt','Analyst · Problem · No file named missing.txt in the workspace.'])
  assert.ok(progress.length>=3)
-})
-test('a GitHub token goes only to the GitHub API, and the limit without one is explained',async t=>{
- const {workspaces}=environment(t)
- const seen=[]
- t.mock.method(webTools,'readWebPage',async(url,signal,q,options)=>{
-   seen.push([url,options.headers?.Authorization])
-   if(url.startsWith('https://api.github.com/'))throw Error('api.github.com answered 403: the page needs a sign-in or blocks automated readers.')
-   throw Error('Unexpected '+url)
- })
- const go=async github=>{
-   let out
-   const calls=[invoke('find_skills',{query:'charts'}),{text:'Done'}]
-   await agentTask({task:'t',extensions:{sources:'Team | https://github.com/team/skills'}},{workspaces,github,fileUrl:()=>'',limits:{review:false},
-     turn:async q=>{out=q.conversation.at(-1)?.results?.[0]?.content||out;return calls.shift()}})
-   return out
- }
- assert.match(await go(),/limit of 60 requests an hour without a token.*Keys & connections/)
- assert.equal(seen[0][1],undefined)
- assert.match(await go('ghp_example_token'),/Check that the GitHub token is valid/)
- assert.equal(seen.at(-1)[1],'Bearer ghp_example_token')
 })
 test('specialists started in the same step work at the same time and share the budget',async t=>{
  const {run}=environment(t)

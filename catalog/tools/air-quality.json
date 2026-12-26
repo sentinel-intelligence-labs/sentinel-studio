@@ -1,0 +1,65 @@
+{
+ "sentinelToolPack": 1,
+ "name": "Air quality",
+ "description": "Finds a place and gives its current air quality: the European air quality index, fine particles (PM2.5 and PM10), ozone and nitrogen dioxide. Use it when the user asks about air quality or pollution.",
+ "author": "Sentinel Studio",
+ "category": "Data",
+ "tools": [
+  {
+   "sentinelTool": 1,
+   "id": "community.place-lookup",
+   "name": "Place lookup",
+   "version": "1.0",
+   "description": "Finds a city or place by name and gives its coordinates, country, time zone and population. Use it before tools that need a latitude and longitude.",
+   "summary": "Reads Open-Meteo geocoding. Approve geocoding-api.open-meteo.com in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "place": {
+      "type": "string",
+      "description": "A city or place name, such as Utrecht"
+     }
+    },
+    "required": [
+     "place"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://geocoding-api.open-meteo.com/v1/search?name={{place}}&count=3",
+    "pick": "results"
+   }
+  },
+  {
+   "sentinelTool": 1,
+   "id": "community.air-quality",
+   "name": "Air quality",
+   "version": "1.0",
+   "description": "Gives the current air quality at a latitude and longitude: the European air quality index (0-20 good, 20-40 fair, 40-60 moderate, 60-80 poor, 80-100 very poor, over 100 extremely poor), PM2.5, PM10, ozone and nitrogen dioxide in μg/m³. Find the coordinates with Place lookup first.",
+   "summary": "Reads Open-Meteo air quality. Approve air-quality-api.open-meteo.com in Keys & connections first; no key is needed.",
+   "inputs": {
+    "type": "object",
+    "properties": {
+     "latitude": {
+      "type": "string",
+      "description": "Latitude, such as 52.09"
+     },
+     "longitude": {
+      "type": "string",
+      "description": "Longitude, such as 5.12"
+     }
+    },
+    "required": [
+     "latitude",
+     "longitude"
+    ]
+   },
+   "runs": {
+    "kind": "http",
+    "method": "GET",
+    "url": "https://air-quality-api.open-meteo.com/v1/air-quality?latitude={{latitude}}&longitude={{longitude}}&current=european_aqi,pm2_5,pm10,ozone,nitrogen_dioxide"
+   }
+  }
+ ]
+}

@@ -36,10 +36,13 @@ function scriptedModel(t){
 test('a package with an autonomous agent ships the sandbox installer and a glibc image',()=>{
   const spec=remote.deploymentSpec(project())
   assert.deepEqual(spec.autonomous,{code:true})
-  const extended=project();extended.nodes.find(n=>n.id==='a').extensions={specialists:2,depth:1,packages:'humanize',sources:'',github:true}
+  const extended=project();extended.nodes.find(n=>n.id==='a').extensions={specialists:2,depth:1,packages:'humanize',sources:'Team | https://github.com/team/skills',github:true}
   const wide=remote.deploymentSpec(extended)
-  assert.deepEqual(wide.autonomous,{code:true,packages:true,skills:true,github:true})
-  assert.match(builder()(wide,'http://127.0.0.1:4180')['SETUP.md'],/pypi\.org and files\.pythonhosted\.org.*raw\.githubusercontent\.com/s)
+  assert.deepEqual(wide.autonomous,{code:true,packages:true})
+  // Agents no longer fetch skills while they run, so old skill-source settings stay out of the package.
+  assert.equal(wide.project.nodes.find(n=>n.id==='a').extensions.sources,undefined)
+  assert.match(builder()(wide,'http://127.0.0.1:4180')['SETUP.md'],/pypi\.org and files\.pythonhosted\.org/)
+  assert.doesNotMatch(builder()(wide,'http://127.0.0.1:4180')['SETUP.md'],/raw\.githubusercontent\.com/)
   assert.equal(spec.project.nodes.find(n=>n.id==='a').autonomySteps,'8')
   const files=builder()(spec,'http://127.0.0.1:4180')
   assert.match(files.Dockerfile,/^FROM node:22-bookworm-slim/)

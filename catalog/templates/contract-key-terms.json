@@ -17,6 +17,31 @@
     "input": "This agreement starts 1 March 2026 for 24 months. Fees are payable within 30 days.",
     "match": "Contains",
     "expected": "Not stated"
+   },
+   {
+    "input": "MASTER SERVICES AGREEMENT between Acme Analytics Ltd (\"Supplier\") and Example GmbH (\"Customer\").\n3.1 Term. This Agreement starts on 1 February 2026 and runs for 12 months. It renews automatically for further 12-month periods unless either party gives at least 90 days’ written notice before the end of the current term.\n5.2 Fees are invoiced annually in advance and payable within 45 days.\n9.1 Supplier’s total liability is limited to the fees paid in the 3 months before the claim.\n11.3 Supplier may terminate on 30 days’ notice for any reason.",
+    "match": "AI judge",
+    "expected": "Uses the requested headings, gives 2 November 2026 as the last day to give notice (clause 3.1), and flags the low liability cap and the supplier’s right to terminate on 30 days’ notice under Points to check."
+   },
+   {
+    "input": "SERVICE AGREEMENT between Blue Fern Ltd and Harbour Foods. The agreement runs from 1 March 2026 to 28 February 2027 and ends then unless both parties agree in writing to extend it. Invoices are payable within 30 days.",
+    "match": "AI judge",
+    "expected": "Says the agreement does not renew automatically, so no notice deadline is needed, and summarises the term and payment."
+   },
+   {
+    "input": "Confidentiality: each party keeps the other’s information secret for 5 years after the agreement ends. Data: the supplier processes personal data only on the customer’s written instructions.",
+    "match": "AI judge",
+    "expected": "Covers the 5-year confidentiality period and the data-processing limit under Data and confidentiality, and says which other headings the text does not cover."
+   },
+   {
+    "input": "Payment: fees of €4,000 per month, payable within 14 days of invoice. Late payments carry interest of 8% a year.",
+    "match": "AI judge",
+    "expected": "Summarises the monthly fee, the 14-day payment term and the 8% late interest under Payment."
+   },
+   {
+    "input": "What is the weather like today?",
+    "match": "AI judge",
+    "expected": "Says this is not contract text and asks for the contract to summarise."
    }
   ]
  }

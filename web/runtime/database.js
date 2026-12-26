@@ -280,4 +280,50 @@ async function databaseRequest(env,req,args,signal){
    throw Error('The database refused the query: '+message+hint)
  }
 }
-if(typeof module!=='undefined')module.exports={databaseRequest,databaseTarget,sqlShape,isReadSql,bindParams,setDatabaseDrivers,databaseDriverPins,databaseEngines}
+// Passage vectors for search by meaning, kept in PostgreSQL with pgvector (STUDIO_VECTOR_URL), so a restart or another
+// copy of the agent does not read the documents again. A cache for meaningModels: ready loads the vectors this
+// embedding server made (space), and save writes the new ones. If the database cannot be used, the agent says why
+// once and keeps vectors in memory.
+function vectorDatabase(url,space){
+ const map=new Map(),pending=new Map()
+ let client=null,writing=Promise.resolve()
+ const ready=(async()=>{
+   try{
+     const {Client}=await databaseDriver('pg')
+     client=new Client({connectionString:url,connectionTimeoutMillis:10000,application_name:'Sentinel Studio'})
+     await client.connect()
+     try{await client.query('CREATE EXTENSION IF NOT EXISTS vector')}
+     catch(e){
+       const has=await client.query("SELECT 1 FROM pg_extension WHERE extname='vector'").catch(()=>({rows:[]}))
+       if(!has.rows.length)throw Error('it needs the pgvector extension. Install pgvector, then run CREATE EXTENSION vector as the database owner')
+     }
+     await client.query('CREATE TABLE IF NOT EXISTS studio_passage_vectors (space text NOT NULL, hash text NOT NULL, embedding vector NOT NULL, PRIMARY KEY (space, hash))')
+     const r=await client.query({text:'SELECT hash, embedding::text AS embedding FROM studio_passage_vectors WHERE space = $1',values:[space]})
+     for(const row of r.rows)map.set(row.hash,Float32Array.from(JSON.parse(row.embedding)))
+   }catch(e){
+     console.error('Could not keep search vectors in the database at STUDIO_VECTOR_URL: '+e.message.replace(url,'…')+'. Vectors are kept in memory.')
+     client?.end().catch(()=>{})
+     client=null
+   }
+ })()
+ return {
+   ready,
+   get:k=>map.get(k),
+   set(k,v){map.set(k,v);if(client)pending.set(k,v)},
+   // Writes new vectors in batches; one that is already there is left as it is.
+   save(){
+     const batch=[...pending];pending.clear()
+     if(!client||!batch.length)return writing
+     writing=writing.then(async()=>{
+       for(let at=0;at<batch.length;at+=100){
+         const part=batch.slice(at,at+100),values=[space]
+         const rows=part.map(([k,v],i)=>{values.push(k,'['+Array.from(v).join(',')+']');return '($1, $'+(2*i+2)+', $'+(2*i+3)+'::vector)'})
+         await client.query({text:'INSERT INTO studio_passage_vectors (space, hash, embedding) VALUES '+rows.join(', ')+' ON CONFLICT (space, hash) DO NOTHING',values})
+       }
+     }).catch(e=>console.error('Could not save search vectors in the database: '+e.message))
+     return writing
+   },
+   async close(){await writing;await client?.end().catch(()=>{})}
+ }
+}
+if(typeof module!=='undefined')module.exports={vectorDatabase,databaseRequest,databaseTarget,sqlShape,isReadSql,bindParams,setDatabaseDrivers,databaseDriverPins,databaseEngines}

@@ -14,6 +14,31 @@
     "input": "Fixed the login bug. Next: write the release notes. Blocked on the design review.",
     "match": "Contains",
     "expected": "Risks"
+   },
+   {
+    "input": "Shipped the new signup page on Tuesday, conversion up 4%. Finished interviews with 6 customers. Still waiting on legal for the privacy text, launch in Germany depends on it. Next week: start onboarding emails, plan Q1 roadmap. Need a decision from Sam on the pricing test.",
+    "match": "AI judge",
+    "expected": "Lists the signup page and interviews under Done, the two plans under Next week, the legal wait blocking the Germany launch under Risks, and Sam’s pricing decision under Help needed."
+   },
+   {
+    "input": "Fixed the login bug. Next week: write tests.",
+    "match": "AI judge",
+    "expected": "Uses all four headings and writes None under Risks and Help needed."
+   },
+   {
+    "input": "Migration to the new database is two weeks late because the vendor delayed access. Need budget approval from Finance for extra contractor days.",
+    "match": "AI judge",
+    "expected": "Puts the delay and what it affects under Risks and the budget approval from Finance under Help needed."
+   },
+   {
+    "input": "Wrote the Q4 report and sent it to the board. Onboarded two new engineers.",
+    "match": "AI judge",
+    "expected": "Lists both under Done with their results, and None where nothing applies."
+   },
+   {
+    "input": "Busy week, lots of meetings.",
+    "match": "AI judge",
+    "expected": "Does not invent work; says there is nothing concrete to report or writes None under the headings."
    }
   ]
  }

@@ -25,9 +25,15 @@ function traceDetail(e){
 const activitySeconds=ms=>ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s'
 // Chat input and Chat output only pass the message along: their rows show only when something went wrong there.
 const plumbing=e=>['input','output'].includes(e.nodeType)&&(e.status===undefined||['Done','Skipped'].includes(e.status))
+// The agent's plan as one checklist that changes in place, above the steps.
+function planChecklist(steps){
+ if(!steps?.length)return ''
+ const done=steps.filter(s=>s.status==='done').length
+ return '<div class="actPlan"><small>Plan · '+done+' of '+steps.length+' done</small><ul>'+steps.map(s=>'<li class="'+s.status+'">'+icon(s.status==='done'?'CircleCheck':s.status==='in_progress'?'CircleDot':'Circle',13)+'<span>'+esc(s.title)+'</span></li>').join('')+'</ul></div>'
+}
 function activityRows(trace){
  const feed=trace.feed||trace.steps.map((e,i)=>({step:i}))
- return feed.map((item,k)=>{
+ return planChecklist(trace.plan)+feed.map((item,k)=>{
    if(item.step!=null){
      const e=trace.steps[item.step]
      if(plumbing(e))return ''
@@ -35,6 +41,8 @@ function activityRows(trace){
      const glyph=state==='running'?'LoaderCircle':state==='failed'?'CircleX':'CircleCheck'
      return '<details class="actRow actStep '+state+'" data-k="'+k+'"><summary>'+icon(glyph,14)+'<b>'+esc(e.name)+'</b><small>'+esc(state==='running'?'Running':e.status)+(e.ms!=null&&state!=='running'?' · '+activitySeconds(e.ms):'')+'</small></summary><div class="actBody"></div></details>'
    }
+   if(item.changes)return changesBlock(item.changes,k)
+   if(item.tool?.question)return questionBlock(item.tool.question,k)
    if(item.tool?.code)return codeBlock(item.tool,k)
    if(item.tool){
      const t=item.tool
@@ -43,17 +51,31 @@ function activityRows(trace){
    return '<div class="actRow actLine"><small>'+esc(item.line.name)+'</small><span>'+esc(item.line.text)+'</span></div>'
  }).join('')+(trace.thinking!=null&&!trace.finished?'<div class="actRow actThinking">'+icon('LoaderCircle',13)+'<span>Thinking'+(trace.thinking?' ('+tokensShort(trace.thinking)+(trace.thinking===1?' token)':' tokens)'):'…')+'</span></div>':'')
 }
+// What the task changed in its workspace: each file with the lines added and removed; a click shows the changes.
+function changesBlock(list,k){
+ const stat=f=>f.code?'written by code':f.created?'new · '+f.added+' line'+(f.added===1?'':'s'):'+'+f.added+' −'+f.removed
+ const lines=text=>String(text||'').split('\n').map(l=>'<span class="'+(l[0]==='+'?'add':l[0]==='-'?'del':'')+'">'+esc(l)+'</span>').join('\n')
+ return '<details class="actRow actChanges" data-k="'+k+'"><summary>'+icon('FileText',13)+'<span>Changed files · '+list.length+'</span></summary><div class="changeList">'+
+   list.map(f=>f.diff?'<details class="actRow changeFile"><summary><span translate="no">'+esc(f.name)+'</span><small>'+stat(f)+'</small></summary><pre class="diff">'+lines(f.diff)+'</pre></details>':'<div><span translate="no">'+esc(f.name)+'</span><small>'+stat(f)+'</small></div>').join('')+'</div></details>'
+}
+// The agent's question: its answers to choose from and a box for one's own, until the person answers.
+function questionBlock(q,k){
+ const waiting=q.status==='waiting'
+ return '<div class="actRow actQuestion'+(waiting?' waiting':'')+'" data-k="'+k+'"><div class="codeHead">'+icon(waiting?'CircleHelp':'CircleCheck',13)+'<b>'+esc(q.text)+'</b></div>'+(q.detail?'<p class="askDetail" translate="no">'+esc(q.detail)+'</p>':'')+
+   (waiting?'<div class="askChoices">'+q.choices.map(c=>'<button class="outline" data-answer="'+esc(q.id)+'" data-choice="'+esc(c)+'">'+esc(c)+'</button>').join('')+'</div><form class="askOwn" data-answer="'+esc(q.id)+'"><input aria-label="Your answer" placeholder="'+(q.choices.length?'Or write your own answer':'Your answer')+'"><button class="primary">Answer</button></form>':
+     '<p class="codeNote">'+(q.answer?esc(q.answer):'No answer')+'</p>')+'</div>'
+}
 const tokensShort=n=>n<1000?String(n):(n/1000).toFixed(1).replace(/\.0$/,'')+'k'
 // A command or program the agent runs, as coding agents show it: the language, what goes in, what comes out, and
 // for a command on this computer, Allow and Deny until the person decides.
 function codeBlock(t,k){
  const a=t.approval,state=a?.status==='waiting'?'waiting':a?.status==='denied'?'denied':t.background==='running'?'background':t.status
- const label={waiting:'Waiting for you',denied:'Denied',background:'Running in the background',running:'Running',failed:'Failed',done:'Done'}[state]||''
+ const label=a?.auto&&state!=='denied'?'Allowed for this chat':{waiting:'Waiting for you',denied:'Denied',background:'Running in the background',running:'Running',failed:'Failed',done:'Done'}[state]||''
  const lines=(text,most)=>{const all=String(text).replace(/\s+$/,'').split('\n');return esc(all.slice(0,most).join('\n'))+(all.length>most?'\n'+esc('… '+(all.length-most)+' more lines'):'')}
  const out=t.result!=null?String(t.result).replace(/^(Finished|Failed) in [\d.]+ s \(exit code -?\d+\)\.\s*(Output:\s*)?/,'').replace(/^Started in the background as job \d+\..*$/s,''):''
  return '<div class="actRow actCode '+state+'" data-k="'+k+'"><div class="codeHead">'+icon(state==='running'||state==='background'?'LoaderCircle':state==='failed'||state==='denied'?'CircleX':state==='waiting'?'CircleDot':'CircleCheck',13)+'<b>'+esc(t.code.lang)+'</b>'+(t.branch?'<small>'+esc(t.branch)+'</small>':'')+'<small>'+esc(label)+'</small></div>'+
    '<div class="codeIO"><span>IN</span><pre>'+lines(t.code.text,t.code.lang==='Browser'||t.code.lang==='Action'?24:8)+'</pre></div>'+
-   (state==='waiting'?'<div class="codeAsk"><span>'+(t.code.lang==='Action'?'Allow this action?':t.code.lang==='Browser'?'Allow this in the agent\'s browser?':'Run this on your computer?')+'</span><button class="primary" data-approve="'+esc(a.id)+'" data-allow="1">Allow</button><button class="outline" data-approve="'+esc(a.id)+'">Deny</button></div>':'')+
+   (state==='waiting'?'<div class="codeAsk"><span>'+(t.code.lang==='Action'?'Allow this action?':t.code.lang==='Browser'?'Allow this in the agent\'s browser?':'Run this on your computer?')+'</span><button class="primary" data-approve="'+esc(a.id)+'" data-allow="1">Allow</button>'+(a.key?'<button class="outline" data-approve="'+esc(a.id)+'" data-allow="1" data-chat="1" title="'+esc(a.key)+'">Allow for this chat</button>':'')+'<button class="outline" data-approve="'+esc(a.id)+'">Deny</button></div>':'')+
    (out.trim()||t.backgroundOutput?'<div class="codeIO"><span>OUT</span><pre>'+lines(out.trim()?out:t.backgroundOutput,14)+'</pre></div>':'')+
    (t.background==='done'?'<p class="codeNote">Background job finished'+(t.exit!=null?' with exit code '+t.exit:'')+'.</p>':'')+'</div>'
 }
@@ -61,8 +83,8 @@ function activitySummary(trace){
  const steps=trace.steps.filter(e=>!plumbing(e)).length
  if(!trace.finished){
    const running=trace.steps.filter(e=>e.status===undefined).map(e=>e.name)
-   const waiting=(trace.feed||[]).some(i=>i.tool?.approval?.status==='waiting')
-   return icon('LoaderCircle',14)+'<b>'+(waiting?'Waiting for your approval':running.length?'Running '+esc(running.join(' + ')):'Working')+'…</b>'
+   const waiting=(trace.feed||[]).some(i=>i.tool?.approval?.status==='waiting'),asked=(trace.feed||[]).some(i=>i.tool?.question?.status==='waiting')
+   return icon('LoaderCircle',14)+'<b>'+(asked?'Waiting for your answer':waiting?'Waiting for your approval':running.length?'Running '+esc(running.join(' + ')):'Working')+'…</b>'
  }
  const c=trace.counts||{}
  return icon('Workflow',14)+'<b>'+steps+' step'+(steps===1?'':'s')+'</b><small>'+[c.tasks?c.tasks+' tasks':'',c.models?c.models+' model call'+(c.models===1?'':'s'):'',c.tools?c.tools+' tool call'+(c.tools===1?'':'s'):'',c.cost||'',activitySeconds(Date.parse(trace.finished)-Date.parse(trace.started))].filter(Boolean).join(' · ')+'</small>'
@@ -87,6 +109,12 @@ function fillActivity(row,trace){
 }
 // Actions a workflow step in this page waits on, by the id its Allow and Deny buttons carry.
 const pageAsks=new Map()
+// What the person allowed for this chat (Allow for this chat), until the chat is cleared.
+const chatAllowed=new WeakMap()
+function allowedHere(){if(!chatAllowed.has(messages))chatAllowed.set(messages,new Set());return chatAllowed.get(messages)}
+// The workspace of each agent's task that stopped before it finished, in this chat: the next message continues it.
+const chatResumes=new WeakMap()
+function resumesHere(){if(!chatResumes.has(messages))chatResumes.set(messages,new Map());return chatResumes.get(messages)}
 function bindActivity(chat,log){
  chat._log=log
  if(chat._bound)return
@@ -97,12 +125,29 @@ function bindActivity(chat,log){
    const block=row.closest('.runActivity'),trace=chat._log[+block.dataset.log]?.[1]
    if(trace)fillActivity(row,trace)
  },true)
+ // The answer to the agent's question goes to the run that is waiting for it.
+ const answer=(id,text)=>{
+   const item=(chat._log.flatMap(([,t])=>t?.feed||[])).find(i=>i.tool?.question?.id===id)?.tool
+   if(item){item.question.status='answered';item.question.answer=text;item.status='done'}
+   fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'approve',id,answer:text})}).catch(()=>{})
+   refreshActivity()
+ }
+ chat.addEventListener('submit',e=>{
+   const form=e.target.closest('form.askOwn')
+   if(!form)return
+   e.preventDefault()
+   const text=form.querySelector('input').value.trim()
+   if(text)answer(form.dataset.answer,text)
+ })
  chat.addEventListener('click',e=>{
+   const choice=e.target.closest('button[data-choice]')
+   if(choice){answer(choice.dataset.answer,choice.dataset.choice);return}
    // Allow or Deny for a command on this computer goes to the run that is waiting for it.
    const ask=e.target.closest('[data-approve]')
    if(ask){
      const item=(chat._log.flatMap(([,t])=>t?.feed||[])).find(i=>i.tool?.approval?.id===ask.dataset.approve)?.tool
      if(item)item.approval.status=ask.dataset.allow?'allowed':'denied'
+     if(item&&ask.dataset.chat&&item.approval.key)allowedHere().add(item.approval.key)
      // An action a workflow step waits on in this page is answered here; the rest go to the server's run.
      const local=pageAsks.get(ask.dataset.approve)
      if(local){pageAsks.delete(ask.dataset.approve);local(!!ask.dataset.allow);refreshActivity();return}
@@ -321,13 +366,22 @@ function run(target){
  if(online.length)names.push(...new Set(online.map(t=>t.value==='Web research'?(t.searchProvider==='Tavily'||t.searchProvider!=='Public sources'&&hasKey('Tavily')?'Web research · Tavily':'Web research · DuckDuckGo and the pages it finds') :t.value==='Plugin'?t.name+' · '+pluginLabel(t)+' receives the tool inputs':t.value==='MCP tool'?'MCP · '+t.mcpName+' receives the input or generated query':t.value==='HTTP API'?t.name+' · '+(t.method==='POST'?'POST':'GET')+' '+((t.url||'').match(/^https?:\/\/([^/?#]+)/)?.[1]||'API')+' receives the input':t.value+' · online tool')))
   const localAuto=agents.length===1&&agents[0].allowDirect&&agents[0].toolMode==='Automatic'&&provider(modelFor(agents[0]))==='On device'&&online.length&&
     project.nodes.every(n=>['agent','tool','input','output','memory','knowledge','note'].includes(n.type))&&online.every(t=>assistantCapabilities().some(m=>m.name===t.value))
- p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="testSettingsBox" hidden></div><div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions"><button class="outline iconOnly" id="testSettings" title="Tests & limits" aria-label="Tests & limits" aria-expanded="false">'+icon('Settings2',16)+'</button>'+attachButton(project)+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
+ p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="testTuneBox" hidden></div><div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions">'+attachButton(project)+(createWorkflow.adjustable(project)?'<button class="outline iconOnly" id="testTune" title="Tools and skills" aria-label="Tools and skills" aria-expanded="false">'+icon('SlidersHorizontal',16)+'</button>':'')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
  panelTabs('Test',selected)
- // The test questions and call caps used by tests and deployments open from the settings icon by Send.
- if($('testSettings')){
-   $('testSettingsBox').append(releaseSettings())
-   $('testSettings').onclick=()=>{const box=$('testSettingsBox');box.hidden=!box.hidden;$('testSettings').setAttribute('aria-expanded',String(!box.hidden))}
+ // Chat to try the workflow by hand; Test cases to run saved questions through it and check the answers.
+ if(!warning&&!single){
+   const views=document.createElement('div');views.className='deployTabs testViews'
+   views.innerHTML='<button class="on" data-view="chat">Chat</button><button data-view="cases">Test cases</button>'
+   p.querySelector('.panelTabs').after(views)
+   const cases=document.createElement('div');cases.id='testCasesBox';cases.className='scroll'
+   p.append(cases)
+   views.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+     if(busy)return
+     views.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))
+     if(b.dataset.view==='cases')cases.replaceChildren(testCasesPanel())
+   })
  }
+ if($('testTune'))$('testTune').onclick=()=>{const box=$('testTuneBox');box.hidden=!box.hidden;$('testTune').setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)testChoices(project)}
  if($('attachData'))dataAttachments(project)
  if(!warning&&!teamSession&&location.protocol!=='file:')connectNotice(p,agents)
  const writer=agents.find(n=>n.behavior==='Report')
@@ -437,6 +491,35 @@ async function steerTestRun(){
  $('query').value='';sendLabel()
  say('You added · '+text)
 }
+// Tools and skills switched off and skills added in the Test panel, per project, for this session only: what a person
+// can do on the chat page of an agent that lets people change them (createWorkflow.withChoices).
+const chatChoices=new Map()
+function testChoices(project){
+ const box=$('testTuneBox'),parts=createWorkflow.adjustable(project)
+ if(!box||!parts)return
+ const c=chatChoices.get(graph.id)||{off:[],skills:[]}
+ chatChoices.set(graph.id,c)
+ const row=p=>'<label class="check"><input type="checkbox" data-choice="'+esc(p.id)+'"'+(c.off.includes(p.id)?'':' checked')+'><span'+(p.capability?'':' translate="no"')+'>'+esc(p.name)+'</span></label>'
+ box.innerHTML='<p class="hint">As people see it on the chat page. Only for this test session.</p>'+
+   (parts.tools.length?'<h3>Tools</h3>'+parts.tools.map(row).join(''):'')+'<h3>Skills</h3>'+parts.skills.map(row).join('')+
+   c.skills.map((s,i)=>'<div class="ownSkill"><label class="check"><input type="checkbox" data-own="'+i+'"'+(s.off?'':' checked')+'><span translate="no">'+esc(s.name)+'</span><small>Yours</small></label><button class="iconOnly" data-unskill="'+i+'" title="Remove" aria-label="Remove">'+icon('X',14)+'</button></div>').join('')+
+   (c.skills.length<createWorkflow.ownSkillLimit?'<details id="testSkillBox"><summary>Add a skill</summary><label class="field">Name<input id="testSkillName" maxlength="60"></label><label class="field">Instructions<textarea id="testSkillGuide" rows="4" maxlength="24000"></textarea></label><div class="flex"><button class="outline" id="testSkillFile">Upload SKILL.md</button><input type="file" id="testSkillInput" accept=".md,.txt,text/markdown" hidden><button class="outline" id="testSkillAdd">Add</button></div></details>':'')
+ box.querySelectorAll('[data-choice]').forEach(el=>el.onchange=()=>{c.off=c.off.filter(id=>id!==el.dataset.choice);if(!el.checked)c.off.push(el.dataset.choice)})
+ box.querySelectorAll('[data-own]').forEach(el=>el.onchange=()=>{const s=c.skills[+el.dataset.own];if(el.checked)delete s.off;else s.off=true})
+ box.querySelectorAll('[data-unskill]').forEach(b=>b.onclick=()=>{c.skills.splice(+b.dataset.unskill,1);testChoices(project)})
+ if(!$('testSkillAdd'))return
+ $('testSkillFile').onclick=()=>$('testSkillInput').click()
+ $('testSkillInput').onchange=async e=>{
+   const f=e.target.files[0];if(!f)return
+   try{const text=await f.text();$('testSkillGuide').value=skillText(text);$('testSkillName').value=(text.match(/^---\r?\n[\s\S]*?^name:\s*(.+)$/m)?.[1]||f.name.replace(/\.md$/i,'')).trim().replace(/^["']|["']$/g,'').slice(0,60)}catch(err){toast(err.message)}
+ }
+ $('testSkillAdd').onclick=()=>{
+   const name=$('testSkillName').value.trim(),guide=$('testSkillGuide').value.trim()
+   if(!name)return $('testSkillName').focus()
+   if(!guide)return $('testSkillGuide').focus()
+   c.skills.push({name,guide});testChoices(project)
+ }
+}
 // Files attached in the Test panel, per project, for this session only. Images and PDF files go to the model with the
 // question; autonomous agents also find every file in data/.
 const chatData=new Map()
@@ -526,26 +609,35 @@ function dataAttachments(project){
  })
 }
 // An autonomous agent works on the Studio server. Its steps stream in as they happen; the answer comes at the end.
-async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,updateCounts=()=>{},run,testing=false,toolCall,thinking=()=>{}}){
+async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,updateCounts=()=>{},run,testing=false,toolCall,thinking=()=>{},plan,changes}){
  const model=modelFor(n),request={provider:provider(model),model:modelId(model)}
  // Skills saved in My blocks and read-only tools from My tools are available too, besides what is attached.
  const skills=[...payload.skills]
  for(const b of workspace.blocks||[])if(b.type==='skill'&&b.value==='Markdown instructions'&&b.guide?.trim()&&!skills.some(s=>s.name===b.name)&&skills.length<20)skills.push({name:b.name,description:b.description||'',guide:b.guide})
  const blocks=[...payload.blocks]
  for(const m of myTools().filter(m=>m.effects==='read'))if(!blocks.some(t=>t.plugin?.id===m.id)&&blocks.length<40)blocks.push({type:'tool',value:'Plugin',name:m.name,plugin:structuredClone(m)})
- const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),signal,body:JSON.stringify({...request,key:keys.get(request.provider),serviceKeys:{Tavily:keys.get('Tavily'),GitHub:keys.get('GitHub')},task:payload.task,history:payload.history,extensions:payload.extensions,hasRules:payload.hasRules,instructions:payload.instructions,
-   skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)!=='audio').map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,limit:payload.limit,temperature:payload.temperature,...(payload.share===false?{share:false}:{}),...(payload.draw?{draw:payload.draw,imageKey:keys.get(payload.draw.engine)}:{}),...(payload.film?{film:payload.film,filmKey:keys.get(payload.film.engine)}:{}),...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
+ const resume=resumesHere().get(n.id),resumes=resumesHere()
+ const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),signal,body:JSON.stringify({...request,...(resume?{resume}:{}),zone:Intl.DateTimeFormat().resolvedOptions().timeZone,key:keys.get(request.provider),serviceKeys:{Tavily:keys.get('Tavily')},task:payload.task,history:payload.history,extensions:payload.extensions,hasRules:payload.hasRules,instructions:payload.instructions,
+   skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)!=='audio').map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,approvals:payload.approvals,approvalRules:payload.approvalRules,planFirst:payload.planFirst,...(payload.helper?{helper:{...payload.helper,key:keys.get(payload.helper.provider)}}:{}),limit:payload.limit,temperature:payload.temperature,...(payload.share===false?{share:false}:{}),...(payload.draw?{draw:payload.draw,imageKey:keys.get(payload.draw.engine)}:{}),...(payload.film?{film:payload.film,filmKey:keys.get(payload.film.engine)}:{}),...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
  if(!(response.headers.get('content-type')||'').includes('ndjson')){
    const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
    throw Error(data.error)
  }
  const say=text=>activity(n,text)
  if(!testing)startActivity(n)
- const names={spawn_agent:'Delegating',install_package:'Installing package',find_skills:'Finding skills',fetch_skill:'Fetching skill',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',browser_open:'Opening in the browser',browser_view:'Reading the page',browser_click:'Clicking',browser_type:'Typing',browser_back:'Going back',browser_screenshot:'Looking at the page',run_python:'Running code',run_shell:'Running a command',shell_output:'Checking a command',shell_stop:'Stopping a command',read_pdf:'Reading a PDF',view_image:'Looking at an image',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
+ const names={spawn_agent:'Delegating',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',browser_open:'Opening in the browser',browser_view:'Reading the page',browser_click:'Clicking',browser_type:'Typing',browser_back:'Going back',browser_screenshot:'Looking at the page',run_python:'Running code',run_shell:'Running a command',shell_output:'Checking a command',shell_stop:'Stopping a command',read_pdf:'Reading a PDF',view_image:'Looking at an image',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
- let buffer='',final
+ let buffer='',final,workspaceId=''
+ // Stopping it yourself starts the next message afresh.
+ signal.addEventListener('abort',()=>{if(workspaceId)resumes.delete(n.id)},{once:true})
  const calls=new Map(),jobs=new Map()
- let shell=null,browserAsk=null
+ let shell=null,browserAsk=null,questionAsk=null
+ // A step like one allowed for this chat is allowed at once; the rest wait for Allow or Deny.
+ const approvalFor=e=>{
+   const key=createWorkflow.approvalKey(e),auto=!!key&&allowedHere().has(key)
+   if(auto)fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'approve',id:e.id,allow:true})}).catch(()=>{})
+   return {id:e.id,status:auto?'allowed':'waiting',key,...(auto?{auto:true}:{})}
+ }
  for(;;){
    const {done,value}=await reader.read()
    if(done)break
@@ -557,19 +649,26 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      if(!testing)activityEvent(n,e)
      // While the model writes, the chat shows Thinking with the tokens so far; anything it then does ends that line.
      if(e.type==='thinking'){thinking(e.tokens);continue}
+     // Until it finishes, the task counts as stopped, so a crash or a lost connection can continue too.
+     if(e.type==='workspace'){workspaceId=e.id;if(!signal.aborted)resumes.set(n.id,e.id);continue}
      if(['tool','result','note','plan','file','specialist'].includes(e.type))thinking(null)
      // The run's id: messages the person writes while it works are added to this task.
      if(e.type==='run'){if(!testing){steering={run:e.id,say};sendLabel()}continue}
      if(e.type==='steer'){say('The agent read your message');continue}
      if(e.type==='approval'){
        // A browser step that commits to something: shown as its own block with Allow and Deny.
+       // The agent's question to the person, with its answers to choose from.
+       if(e.shell==='question'||e.shell==='plan'){
+         if(e.status==='waiting'){questionAsk={name:'Question',detail:'',status:'running',question:{id:e.id,...(e.shell==='plan'?{text:'Approve this plan before the agent acts outside its workspace?',detail:String(e.command||'')}:{text:String(e.command||'')}),choices:Array.isArray(e.choices)?e.choices.map(String):[],status:'waiting'}};toolCall?.(questionAsk);continue}
+       }
+       if(questionAsk?.question.id===e.id){questionAsk.question.status='answered';if(e.answer)questionAsk.question.answer=e.answer;questionAsk.status='done';questionAsk=null;toolCall?.(null);continue}
        if((e.shell==='browser'||e.shell==='tool'||e.shell==='computer')&&e.status==='waiting'){
          const kind=e.shell==='tool'?'Action':e.shell==='computer'?'Computer':'Browser'
-         browserAsk={name:kind,detail:'',status:'running',code:{lang:kind,text:String(e.command||'')},approval:{id:e.id,status:'waiting'}}
+         browserAsk={name:kind,detail:'',status:'running',code:{lang:kind,text:String(e.command||'')},approval:approvalFor(e)}
          toolCall?.(browserAsk);continue
        }
        if(browserAsk?.approval.id===e.id){browserAsk.approval.status=e.status;browserAsk.status=e.status==='allowed'?'done':'failed';browserAsk=null;toolCall?.(null);continue}
-       if(shell&&e.status==='waiting')shell.approval={id:e.id,status:'waiting'}
+       if(shell&&e.status==='waiting')shell.approval=approvalFor(e)
        else if(shell?.approval?.id===e.id)shell.approval.status=e.status
        toolCall(null);continue
      }
@@ -600,6 +699,9 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
        item.status=e.error?'failed':'done';item.result=String(e.text||'');toolCall(null)
      }
      else if(e.type==='result'&&e.error)say('Problem · '+e.text.split('\n').find(l=>l.trim()&&!/^(Failed|Errors:)/.test(l))?.slice(0,120))
+     else if(e.type==='plan'&&plan&&!e.branch)plan(e.steps)
+     else if(e.type==='changes'&&changes&&!e.branch)changes(e.files)
+     else if(e.type==='changes')continue
      else if(e.type==='plan')say('Plan · '+e.steps.map(s=>(s.status==='done'?'✓ ':s.status==='in_progress'?'→ ':'')+s.title).join(' · ').slice(0,300))
      else if(e.type==='specialist')say(e.name+' '+e.status+' - '+e.detail.slice(0,100))
      else if(e.type==='note')say(e.text.slice(0,160))
@@ -607,6 +709,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
    }
  }
  thinking(null)
+ if(workspaceId&&final&&!final.error&&(!final.stopped||final.stopped==='repeats'))resumes.delete(n.id)
  if(!final||final.error)throw Error(final?.error||'The agent stopped early. Try again.')
  // Steps that failed and never worked, as Studio saw them, whatever the answer says.
  for(const f of final.failed||[])say('Not done · '+f.tool.replace(/_/g,' ')+' · '+f.error)
@@ -620,7 +723,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
 let liveRun=null
 const activityKinds={
  web_search:['search','Web search','Search'],fetch_url:['pages','Web pages','ArrowUpRight'],run_python:['code','Python code','SquareTerminal'],run_shell:['shell','Commands','SquareTerminal'],browser_open:['browser','Browser','MousePointer2'],browser_view:['browser','Browser','MousePointer2'],browser_click:['browser','Browser','MousePointer2'],browser_type:['browser','Browser','MousePointer2'],browser_back:['browser','Browser','MousePointer2'],browser_screenshot:['browser','Browser','MousePointer2'],...Object.fromEntries(['screenshot','click','type','key','scroll','drag','move'].map(a=>['computer_'+a,['computer','Computer','Hand']])),
- install_package:['packages','Python packages','Layers'],find_skills:['skills','Skills','BookOpen'],fetch_skill:['skills','Skills','BookOpen'],load_skill:['skills','Skills','BookOpen'],
+ install_package:['packages','Python packages','Layers'],load_skill:['skills','Skills','BookOpen'],
  spawn_agent:['specialists','Specialists','UserRound'],generate_image:['images','Images','Image'],list_files:['files','Files','Files'],read_file:['files','Files','Files'],write_file:['files','Files','Files'],share_file:['files','Files','Files'],
  edit_file:['files','Files','Files'],search_files:['files','Files','Files'],shell_output:['shell','Commands','SquareTerminal'],shell_stop:['shell','Commands','SquareTerminal'],read_pdf:['files','Files','Files'],view_image:['files','Files','Files']
 }
@@ -634,7 +737,6 @@ function capabilityCards(n){
    ...(ext.browser===true?[card('browser','Browser','MousePointer2')]:[]),
    ...(ext.computer===true?[card('computer','Computer','Hand')]:[]),
    ...(ext.packages&&n.code!==false?[card('packages','Python packages','Layers')]:[]),
-   ...(ext.sources||ext.github?[card('skills','Skills','BookOpen')]:[]),
    ...(+ext.specialists?[card('specialists','Specialists','UserRound')]:[]),
    card('files','Files','Files')
  ]
@@ -804,8 +906,8 @@ async function requestBuiltin(name,input,tool,signal){
  return data
 }
 // Searches knowledge by meaning on the Studio server, which runs the embedding and reranking models.
-async function searchDocuments(passages,query,signal){
- const response=await fetch('/search',{method:'POST',headers:studioHeaders(),body:JSON.stringify({passages,query}),signal})
+async function searchDocuments(passages,query,signal,details){
+ const response=await fetch('/search',{method:'POST',headers:studioHeaders(),body:JSON.stringify({passages,query,...(details?{details:true}:{})}),signal})
  const data=await response.json()
  if(!response.ok)throw Error(data.error)
  return data.matches
@@ -937,7 +1039,9 @@ function confirmToolUse(names,signal){
 }
 async function execute(levels,q,project,log,memory,cache,permission){
  busy=true;controller=new AbortController()
- const workflow=createWorkflow(project)
+ // The tool and skill choices made in the Test panel, as a person's choices on the chat page.
+ const mine=chatChoices.get(graph.id)
+ const workflow=createWorkflow(createWorkflow.withChoices(project,mine&&{off:mine.off,skills:mine.skills.filter(s=>!s.off).map(({name,guide})=>({name,guide}))}))
  const reuse=cache&&$('reusePapers').checked,collected=new Map()
  if(cache)$('reusePapers').disabled=true
  if($('planSearches'))$('planSearches').disabled=true
@@ -979,6 +1083,8 @@ async function execute(levels,q,project,log,memory,cache,permission){
  const activity=(n,detail)=>{if(trace){trace.feed.push({line:{name:n.name,text:detail}});refreshActivity()}}
  const toolCall=item=>{if(trace&&item)trace.feed.push({tool:item});refreshActivity()}
  const thinking=tokens=>{if(trace){trace.thinking=tokens;refreshActivity()}}
+ const plan=steps=>{if(trace){trace.plan=steps;refreshActivity()}}
+ const changes=files=>{if(trace){trace.feed.push({changes:files});refreshActivity()}}
  const running=new Set()
  let declined=false
  const askOnline=permission&&confirmToolUse(permission.names,signal)
@@ -1014,7 +1120,9 @@ async function execute(levels,q,project,log,memory,cache,permission){
    approve(n,request,stop){
      const id='page'+Math.random().toString(36).slice(2)
      if(!trace)return Promise.resolve(confirm('Allow this action?\n\n'+String(request.command||'').slice(0,600)))
-     const item={name:n.name,detail:'',status:'running',code:{lang:'Action',text:String(request.command||'')},approval:{id,status:'waiting'}}
+     const key=createWorkflow.approvalKey(request)
+     if(key&&allowedHere().has(key)){toolCall({name:n.name,detail:'',status:'done',code:{lang:'Action',text:String(request.command||'')},approval:{id,status:'allowed',key,auto:true}});return Promise.resolve(true)}
+     const item={name:n.name,detail:'',status:'running',code:{lang:'Action',text:String(request.command||'')},approval:{id,status:'waiting',key}}
      toolCall(item)
      return new Promise(resolve=>{
        const done=allow=>{item.approval.status=allow?'allowed':'denied';item.status=allow?'done':'failed';refreshActivity();resolve(allow)}
@@ -1024,7 +1132,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
    },
    async autonomous(n,payload,event,run){
      await gate()
-     return requestAutonomous(n,payload,signal,{activity,spend,counts,updateCounts,run,toolCall,thinking})
+     return requestAutonomous(n,payload,signal,{activity,spend,counts,updateCounts,run,toolCall,thinking,plan,changes})
    },
    afterStage:(level,results,paths)=>$('debugMode').checked?inspectStage(level,results,paths,signal):undefined,
    delay:()=>new Promise(resolve=>setTimeout(resolve,260)),

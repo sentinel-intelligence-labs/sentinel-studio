@@ -40,3 +40,23 @@ test('programs use SciPy, scikit-learn, statsmodels, polars and seaborn in the d
   assert.deepEqual(r.files.map(f=>f.name),['fit.png'])
   ws.remove(id)
 })
+
+test('programs write Word, PowerPoint and PDF files and read PDF in the data engine',{skip:!ready&&'data engine not installed',timeout:900000},async()=>{
+  const ws=agentWorkspaces(fs.mkdtempSync(path.join(os.tmpdir(),'studio-docs-')),runtime)
+  const id=ws.create(),signal=AbortSignal.timeout(840000)
+  const r=await ws.runPython(id,[
+    'from docx import Document',
+    'from pptx import Presentation',
+    'from reportlab.pdfgen import canvas',
+    'from pypdf import PdfReader',
+    'd=Document();d.add_heading("Planets",1);t=d.add_table(rows=2,cols=2);t.cell(1,0).text="Mars";d.save("planets.docx")',
+    'p=Presentation();s=p.slides.add_slide(p.slide_layouts[1]);s.shapes.title.text="Results";p.save("results.pptx")',
+    'c=canvas.Canvas("report.pdf");c.drawString(72,720,"Quarterly report");c.save()',
+    'print(PdfReader("report.pdf").pages[0].extract_text().strip())',
+    'print(Document("planets.docx").tables[0].cell(1,0).text)'
+  ].join('\n'),signal)
+  assert.equal(r.ok,true,r.stderr)
+  assert.deepEqual(r.stdout.trim().split('\n'),['Quarterly report','Mars'])
+  assert.deepEqual(r.files.map(f=>f.name).sort(),['planets.docx','report.pdf','results.pptx'])
+  ws.remove(id)
+})
