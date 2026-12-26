@@ -38,7 +38,7 @@ async function everydayModel(){
      if(best)return 'device:'+best
    }catch{}
  }
- return preferred||(teamSession?'gpt-4.1-mini':'device:Qwen/Qwen3.5-2B')
+ return startingModel()
 }
 // A template as a new project: an agent recipe becomes one agent with its tools and notes.
 function templateGraph(template,model){

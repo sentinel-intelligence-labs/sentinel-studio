@@ -437,7 +437,7 @@ async function speakText({res,json,data,key,secret}){
  const text=typeof data?.text==='string'?data.text.trim():''
  if(!text||text.length>4096)return json(400,{error:'Send up to 4,096 characters to read aloud.'})
  const voice=remote.openaiVoices.includes(data.voice)?data.voice:'coral'
- const model=typeof data.model==='string'&&/^[\w.:-]{1,80}$/.test(data.model)?data.model:'gpt-4o-mini-tts'
+ const model=typeof data.model==='string'&&/^[\w.:-]{1,80}$/.test(data.model)?data.model:''
  const token=await secret('OpenAI',key,'OPENAI_API_KEY')
  if(!token)return json(400,{error:notConnected('OpenAI')})
  try{

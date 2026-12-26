@@ -14,7 +14,7 @@ const purposes={agent:'Answers with a model, tools and knowledge',tool:'Search, 
 const categories={'Build':['agent','tool','skill','function'],'Input & output':['input','output'],'Resources':['knowledge','memory'],'Workflow':['decision','approval','action']}
 const badge=(k,s=18)=>`<span class="ic" style="--c:${types[k][2]};--bg:${types[k][3]}">${icon(types[k][1],s)}</span>`
 const roles=['Research assistant','Writing assistant','Customer support','General assistant','Custom']
-const models=['Local search','gpt-4.1-mini','gpt-4.1','gpt-4o-mini']
+const models=['Local search']
 const defaults={function:{value:'Trim',steps:[{op:'Trim'}]},decision:{value:'Please clarify the topic.'},approval:{value:'Review the draft before continuing.'},action:{value:'Slack message',credential:'',confirm:true},tool:{value:'Table lookup',table:'Adult | £8\nChild | Free'},agent:{role:'General assistant',instructions:'Answer the user’s message clearly and concisely. When knowledge is connected, base the answer on it and cite your sources.'},model:{value:models[0]},role:{value:roles[0]},prompt:{value:'Use only verified information. If you are unsure, say so.'},knowledge:{value:''},memory:{value:'4'},skill:{value:'Word count'},note:{value:'Click to edit'},input:{value:'Ask a question'},output:{value:'Agent response'}}
 // A Case check made without records starts with an example check, not the Table lookup sample.
 const make=(type,x,y,data={})=>({id:crypto.randomUUID(),type,x,y,name:types[type][0],...defaults[type],...(type==='tool'&&data.value==='Case check'&&data.table===undefined?{table:'CASE1 | Units | 8 | >=10 | Order log | Check balance | Two units pending'}:{}),...data})
@@ -620,7 +620,7 @@ function speechFields(n){
  return '<label class="field">Read answers aloud<select data-speak-with>'+[['','No'],['Device voice','With the device’s own voice · free, nothing is sent'],['OpenAI','With OpenAI speech · natural voices, uses the OpenAI key']].map(([v,l])=>'<option value="'+v+'" '+(on===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
    (on?'<label class="check"><input type="checkbox" data-speak-auto '+(n.speakAuto!==false?'checked':'')+'><span>Read the answer to a voice message without a click</span></label>':'')+
    (on==='OpenAI'?'<label class="field">Voice<select data-voice>'+openaiVoices.map(v=>'<option '+((n.voice||'coral')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
-     '<label class="field">Speech model<input data-speech-model autocomplete="off" spellcheck="false" value="'+esc(n.speechModel||'')+'" placeholder="gpt-4o-mini-tts"></label><p class="hint">About 1.5 US cents per minute of speech, counted in a deployment’s spending limits.</p>':'')
+     '<label class="field">Speech model<input data-speech-model autocomplete="off" spellcheck="false" value="'+esc(n.speechModel||'')+'" placeholder="Newest your key can use"></label><p class="hint">Spending limits in a deployment count speech at SPEECH_PRICE.</p>':'')
 }
 function returnFields(n){
  const list=Array.isArray(n.returns)?n.returns:['text','files'],auto=autonomousAgent()
@@ -761,7 +761,7 @@ function show(id,details=true){
  const voice=p.querySelector('[data-voice]')
  if(voice)voice.onchange=()=>{checkpoint();n.voice=voice.value;save()}
  const speechModel=p.querySelector('[data-speech-model]')
- if(speechModel)speechModel.onchange=()=>{checkpoint();const v=speechModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID such as gpt-4o-mini-tts.');if(v)n.speechModel=v;else delete n.speechModel;save()}
+ if(speechModel)speechModel.onchange=()=>{checkpoint();const v=speechModel.value.trim();if(v&&!/^[\w.:-]{1,80}$/.test(v))return toast('Enter a model ID, or leave it empty for the newest.');if(v)n.speechModel=v;else delete n.speechModel;save()}
  const drawWith=p.querySelector('[data-draw]')
  if(drawWith){drawWith.onchange=()=>{checkpoint();n.draw=drawWith.value;delete n.drawModel;save();show(n.id)};imageStatus(n)}
  const drawModel=p.querySelector('[data-draw-model]')

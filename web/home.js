@@ -709,13 +709,13 @@ function previewSteps(steps){
 // Tools that look things up. The Quick draft connects two or more of them to one agent.
 const lookupKinds=['Weather','Wikipedia','News search','Currency','Date and time','Calculator','Table','Read web page']
 const planKinds=['Search notes','News search','Weather','Wikipedia','Currency','Date and time','Calculator','Table','Read web page','Uppercase','Lowercase','Word count','AI response']
-// Models already installed on this computer, the recommended one first; the small model to install when there is none.
+// Models already installed on this computer, the recommended one first; the one Studio recommends installing when there is none.
 function installedHere(){
  const advice=typeof deviceAdvice==='undefined'?null:deviceAdvice
- return advice?.models?.length?[...new Set([advice.installed&&'device:'+advice.installed,...advice.models].filter(Boolean))]:['device:Qwen/Qwen3.5-2B']
+ return advice?.models?.length?[...new Set([advice.installed&&'device:'+advice.installed,...advice.models].filter(Boolean))]:advice?.recommended?['device:'+advice.recommended]:[]
 }
 function planningModels(){
- return [...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>n.type==='agent').map(n=>n.model)),...(!teamSession?installedHere():[]),'gpt-4.1-mini','hf:Qwen/Qwen3.5-9B'].filter(m=>m&&m!==models[0]&&(!teamSession||provider(m)!=='On device')))]
+ return [...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>n.type==='agent').map(n=>n.model)),...(!teamSession?installedHere():[]),...newestLive.values()].filter(m=>m&&m!==models[0]&&(!teamSession||provider(m)!=='On device')))]
 }
 function planningControls(source=null){
  // Only models that can run now: cloud models with a key, and the model on this computer.

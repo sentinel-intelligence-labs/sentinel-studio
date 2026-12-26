@@ -44,7 +44,7 @@ function importForeign(){
    try{
      const results=importWorkflow($('foreignText').value,fileName)
      const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
-     const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
+     const model=startingModel()
      for(const {project} of results){
        project.nodes=project.nodes.map(n=>({...make(n.type,0,0),...n,...(n.type==='agent'&&!n.model?{model}:{})}))
        newProject(project);arrange(false);fit()
@@ -150,7 +150,8 @@ async function adviseDevice(){
 addEventListener('load',()=>adviseDevice())
 function preferredDeviceModel(){
  const preferred=workspace.defaultModel
- return preferred&&provider(preferred)==='On device'?preferred:'device:'+(deviceAdvice?.installed||'Qwen/Qwen3.5-2B')
+ const id=deviceAdvice?.installed||deviceAdvice?.recommended
+ return preferred&&provider(preferred)==='On device'?preferred:id?'device:'+id:startingModel()
 }
 function localAssistant(){
  const g=starter()
@@ -169,8 +170,7 @@ function localAssistant(){
 // first sees a short research plan, can edit it, and the research starts when they approve it. The report can carry
 // charts of the figures it found (web/runtime/chart.js).
 function deepResearch(){
- const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
- const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
+ const model=startingModel()
  const g={id:crypto.randomUUID(),name:'Deep research',sample:'Compare the origins and design goals of the Rust and Go programming languages.',budget:{retries:1},nodes:[],edges:[]}
  const input=make('input',0,0,{name:'Question',value:'What should be researched?'})
  const planner=make('agent',0,0,{name:'Plan research',role:'Research planner',model,limit:'900',
@@ -193,8 +193,7 @@ function deepResearch(){
 // the questions of several editors with different perspectives, draft an outline, write the article with numbered
 // citations, a summary lead section and no repetition (STORM's polishing step, done while writing). One project, no setup.
 function wikiArticle(){
- const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
- const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
+ const model=startingModel()
  const g={id:crypto.randomUUID(),name:'Wiki article',sample:'Solid-state battery',budget:{retries:1},nodes:[],edges:[]}
  const input=make('input',0,0,{name:'Topic',value:'Topic of the article'})
  const research=make('agent',0,0,{name:'Research from perspectives',role:'Editorial researcher',model,toolMode:'Automatic',calls:'18',parallel:'6',think:true,observe:'6000',afterTools:'Return findings',
@@ -227,8 +226,7 @@ function sampleSales(){
  return rows.join('\n')
 }
 function dataAnalyst(){
- const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
- const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
+ const model=startingModel()
  const g={id:crypto.randomUUID(),name:'Data analyst',sample:'Which category grew its revenue the most from 2024 to 2025? Show monthly revenue by category in a chart.',budget:{retries:1},nodes:[],edges:[]}
  const input=make('input',0,0,{name:'Question',value:'Ask about your data · attach CSV or Excel files with Attach'})
  const agent=make('agent',0,0,{name:'Data analyst',role:'Data analyst',model,toolMode:'Autonomous',autonomySteps:'15',code:true,extensions:{specialists:3,depth:1,packages:'',web:false,shell:true},
@@ -355,8 +353,7 @@ const readyTests={
 const readyCases=name=>(readyTests[name]||[]).map(c=>({...c}))
 // The autonomous general assistant, as the starter dialog makes it with its default settings.
 function generalAssistant(){
- const ready=workspace.defaultModel&&cloudModel(workspace.defaultModel)&&hasKey(provider(workspace.defaultModel))
- const model=ready?workspace.defaultModel:teamSession?(workspace.defaultModel||'gpt-4.1-mini'):preferredDeviceModel()
+ const model=startingModel()
  const g=assistantFlow(model,[])
  g.id=crypto.randomUUID();g.sample=autonomousSample;g.budget={retries:1};g.testCases=readyCases('General assistant')
  Object.assign(g.nodes.find(n=>n.type==='agent'),{toolMode:'Autonomous',instructions:autonomousInstructions,extensions:autonomousDefaults()})
@@ -603,9 +600,32 @@ async function changeSavedKey(action,name,key){
    const data=await response.json()
    if(!response.ok)throw Error(data.error)
    savedKeys.clear();data.saved.forEach(k=>savedKeys.add(k))
+   if(action==='save'){liveModels.delete(name);loadNewest()}else newestLive.delete(name)
    const what=name.startsWith('imap:')?'Mailbox':name+' key'
    toast(action==='save'?what+' saved on this computer':what+' removed from this computer')
  }catch(e){toast(e.message||'Could not change the saved key.')}
+}
+// A provider's model as Studio stores it.
+const modelValue=(p,id)=>({OpenAI:'','Hugging Face':'hf:',Anthropic:'claude:',Gemini:'gemini:',DeepSeek:'deepseek:',OpenRouter:'openrouter:'})[p]+id
+// Studio names no models of its own: new agents start on the newest model of each connected provider, from its live list.
+const newestLive=new Map()
+async function loadNewest(){
+ await Promise.all(['Anthropic','OpenAI','Gemini','DeepSeek','OpenRouter'].filter(hasKey).map(async p=>{
+   try{const id=latestModels((await fetchModels(p)).models||[])[0];if(id)newestLive.set(p,modelValue(p,id))}catch{}
+ }))
+ return [...newestLive.values()]
+}
+if(typeof addEventListener==='function')addEventListener('load',()=>setTimeout(()=>loadNewest(),0))
+// The model a new agent starts on: the default model when it can run here, else one installed on this computer, else
+// the newest model of a connected provider, else the model Studio recommends installing.
+function startingModel(){
+ const d=workspace.defaultModel,local=typeof deviceAdvice==='undefined'||teamSession?null:deviceAdvice
+ if(d&&(provider(d)==='On device'?!teamSession:cloudModel(d)&&hasKey(provider(d))))return d
+ if(local?.installed)return 'device:'+local.installed
+ const live=[...newestLive.values()][0]
+ if(live)return live
+ if(local?.recommended)return 'device:'+local.recommended
+ return d||models[0]
 }
 // Each provider's models, newest first, loaded once per page: what the key can use, or before a key is added the
 // latest from the public catalog.

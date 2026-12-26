@@ -2,7 +2,7 @@
 // page, API, MCP endpoint, webhooks, single sign-on and trace export.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
-if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments,speechSettings,synthesizeSpeech,speechPricePerChar}=require('./attachments')
+if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments,speechSettings,synthesizeSpeech}=require('./attachments')
 if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
@@ -633,6 +633,9 @@ function serverSettings(env){
    if(!m)throw Error('Write MODEL_PRICES as Provider/model=input/output, or input/output/cached input, in dollars per million tokens, such as Gemini/gemini-3-flash=0.3/2.5.')
    prices[m[1].trim()+'/'+m[2].trim()]={input:Number(m[3]),output:Number(m[4]),...(m[5]!=null?{cached:Number(m[5])}:{})}
  }
+ // SPEECH_PRICE: what spoken answers cost, in US dollars per million characters, as the deployer's account is billed.
+ const speechPrice=env.SPEECH_PRICE===undefined||env.SPEECH_PRICE===''?null:Number(env.SPEECH_PRICE)
+ if(speechPrice!==null&&!(speechPrice>=0&&speechPrice<=1e6))throw Error('Set SPEECH_PRICE to US dollars per million characters, such as 15.')
  // FALLBACK_MODEL, written like claude:claude-haiku-5-5, answers when the main model's provider fails or is overloaded.
  const fallback=env.FALLBACK_MODEL?(()=>{
    const m=String(env.FALLBACK_MODEL).match(/^(claude|gemini|deepseek|openrouter|hf|openai|custom):(.+)$/)
@@ -642,7 +645,7 @@ function serverSettings(env){
    else if(!env[providerKey(provider)])throw Error('FALLBACK_MODEL needs '+providerKey(provider)+'.')
    return {provider,model:m[2]}
  })():null
- return {auth,admin,origins,rate,clients,trigger,timeout,modelTimeout,capacity,budget,clientBudget,prices,fallback}
+ return {auth,admin,origins,rate,clients,trigger,timeout,modelTimeout,capacity,budget,clientBudget,prices,speechPrice,fallback}
 }
 
 // Today's spending, kept in spending.json, and holds for model calls still running.
@@ -694,7 +697,7 @@ async function readBody(req,most){
 function createAgentServer(env,folder){
  const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
  const file=path.join(folder,'workflow.json')
- const {auth,admin,origins,rate,clients,trigger,timeout,modelTimeout,capacity,budget,clientBudget,prices,fallback}=serverSettings(env)
+ const {auth,admin,origins,rate,clients,trigger,timeout,modelTimeout,capacity,budget,clientBudget,prices,speechPrice,fallback}=serverSettings(env)
  const ledger=spendingLedger(folder,{budget,clientBudget,prices}),spent=ledger.spent
  agentConnectorStore=connectorTokenStore(folder,env)
  const digest=s=>crypto.createHash('sha256').update(s).digest()
@@ -721,6 +724,7 @@ function createAgentServer(env,folder){
      const unpriced=[...refs].map(ref=>({provider:spec.workflow.provider(ref),model:spec.workflow.modelId(ref)})).concat(fallback?[fallback]:[])
        .filter(m=>providerKey(m.provider)&&usageCost(m.provider,m.model,{input:0,output:0},prices)===null).map(m=>m.provider+'/'+m.model)
      if(unpriced.length)throw Error('Spending caps need prices for '+[...new Set(unpriced)].join(', ')+'. Add them to MODEL_PRICES.')
+     if(speechSettings(spec.project)?.engine==='OpenAI'&&speechPrice===null)throw Error('Spending caps need a price for spoken answers. Set SPEECH_PRICE in US dollars per million characters.')
    }
    if(origins.size&&spec.project.nodes.some(n=>n.type==='approval'))throw Error('Public chat cannot include Human approval steps. Remove PUBLIC_ORIGINS or the approval step.')
    // Anonymous visitors should not run code and downloads on this server.
@@ -987,13 +991,13 @@ function createAgentServer(env,folder){
    }catch{return json(500,{error:'Cannot save workflow. Check the server data directory.'})}
    return json(200,deploymentStatus())
  }
- // An answer read aloud with OpenAI speech, counted in the spending limits like model calls.
+ // An answer read aloud with OpenAI speech, counted in the spending limits at SPEECH_PRICE, like model calls.
  async function speak({req,res,json},data,who){
    const speech=speechSettings(active.project)
    if(speech?.engine!=='OpenAI')return json(404,{error:'This agent reads answers aloud with the device’s own voice.'})
    const text=typeof data?.text==='string'?data.text.trim():''
    if(!text||text.length>4096)return json(400,{error:'Send up to 4,096 characters to read aloud.'})
-   const cost=text.length*speechPricePerChar,hold=ledger.holdAmount(who,cost)
+   const cost=speechPrice===null?0:text.length*speechPrice/1e6,hold=ledger.holdAmount(who,cost)
    if(hold===false){metrics.capped++;return json(429,{error:'The daily spending limit for this agent has been reached. Try again tomorrow.'})}
    const abort=new AbortController();res.on('close',()=>abort.abort())
    try{

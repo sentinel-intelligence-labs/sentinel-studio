@@ -165,7 +165,7 @@ function researchDialog(){
      info.innerHTML='<p>Searches OpenAlex and Crossref. No account needed.</p><div class="teamPreview">'+['Surveys','Recent research','Evaluations'].map(name=>'<div>'+icon('BookOpenText',16)+name+'</div>').join('')+'</div><p>Internet required. Review the question and press Send to start.</p>'
      return
    }
-   const options=[...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(g=>g.nodes.map(n=>n.model)),'gpt-4.1-mini','hf:Qwen/Qwen3.5-9B',...(!teamSession?['device:Qwen/Qwen3.5-2B']:[])].filter(m=>m&&m!=='Local search'))]
+   const options=[...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(g=>g.nodes.map(n=>n.model)),...newestLive.values(),...(!teamSession?installedHere():[])].filter(m=>m&&m!=='Local search'))]
    info.innerHTML='<p>Uses your configured AI model and Tavily to generate a report. Up to 6 tasks, 12 searches and 21 model calls. Provider charges may apply.</p><label class="field">Team model<select id="researchModel">'+options.map(m=>'<option value="'+esc(m)+'">'+esc(modelLabel(m))+'</option>').join('')+'</select></label><label class="field">Tavily key<input type="password" id="tavily" autocomplete="off" placeholder="Use session or server key"><small>Session only.</small></label>'
  }
  $('researchMode').onchange=change;change()

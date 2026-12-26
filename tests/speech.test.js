@@ -22,10 +22,12 @@ async function start(t,dir,env={}){
   return {url,call}
 }
 const speakAttr=page=>page.match(/<body[^>]*data-speak="([^"]*)"/)?.[1]
-// OpenAI speech answered here: every request is recorded and gets a few MP3-like bytes.
+// OpenAI speech answered here: the model list has two speech models; every speech request is recorded and gets a few
+// MP3-like bytes.
 function fakeOpenAI(t,reply=()=>new Response(Buffer.from('ID3fake-mp3'),{headers:{'Content-Type':'audio/mpeg'}})){
   const real=globalThis.fetch,sent=[]
   globalThis.fetch=async(url,init)=>{
+    if(String(url)==='https://api.openai.com/v1/models')return new Response(JSON.stringify({data:[{id:'tts-1',created:100},{id:'gpt-6-mini-tts',created:300},{id:'gpt-6',created:400}]}))
     if(String(url).startsWith('https://api.openai.com/')){sent.push({url:String(url),init,body:JSON.parse(init.body)});return reply()}
     return real(url,init)
   }
@@ -38,7 +40,7 @@ test('speech settings come from the Chat output and fall back to safe values',()
   assert.equal(speechSettings(project({speak:'Loudly'})),null)
   assert.deepEqual(speechSettings(project({speak:'Device voice'})),{engine:'Device voice',auto:true})
   assert.deepEqual(speechSettings(project({speak:'OpenAI',speakAuto:false,voice:'nova',speechModel:' tts-1 '})),{engine:'OpenAI',auto:false,voice:'nova',model:'tts-1'})
-  assert.deepEqual(speechSettings(project({speak:'OpenAI',voice:'robot',speechModel:'bad model; drop'})),{engine:'OpenAI',auto:true,voice:'coral',model:'gpt-4o-mini-tts'})
+  assert.deepEqual(speechSettings(project({speak:'OpenAI',voice:'robot',speechModel:'bad model; drop'})),{engine:'OpenAI',auto:true,voice:'coral',model:''})
 })
 
 test('spoken text leaves out Markdown, code, links, tables and sources',()=>{
@@ -67,7 +69,8 @@ test('a deployed agent reads answers aloud within its spending limit',async t=>{
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:5}))
   assert.throws(()=>createAgentServer({AGENT_TOKEN:key},path.join(dir,'data')),/OPENAI_API_KEY/)
   const sent=fakeOpenAI(t)
-  const {url,call}=await start(t,dir,{OPENAI_API_KEY:'sk-test',DAILY_BUDGET_USD:'0.001'})
+  assert.throws(()=>createAgentServer({AGENT_TOKEN:key,OPENAI_API_KEY:'sk-test',DAILY_BUDGET_USD:'0.001'},path.join(dir,'data')),/SPEECH_PRICE/)
+  const {url,call}=await start(t,dir,{OPENAI_API_KEY:'sk-test',DAILY_BUDGET_USD:'0.001',SPEECH_PRICE:'15'})
   const page=await (await fetch(url+'/')).text()
   assert.equal(speakAttr(page),'{&quot;engine&quot;:&quot;server&quot;,&quot;auto&quot;:true}')
   assert.ok(page.includes('function speakableText'))
@@ -76,6 +79,8 @@ test('a deployed agent reads answers aloud within its spending limit',async t=>{
   assert.equal(res.headers.get('content-type'),'audio/mpeg')
   assert.equal(Buffer.from(await res.arrayBuffer()).toString(),'ID3fake-mp3')
   assert.equal(sent[0].body.voice,'sage')
+  // No speech model set: the newest one the key lists.
+  assert.equal(sent[0].body.model,'gpt-6-mini-tts')
   const spend=JSON.parse(fs.readFileSync(path.join(dir,'data','spending.json'),'utf8'))
   assert.ok(Math.abs(spend.total-22*15e-6)<1e-9)
   // 0.001 US dollars buys about 66 characters, so a longer answer is refused before OpenAI is asked.
