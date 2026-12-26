@@ -143,70 +143,35 @@ window.addEventListener('storage',e=>{
    saveProblem('This workspace changed in another browser tab. Back up any edits and reload.')
  }
 })
-function hideHome(){
- $('home').hidden=true
- fit()
-}
 function openSaved(i){
  const n=workspace.projects.length
  if(i<n)activate(i)
  else newProject(workspace.closed.splice(i-n,1)[0])
 }
-// True until a personal Studio has any way to generate answers: a key, a chosen model or a model installed on this
-// computer. Team servers configure models centrally.
-function needsModel(){
- if(teamSession||deviceAdvice?.installed)return false
- return !keys.size&&![...savedKeys].some(k=>!k.startsWith('conn:')&&!k.startsWith('acct:')&&k!=='Tavily')&&(!workspace.defaultModel||workspace.defaultModel===models[0])
-}
-function openHome(){
+// File → My projects, or the logo: every project, open tabs first. A closed project opens again or can be deleted.
+function myProjects(){
  if(busy)return
- const home=$('home')
- home.hidden=false
- const items=workspace.projects.concat(workspace.closed)
- home.innerHTML=`<div class="homeNav"><div id="homeBrand"></div>
- <div class="flex"><button class="outline" id="homeConnections" title="Model keys, approved APIs, tools and deployment servers">${icon('KeyRound',16)} Keys &amp; connections</button><button id="importProject" class="outline">${icon('FolderOpen',16)} Import project</button>
- ${teamSession?'<button id="logout" title="Sign out '+esc(teamSession.name)+'">Sign out</button>':''}</div></div>
- <div class="homeBody"><div class="welcome">
- <div>${teamSession?'<div class="eyebrow">TEAM WORKSPACE · '+esc(teamSession.name)+'</div>':''}
- <h1>What would you like to build?</h1>
- <p>Describe a task in everyday language, then review the steps before trying your agent.</p>
- <div class="kitList"><button class="primary" id="describeAgent">${icon("Sparkles")} Create an agent</button><button id="chooseKit">${icon("LayoutTemplate")} Explore templates</button><button id="blankProject">${icon("Plus")} Blank canvas</button></div></div>
- <div class="miniFlow" aria-hidden="true"><span>${icon('MessageSquareText',24)}Question</span><i></i><span>${icon('Bot',32)}Agent</span><i></i><span>${icon('MessageSquareReply',24)}Answer</span></div>
- </div>
- ${needsModel()?`<div class="setupCard" id="setupCard"><div><h2>${icon('KeyRound',20)} First, connect an AI model</h2><p>Choose an API provider and enter your key, or run a model on this computer.</p></div>
- <div class="kitList"><button class="primary" data-setup="API">Connect API</button>${location.protocol==='http:'?'<button data-setup="On device">Use this computer</button>':''}</div></div>`:''}
- <div class="projectsHeading"><h2>My projects</h2>${teamSession?'<button id="teamReleases">Team releases</button>':''}${!teamSession&&location.protocol==='http:'?'<button id="homeDeployments">Local deployments</button>':''}<button id="exportAll">${icon('Download',16)}Export projects</button></div>
- <div id="projectList">${items.map((g,i)=>g.placeholder?'':`<div class="projectRow"><button data-open="${i}">${icon('Workflow')}<span>${esc(g.name)}</span><small>${g.nodes.filter(n=>n.type==='agent').length} ${g.nodes.filter(n=>n.type==='agent').length===1?'agent':'agents'} · ${i<workspace.projects.length?'Open tab':'Saved'}</small>${icon('ChevronRight',16)}</button>${i>=workspace.projects.length?'<button title="Delete project" class="danger" data-delete="'+i+'">'+icon('Trash2',16)+'</button>':''}</div>`).join('')||'<p>Your projects will appear here.</p>'}</div>
- <p class="storageHint">${teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects are saved in the Studio data folder on this computer.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.'}</p>
- </div>`
- $('exportAll').disabled=!items.some(g=>!g.placeholder)
- if(!graph.placeholder){
-   const back=document.createElement('button')
-   back.className='outline';back.id='resumeProject';back.textContent='Back to editor'
-   back.onclick=hideHome;$('homeConnections').before(back)
- }
- $('homeBrand').append(document.querySelector('header .brand').cloneNode(true))
- $('importProject').onclick=()=>$('importFile').click()
- $('homeConnections').onclick=connections
- home.querySelectorAll('[data-setup]').forEach(b=>b.onclick=()=>{
-   setupModel(null)
-   document.querySelector('.segments [data-mode="'+b.dataset.setup+'"]')?.click()
-   $('modal').addEventListener('close',()=>{if(!$('home').hidden&&!needsModel())$('setupCard')?.remove()},{once:true})
- })
- $('describeAgent').onclick=()=>describeBuild()
- $('chooseKit').onclick=templates
- $('blankProject').onclick=blankProject
- if($('teamReleases'))$('teamReleases').onclick=()=>teamReleases()
- if($('homeDeployments'))$('homeDeployments').onclick=()=>deploymentManager()
+ const items=workspace.projects.concat(workspace.closed),open=workspace.projects.length
+ const agents=g=>{const n=g.nodes.filter(m=>m.type==='agent').length;return n+' '+(n===1?'agent':'agents')}
+ const rows=items.map((g,i)=>g.placeholder?'':'<div class="projectRow"><button data-open="'+i+'">'+icon('Workflow')+'<span>'+esc(g.name)+'</span><small>'+agents(g)+' · '+(i<open?'Open tab':'Saved')+'</small></button>'+
+   (i>=open?'<button title="Delete project" class="danger" data-delete="'+i+'">'+icon('Trash2',16)+'</button>':'')+'</div>').join('')
+ dialog('My projects',(teamSession?'<p class="eyebrow">Team workspace · '+esc(teamSession.name)+'</p>':'')+
+   '<div id="projectList">'+(rows||'<p>Your projects will appear here.</p>')+'</div>'+
+   '<p class="storageHint">'+(teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects save automatically to workspace.json in '+esc(diskSession.folder)+'. The previous save is kept as workspace.previous.json.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.')+'</p>'+
+   '<div class="projectActions"><button id="importProject" class="outline">'+icon('FolderOpen',16)+'Open file…</button><button id="exportAll" class="outline" '+(rows?'':'disabled')+'>'+icon('Download',16)+'Export projects</button>'+
+   (teamSession?'<button id="teamReleases" class="outline">Team releases</button><button id="logout" class="outline" title="Sign out '+esc(teamSession.name)+'">Sign out</button>':'')+'</div>')
+ const d=$('modal')
+ $('importProject').onclick=()=>{d.close();$('importFile').click()}
  $('exportAll').onclick=backupProjects
+ if($('teamReleases'))$('teamReleases').onclick=()=>teamReleases()
  if($('logout'))$('logout').onclick=async()=>{
    await syncTeam()
    if(dirty&&!confirm('Some changes are not saved. Sign out and discard unsaved edits?'))return
    dirty=false
    const form=document.createElement('form');form.method='POST';form.action='/logout';document.body.append(form);form.submit()
  }
- home.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openSaved(+b.dataset.open))
- home.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
+ d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{d.close();openSaved(+b.dataset.open)})
+ d.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
    const index=+b.dataset.delete-workspace.projects.length
    dialog('Delete saved project?','<p>This permanently removes '+esc(workspace.closed[index].name)+' from this workspace. Back up any work you want to keep first.</p>','Delete project',()=>{
      if(!teamSession)for(const m of workspace.closed[index].nodes.filter(n=>n.type==='memory')){
@@ -215,7 +180,7 @@ function openHome(){
      if(!teamSession)for(const n of workspace.closed[index].nodes.filter(n=>n.behavior==='Supervisor')){
        try{localStorage.removeItem(teamKey(workspace.closed[index],n))}catch{}
      }
-     workspace.closed.splice(index,1);save();openHome()
+     workspace.closed.splice(index,1);save();setTimeout(myProjects)
    })
  })
 }
@@ -412,13 +377,25 @@ function proposeBuild(goal,example=null){
  }
  if(!kit&&!steps.length)steps.push({kind:'AI response',index:0})
  // Question answering over documents always gets a written answer. Without a model, the review step offers to connect one.
- if(steps.some(s=>s.kind==='Search notes')&&!steps.some(s=>s.kind==='AI response')&&/\b(answer|respond|reply|questions?|support|explain|help)\b/i.test(goal))steps.push({kind:'AI response',index:999})
+ if(steps.some(s=>s.kind==='Search notes')&&!steps.some(s=>s.kind==='AI response')&&/\b(answer|respond|reply|questions?|support|explain|help|writ\w*|draft\w*|compos\w*|creat\w*|generat\w*|prepar\w*|turn\w* into)\b/i.test(goal))steps.push({kind:'AI response',index:999})
  steps.sort((a,b)=>a.index-b.index)
  const first=steps[0]?.kind
  const subject=goal.match(/\b(?:about|on|regarding)\s+(?:our |the |my |your )?([a-z][\w -]{2,40}?)(?=\s+(?:from|using|in|with|and|then)\b|[.,;]|$)/i)?.[1]
- const sample=kit?.sample||({Weather:'London',Wikipedia:'Natural history museum','Search notes':subject?'What should I know about '+subject.trim()+'?':''}[first]??'Welcome to our new studio.')
- return {goal,kit,name:kit?.name||(subject&&first==='Search notes'&&subject.trim()[0].toUpperCase()+subject.trim().slice(1)+' assistant')||(({'Search notes':'Knowledge guide','AI response':'Writing assistant',Weather:'Weather guide',Wikipedia:'Research guide'})[first]||'Text assistant'),sample,
+ const sample=kit?.sample||({Weather:'London',Wikipedia:'Natural history museum','Search notes':subject?'What should I know about '+subject.trim()+'?':''}[first]??'What can you help me with?')
+ return {goal,kit,name:kit?.name||(subject&&first==='Search notes'&&subject.trim()[0].toUpperCase()+subject.trim().slice(1)+' assistant')||(!steps.some(s=>s.kind==='AI response')&&({'Search notes':'Knowledge guide',Weather:'Weather guide',Wikipedia:'Research guide'})[first])||goalTitle(goal)||'Writing assistant',sample,
    topics:kit?structuredClone(kit.topics):[],steps:steps.map(s=>s.kind),review:/\b(approv\w*|review|confirm\w*)\b/i.test(goal)&&!/\b(no|without|skip)\s+(?:a |an |my |human )?(review|approval)/i.test(goal),notes:''}
+}
+// A short name from what the person asked for: "Write LinkedIn posts from my notes" rather than "Writer".
+function goalTitle(goal){
+ let t=String(goal||'').split(/[.?!;:\n。？！；：]|,\s|\s(?:and then|then|so that|because)\s/i)[0].trim()
+ t=t.replace(/^(?:please\s+)?(?:(?:i|we)(?:\s+would)?\s+(?:want|need|like)\s+(?:to\s+)?)?(?:(?:have|build|create|make|set up|get)\s+)?(?:(?:an?|the|my|our)\s+)?(?:(?:ai|small|simple)\s+)?(?:(?:agent|assistant|bot|workflow|tool|app)\s+)?(?:(?:that|which|to|for|who)\s+(?:can\s+|will\s+)?)?(?:helps?\s+(?:me|us)\s+(?:to\s+)?|helps?\s+to\s+)?/i,'')
+ let words=t.split(/\s+/).filter(Boolean)
+ // A long request stops before its first linking word after the verb and object: "into three bullet points" goes.
+ if(words.length>6){const cut=words.findIndex((w,i)=>i>=2&&/^(?:about|into|in|for|with|from|using|by|so|as|that|which|when|and|or|to)$/i.test(w));words=words.slice(0,cut>0?cut:6)}
+ // Whole words only, up to 48 characters.
+ while(words.length>1&&words.join(' ').length>48)words.pop()
+ t=words.join(' ').replace(/(?:\s+(?:a|an|the|of|for|to|from|with|and|or|in|on|about|into|my|our|your|their))+$/i,'').trim()
+ return t?t[0].toUpperCase()+t.slice(1):''
 }
 function buildGraph(d){
  const input=make('input',0,0),g={nodes:[input],edges:[],name:d.name,sample:d.sample}
@@ -486,6 +463,9 @@ function buildGraph(d){
    }else if(kind==='Search notes')attach(a,'knowledge',d.notes,'Reference notes')
    else if(!ai)attach(a,lookupKinds.includes(kind)?'tool':'skill',kind,kind)
  }
+ // A lone agent takes the project's name, so the canvas says what it does.
+ const agents=g.nodes.filter(n=>n.type==='agent')
+ if(agents.length===1&&['Writer','Assistant',...d.steps].includes(agents[0].name)&&d.name)agents[0].name=d.name
  if(d.review)append(make('approval',x,0,{name:'Review answer'}))
  append(make('output',x,0))
  if(d.tests?.length)g.testCases=d.tests.filter(t=>t.input&&t.expected).map(t=>({...t}))
@@ -605,6 +585,12 @@ function previewBuild(d){
      // The test starts with the sample message; an empty knowledge base gets a reminder to add sources.
      const empty=g.nodes.find(n=>n.type==='knowledge'&&!n.value.trim())
      run();if($('query'))$('query').value=sample()
+     // When every model is ready (a cloud model with its key, or one installed here) the sample goes at once; otherwise
+     // the test panel shows what to set up first.
+     const usable=m=>cloudModel(m)&&hasKey(provider(m))||provider(m)==='On device'&&typeof deviceAdvice!=='undefined'&&!!deviceAdvice?.models?.includes(m)
+     const ready=!(d.steps.includes('AI response')&&d.model===models[0])&&g.nodes.filter(n=>n.type==='agent'&&n.model!==models[0]).every(n=>usable(n.model))
+     // It waits for this dialog to close, so a question such as Allow online requests? stays open.
+     if(ready&&!empty)$('modal').addEventListener('close',()=>setTimeout(()=>{if($('query')?.value.trim()&&!$('send')?.disabled)$('send').click()}),{once:true})
      if(empty)toast('Add documents, a folder or a web page to '+empty.name+' for answers from your own sources.')
    }catch(e){error.textContent=e.message;error.scrollIntoView({block:'nearest'});return false}
  })
@@ -624,7 +610,7 @@ function previewBuild(d){
    $('addWriter').hidden=!d.steps.some(k=>['Search notes','News search'].includes(k))||d.steps.includes('AI response')||d.steps.length>=8
    $('addNotes').hidden=!d.steps.includes('Search notes')
    $('addModel').hidden=!d.steps.includes('AI response')
-   $('limits').textContent=(d.steps.includes('News search')?'Google News receives your public topic and returns up to five headlines from the last seven days. No API key required. ':'')+(d.steps.some(k=>d.connections.has(k))?'Connected tools send the previous step’s output to the configured MCP server. ':'')+(d.steps.some(k=>['Weather','Wikipedia'].includes(k))?'Online lookups send their input to a public service. ':'')+(d.steps.includes('Search notes')?(d.steps.some((k,i)=>k==='Search notes'&&d.steps[i+1]==='AI response')?'The AI agent receives your question and matching notes together. ':'Search returns matching passages. Add AI response for a written answer. '):'')+'Only the steps shown will run. Add Action steps for Slack, Teams or email in the editor.'
+   $('limits').textContent=(d.steps.includes('News search')?'Google News receives your public topic and returns up to five headlines from the last seven days. No API key required. ':'')+(d.steps.some(k=>d.connections.has(k))?'Connected tools send the previous step’s output to the configured MCP server. ':'')+(d.steps.some(k=>['Weather','Wikipedia'].includes(k))?'Online lookups send their input to a public service. ':'')+(d.steps.includes('Search notes')?(d.steps.some((k,i)=>k==='Search notes'&&d.steps[i+1]==='AI response')?'The AI agent receives your question and matching notes together. ':'Search returns matching passages. Add an Agent step for a written answer. '):'')+'Only these steps run. To send answers to Slack, Teams or email, add an Action block on the canvas.'
    $('addAction').disabled=d.steps.length>=8
  }
  function render(){
@@ -721,7 +707,7 @@ function planningModels(){
 function planningControls(source=null){
  // Only models that can run now: cloud models with a key, and the model on this computer.
  const options=planningModels().filter(m=>provider(m)==='On device'||!source?.offline&&cloudModel(m)&&hasKey(provider(m))),root=document.createElement('div')
- root.innerHTML='<label class="field">Draft the steps with<select id="planWith"><option value="">Quick draft · no AI needed</option>'+options.map((m,i)=>'<option value="'+(i+1)+'">AI draft · '+esc(modelLabel(m))+'</option>').join('')+'</select></label><p id="planHint"></p>'+(options.some(cloudModel)?'':'<button class="outline" id="planSetup">Connect a model for AI drafts</button>')
+ root.innerHTML='<label class="field">Draft the steps with<select id="planWith"><option value="">Quick draft · no AI needed</option>'+options.map((m,i)=>'<option value="'+(i+1)+'">AI draft · '+esc(modelLabel(m))+'</option>').join('')+'</select></label><p id="planHint"></p>'+(options.length?'':'<button class="outline" id="planSetup">Connect a model for AI drafts</button>')
  if(source){
    root.querySelector('option').remove()
    root.insertAdjacentHTML('beforeend','<label class="check"><input type="checkbox" id="allowResources">Suggest additional tools and saved blocks</label>')
@@ -779,7 +765,7 @@ function servers(){
 // open: 'api' or 'servers' expands that section, for callers that send people here for one thing.
 function connections(onReturn,open){
  const connected=[...['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Hugging Face'].filter(hasKey).map(providerName),...[...customEndpoints].map(n=>n.replace(/_/g,' ')+' (custom endpoint)')]
- dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p class="'+(connected.length?'':'danger')+'">'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No model key connected yet.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your account on this computer.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Hosts your HTTP tools may call, and their secrets. Secrets are never saved in projects.</p><label class="field">Approved hosts<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea><small>One per line, *.example.com includes subdomains.</small></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name<input id="credName" maxlength="40" placeholder="CRM"><small>Used as the credential name in tools.</small></label><label class="field">Header<input id="credHeader" maxlength="60" placeholder="X-API-Key"><small>Optional, Bearer token in Authorization if blank.</small></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name<input id="mcpName" maxlength="40" placeholder="GITHUB"><small>Letters, numbers or _.</small></label><label class="field">Connects through<select id="mcpKind"><option value="url">A web address (Streamable HTTP)</option><option value="command">A program on this computer (stdio)</option></select></label><div id="mcpUrlFields"><label class="field">Address<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token<input id="mcpToken" type="password" autocomplete="off"><small>Optional, sent as a Bearer token. Leave it empty to sign in if the server asks.</small></label></div><div id="mcpCommandFields" hidden><label class="field">Command<input id="mcpCommand" autocomplete="off" placeholder="npx -y @modelcontextprotocol/server-filesystem C:/Shared"><small>The program and its arguments.</small></label><label class="field">Variables<textarea id="mcpEnv" rows="2" autocomplete="off" placeholder="GITHUB_PERSONAL_ACCESS_TOKEN=..."></textarea><small>Optional, KEY=value per line, saved encrypted.</small></label><p class="hint">Studio starts the program when an agent first uses it and stops it after ten idle minutes. It runs with your account’s access, so add only servers you trust. npx works without installing Node: Studio downloads npm the first time. Python servers run with uvx once uv is installed.</p></div><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL (and optionally _TOKEN), or STUDIO_MCP_SERVER_NAME_COMMAND (and optionally _ENV) for a program, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details>'+
+ dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p>'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No cloud model keys yet. Models on this computer need none.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your account on this computer.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Hosts your HTTP tools may call, and their secrets. Secrets are never saved in projects.</p><label class="field">Approved hosts<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea><small>One per line, *.example.com includes subdomains.</small></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name<input id="credName" maxlength="40" placeholder="CRM"><small>Used as the credential name in tools.</small></label><label class="field">Header<input id="credHeader" maxlength="60" placeholder="X-API-Key"><small>Optional, Bearer token in Authorization if blank.</small></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name<input id="mcpName" maxlength="40" placeholder="GITHUB"><small>Letters, numbers or _.</small></label><label class="field">Connects through<select id="mcpKind"><option value="url">A web address (Streamable HTTP)</option><option value="command">A program on this computer (stdio)</option></select></label><div id="mcpUrlFields"><label class="field">Address<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token<input id="mcpToken" type="password" autocomplete="off"><small>Optional, sent as a Bearer token. Leave it empty to sign in if the server asks.</small></label></div><div id="mcpCommandFields" hidden><label class="field">Command<input id="mcpCommand" autocomplete="off" placeholder="npx -y @modelcontextprotocol/server-filesystem C:/Shared"><small>The program and its arguments.</small></label><label class="field">Variables<textarea id="mcpEnv" rows="2" autocomplete="off" placeholder="GITHUB_PERSONAL_ACCESS_TOKEN=..."></textarea><small>Optional, KEY=value per line, saved encrypted.</small></label><p class="hint">Studio starts the program when an agent first uses it and stops it after ten idle minutes. It runs with your account’s access, so add only servers you trust. npx works without installing Node: Studio downloads npm the first time. Python servers run with uvx once uv is installed.</p></div><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL (and optionally _TOKEN), or STUDIO_MCP_SERVER_NAME_COMMAND (and optionally _ENV) for a program, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details>'+
    accountsSection(open)+'<details class="hubSection" '+(open==='databases'?'open':'')+'><summary>Databases</summary><p>Let agents look up data in PostgreSQL, MySQL or MariaDB, SQL Server or SQLite. Connection strings stay '+(diskSession&&!teamSession?'encrypted on this computer':'on the server')+' and are never saved in projects. Agents only read, in a read-only transaction, unless you allow changes.</p>'+
    (diskSession&&!teamSession?'<div id="dbList"></div><details><summary>Add a database</summary><label class="field">Name<input id="dbName" maxlength="40" placeholder="SALES"><small>Letters, numbers or _.</small></label>'+
      '<label class="field">Connection string, or the full path of a SQLite file<input id="dbUrl" type="password" autocomplete="off" placeholder="postgres://reader:password@db.example.com:5432/sales"></label>'+

@@ -70,9 +70,8 @@ const studioTheme=(()=>{
  }
  // Each changed declaration keeps its light values, so switching back restores them exactly.
  const saved=new Map()
- // Parts designed dark in both themes, such as the home banner, keep their colours, and so do rules written for dark
- // mode itself (html.dark ...).
- const fixed=/\.welcome\b|\.miniFlow\b|\.eyebrow\b|^html\.dark\b/
+ // Rules written for dark mode itself (html.dark ...) keep their colours.
+ const fixed=/^html\.dark\b/
  function rules(list,fn){for(const rule of list){if(rule.style&&!fixed.test(rule.selectorText||''))fn(rule.style);if(rule.cssRules)rules(rule.cssRules,fn)}}
  function convert(sheet){
    let list;try{list=sheet.cssRules}catch{return}

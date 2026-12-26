@@ -2,7 +2,7 @@
 
 Templates, tools, skills and connectors for Sentinel Studio. Studio reads this folder from GitHub, so anything merged here shows up in every Studio without a new release:
 
-- Everything appears in the **Library** (**File → Library…**). Templates also appear under **Explore templates → More templates**, tools and skills in the Tools and Skills dialogs. **Connect** on a connector adds that MCP server under **Keys & connections → MCP servers** and signs in to it.
+- Everything appears in the **Library** (**File → Library…**). Templates also appear under **Templates → Library**, tools and skills in the Tools and Skills dialogs. **Connect** on a connector adds that MCP server under **Keys & connections → MCP servers** and signs in to it.
 
 Before installing a tool or skill, Studio shows what it can do, read from the file itself. Studio keeps the last copy it read, and the download includes a copy too, so the Library also works offline.
 
@@ -25,7 +25,7 @@ File names use lower-case letters, numbers and `-`.
 
 ## Template format
 
-Build and test the agent in Studio, then use **Explore templates → Save this project as a template**; the saved file in the Studio data folder's `templates` folder is ready to share. Or write one:
+Build and test the agent in Studio, then use **Templates → Save this project as a template**; the saved file in the Studio data folder's `templates` folder is ready to share. Or write one:
 
 ```json
 {

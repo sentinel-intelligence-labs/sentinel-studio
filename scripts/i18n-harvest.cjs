@@ -24,7 +24,7 @@ async function walk(url){
    return out}))found.add(s)}
  const step=async(fn,arg)=>{try{await page.evaluate(fn,arg);await page.waitForTimeout(400);await grab()}catch(e){console.error('Skipped a screen: '+e.message.split('\n')[0])}}
  await page.goto(url);await page.waitForTimeout(1500);await grab()
- await step(()=>openHome());await step(()=>describeBuild());await step(()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());templates()})
+ await step(()=>myProjects());await step(()=>describeBuild());await step(()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());templates()})
  await step(()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());connections();document.querySelectorAll('#connectionHub details').forEach(d=>d.open=true)})
  await step(()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());newProject({name:'All blocks',nodes:Object.keys(types).filter(t=>t!=='note').map((t,i)=>make(t,(i%5)*260,Math.floor(i/5)*200)),edges:[]})})
  for(const id of await page.evaluate(()=>graph.nodes.map(n=>n.id)))await step(i=>show(i,true),id)

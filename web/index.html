@@ -18,7 +18,7 @@
 <div id="workspace"><div id="tabs"></div><button id="newTab" title="New tab"></button><span id="saved"></span><button id="codeView" title="Show the project as code" aria-pressed="false"></button></div>
 <div id="stage">
 <section id="canvas" aria-label="Workflow canvas">
-<div hidden id="blankStart"><h2>Start your workflow</h2><p>Drag a component here or add an agent with chat input and output already connected.</p><div><button id="startAgent" class="primary">+ Add agent</button><button id="startTask" class="outline">Describe a task</button><button id="startTemplate" class="outline">Templates</button></div></div><div id="world"><svg id="lines" width="1" height="1"></svg><svg id="activityLines" width="1" height="1"></svg><div id="nodes"></div><div id="activityNodes"></div></div>
+<div hidden id="blankStart"><h2>What would you like to build?</h2><p>Describe a task, start from a template, or drag a component here.</p><div><button id="startTask" class="primary">Create an agent</button><button id="startTemplate" class="outline">Templates</button><button id="startAgent" class="outline">+ Add agent</button></div></div><div id="world"><svg id="lines" width="1" height="1"></svg><svg id="activityLines" width="1" height="1"></svg><div id="nodes"></div><div id="activityNodes"></div></div>
 <div class="bar tools"><button id="openLibrary" title="Show components"></button><button id="undo" title="Undo (Ctrl+Z)"></button><button id="redo" title="Redo (Ctrl+Y)"></button><i></i><button id="note" title="Add a sticky note"></button><button id="findBlock" hidden title="Find a block (/)" aria-label="Find a block"></button><button id="layout" title="Auto arrange"></button><button id="compactView" hidden aria-pressed="false" title="Compact view · hide resources attached to agents" aria-label="Compact view"></button><button id="improveDesign" hidden title="Improve with AI · describe a change and review the new design" aria-label="Improve with AI"></button></div>
 <div class="bar zoom"><button id="minus" title="Zoom out"></button><button id="scale" title="Actual size and center selected block"></button><button id="plus" title="Zoom in"></button><i></i><button id="fit" title="Fit to view"></button></div>
 <button id="inspect" class="bar" title="Show properties"></button>
@@ -28,7 +28,6 @@
 <aside id="panel" hidden></aside></div>
 </div>
 </main>
-<section hidden id="home" aria-label="Project library"></section>
 <div id="saveWarning" hidden role="alert"></div>
 <div id="popup" hidden></div>
 

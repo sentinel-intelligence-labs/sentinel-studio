@@ -28,7 +28,6 @@ async function start(){
  await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('Failed startup')})])
 }
 try{
-await c('#blankProject')
 await c('[data-type=function]')
 await f('#recipeName','Transform')
 await p.selectOption('.opRow select','Uppercase')

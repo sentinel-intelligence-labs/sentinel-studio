@@ -269,12 +269,10 @@ async function releaseRequest(data){
  if(!response.ok)throw Error(value.error||'Cannot reach the deployment service.')
  return value
 }
-// In a project, deployments are the third tab of Test & deploy; from My projects they open in a dialog.
+// Deployments are the third tab of Test & deploy.
 function deploymentManager(selectedId){
  if(busy)return
- if($('home').hidden)return deploymentsTab(selectedId)
- dialog('Local deployments','<div id="releaseList" class="deployManager">Loading…</div>')
- manageDeployments($('releaseList'),selectedId)
+ return deploymentsTab(selectedId)
 }
 function deploymentsTab(selectedId){
  if(busy)return
@@ -289,7 +287,7 @@ function manageDeployments(list,selectedId){
    const {items}=await releaseRequest({action:'list'})
    const net=await fetch('/network').then(r=>r.json()).catch(()=>({addresses:[]}))
    if(!list.isConnected)return
-   if(!items.length){list.innerHTML='<p class="dmEmpty">No agents are published on this computer yet. Open a project and choose Test & deploy → Deploy → This computer.</p>';return}
+   if(!items.length){list.innerHTML='<p class="dmEmpty">No agents are published on this computer yet. Publish one from the Deploy tab.</p>';return}
    const r=items.find(x=>x.id===selectedId)||items[0]
    selectedId=r.id
    // Agents on the left, the chosen agent on the right; in the narrow panel a menu above. One agent needs no list.
@@ -495,7 +493,7 @@ async function publishPanel({project,requirements,online,body,status,action,acti
    if(!await checkLocalRequirements(project,body,active))return
    const {items}=await releaseRequest({action:'list'})
    if(!active())return
-   body.insertAdjacentHTML('beforeend','<label class="field">Destination<select id="releaseTarget"><option value="">Create a new agent</option>'+items.map(r=>'<option value="'+r.id+'">Update '+esc(r.name)+' · v'+r.live+' · '+r.status+'</option>').join('')+'</select></label><label class="field">Agent name<input id="releaseTitle" maxlength="100" value="'+esc(project.name)+'"></label><label class="field">Release note (optional)<input id="releaseNote" maxlength="180" placeholder="What changed?"></label><p>Studio keeps the last 10 versions. Published agents are under Deployments.</p>')
+   body.insertAdjacentHTML('beforeend','<label class="field">Publish as<select id="releaseTarget"><option value="">A new agent</option>'+items.map(r=>'<option value="'+r.id+'">Update '+esc(r.name)+' · v'+r.live+' · '+r.status+'</option>').join('')+'</select></label><label class="field">Agent name<input id="releaseTitle" maxlength="100" value="'+esc(project.name)+'"></label><label class="field">Release note (optional)<input id="releaseNote" maxlength="180" placeholder="What changed?"></label><p>Studio keeps the last 10 versions. Published agents are under Deployments.</p>')
    const target=$('releaseTarget'),title=$('releaseTitle'),note=$('releaseNote')
    action.disabled=false
    target.onchange=()=>{
@@ -931,11 +929,23 @@ function testCasesPanel(){
  const box=document.createElement('div')
  box.className='section testCases'
  const test=session().lastCheck,current=test&&test.signature===JSON.stringify(graph),cases=workflowDefaults(graph)
- box.innerHTML='<p class="hint">'+(cases.length===1?'1 test question':cases.length+' test questions')+' · '+esc(testDisclosure(graph))+'</p>'+
-   '<div class="releaseButtons"><button class="outline" id="configureTests">'+icon('Settings2',15)+'Test settings</button><button class="primary" id="runTests">'+icon('Play',15)+'Run tests</button></div>'+
+ // Without cases, the view offers to write some: suggested by the agent's model, or added by hand in Test settings.
+ box.innerHTML=(cases.length?'<p class="hint">'+(cases.length===1?'1 test question':cases.length+' test questions')+' · '+esc(testDisclosure(graph))+'</p>':
+   '<p class="hint">No test cases yet. Suggest some from what the agent is set up to do, or add your own.</p><div class="releaseButtons"><button class="primary" id="suggestHere">'+icon('Sparkles',15)+'Suggest cases</button><button class="outline" id="addHere">'+icon('Plus',15)+'Add case</button></div>')+
+   '<div class="releaseButtons"><button class="outline" id="configureTests">'+icon('Settings2',15)+'Test settings</button><button class="'+(cases.length?'primary':'outline')+'" id="runTests" '+(cases.length?'':'disabled')+'>'+icon('Play',15)+'Run tests</button></div>'+
    '<p id="testStatus" role="status"'+(current&&test.failed?' class="danger"':'')+'>'+(current?esc(testSummary(test)):'')+'</p><div id="testResults"></div><button hidden id="downloadTests" class="outline">Download results</button>'
  const run=box.querySelector('#runTests'),settings=box.querySelector('#configureTests'),status=box.querySelector('#testStatus')
  settings.onclick=()=>openHarness(()=>{if(box.isConnected)box.replaceWith(testCasesPanel())})
+ const suggest=box.querySelector('#suggestHere')
+ if(suggest)suggest.onclick=async()=>{
+   suggest.disabled=true;suggest.textContent='Suggesting…';status.className='';status.textContent=''
+   try{
+     const fresh=await suggestCases(graph)
+     checkpoint();graph.testCases=fresh;save()
+     if(box.isConnected)box.replaceWith(testCasesPanel())
+   }catch(e){status.className='danger';status.textContent=e.message;suggest.disabled=false;suggest.innerHTML=icon('Sparkles',15)+'Suggest cases'}
+ }
+ if(box.querySelector('#addHere'))box.querySelector('#addHere').onclick=settings.onclick
  let control
  run.onclick=async()=>{
    if(control)return control.abort()

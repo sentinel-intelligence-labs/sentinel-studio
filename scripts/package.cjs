@@ -135,11 +135,10 @@ ${'='.repeat(20+edition.length)}
 
 1. ${win?'Choose Extract All and open the extracted folder. Use a writable location.':mac?'Double-click the .tar.gz file in Finder to unpack it, and move the folder where you keep apps.':'Unpack it: tar -xzf '+'Sentinel-Studio-'+edition+'.tar.gz'}
 2. ${win?'Double-click Start Sentinel Studio.cmd. Leave the console open while working.':mac?'Right-click Start Sentinel Studio.command and choose Open. The package is not signed, so macOS asks once whether to open it. Leave the Terminal window open while working.':'Run ./start-sentinel-studio.sh in the folder. Leave it running while working.'}
-3. Your browser opens the editor. If needed, visit http://127.0.0.1:4180.
-4. Open Explore templates > More templates, choose Text tools and then Open as new project. Choose Test & deploy, type or click a sample message and press Send. No sign-in or API key is needed.
-
-For AI-generated replies, click the agent's model row and choose Local models, Claude, Gemini, OpenAI, DeepSeek,
-OpenRouter or a custom endpoint such as Ollama. Local models run on ${mac?'Apple silicon with Metal':'the graphics card with Vulkan, or on the processor'}.
+3. Studio opens in a window of its own (with Chrome, Edge, Brave or Chromium), or else in your browser.
+   If needed, visit http://127.0.0.1:4180.
+4. Choose Templates > Data analyst and press Send. Studio offers to set up a local model, or to add a key
+   for Claude, Gemini, OpenAI, DeepSeek or OpenRouter. Local models run on ${mac?'Apple silicon with Metal':'the graphics card with Vulkan, or on the processor'}.
 
 Projects and remembered keys are saved in ${where} and stay there when you install a new version. Back up that
 folder to keep a copy. Keys are encrypted ${win?'for your Windows account':mac?'with a key kept in your Keychain':'with a key kept in your keyring, or in a file only your account can read'}.

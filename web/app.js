@@ -65,6 +65,8 @@ const node=id=>graph.nodes.find(n=>n.id===id), config=n=>!['agent','input','outp
 const attached=id=>graph.edges.filter(e=>e[1]===id).map(e=>node(e[0])).filter(config)
 const snapshot=()=>JSON.stringify(graph)
 function save(refreshTabs=true){
+ // A blank tab becomes a project once something is put on it.
+ if(graph.placeholder&&graph.nodes.length)delete graph.placeholder
  workspace.projects[workspace.index]=graph
  persistProjects()
  if(refreshTabs)renderTabs()
@@ -136,7 +138,9 @@ function drawLines(pointer){
  // its block and runs in a lane above the blocks in between to the top of the next. Overlapping lanes stack, longer
  // connections higher, and several on one block attach side by side, so the lines stay apart.
  const shown=graph.nodes.filter(o=>o.type!=='note'&&$('n'+o.id)?.offsetParent)
- const between=(a,b,n,m)=>shown.filter(o=>o!==n&&o!==m&&o.x<Math.max(a.x,b.x)-4&&o.x+width(o)>Math.min(a.x,b.x)+4&&o.y<Math.max(a.y,b.y)+8&&o.y+height(o)>Math.min(a.y,b.y)-8)
+ // Each block's height is read once per redraw: reading it for every connection made large canvases slow to drag.
+ const tall=new Map(shown.map(o=>[o,height(o)]))
+ const between=(a,b,n,m)=>shown.filter(o=>o!==n&&o!==m&&o.x<Math.max(a.x,b.x)-4&&o.x+width(o)>Math.min(a.x,b.x)+4&&o.y<Math.max(a.y,b.y)+8&&o.y+tall.get(o)>Math.min(a.y,b.y)-8)
  const arcs=[]
  const parts=graph.edges.map(([a,b],i)=>{
    if(concealed(node(a)))return null
@@ -158,15 +162,20 @@ function drawLines(pointer){
    const d='M'+a.x+' '+a.y+' V'+(y+r)+' Q'+a.x+' '+y+' '+(a.x+r)+' '+y+' H'+(b.x-r)+' Q'+b.x+' '+y+' '+b.x+' '+(y+r)+' V'+b.y
    return '<path d="'+d+'" fill="none" stroke="#7199f8" stroke-width="2" class="wire" data-edge="'+index+'"><title>Click to inspect connection</title></path>'
  }
- let html=parts.map(e=>!e?'':e.lane!=null?over(e.from,e.to,e.top-28-e.lane*16,e.i):path(e.from,e.to,e.v,e.i)).join('')
+ const pieces=parts.map(e=>!e?'':e.lane!=null?over(e.from,e.to,e.top-28-e.lane*16,e.i):path(e.from,e.to,e.v,e.i))
  // A + in the middle of each connection between steps inserts a step there.
- if(mode==='edit'&&!busy)html+=parts.map(e=>{
+ if(mode==='edit'&&!busy)pieces.push(...parts.map(e=>{
    if(!e||e.v||graph.edges[e.i].some(id=>folded(node(id))))return ''
    const x=(e.from.x+e.to.x)/2,y=e.lane!=null?e.top-28-e.lane*16:(e.from.y+e.to.y)/2
    return '<g class="edgeAdd" data-add="'+e.i+'" transform="translate('+x+' '+y+')"><title>Add a step here</title><circle r="9"/><path d="M-4 0H4M0 -4V4"/></g>'
- }).join('')
- if(link&&pointer) html+=path(pos(node(link.id),link.port),pointer,config(node(link.id)))
- $('lines').innerHTML=html
+ }))
+ if(link&&pointer)pieces.push(path(pos(node(link.id),link.port),pointer,config(node(link.id))))
+ // While a block or a new connection is dragged, only the lines that moved are replaced, so the browser repaints
+ // those alone; every other redraw writes all of them.
+ const box=$('lines'),shownPieces=pieces.filter(Boolean),old=box._pieces
+ if((drag?.id||link)&&old?.length===shownPieces.length&&box.childElementCount===shownPieces.length)shownPieces.forEach((s,i)=>{if(s!==old[i])box.children[i].outerHTML=s})
+ else box.innerHTML=shownPieces.join('')
+ box._pieces=shownPieces
  drawActivity()
 }
 function rolePicker(input){
@@ -465,7 +474,7 @@ function library(){
  }).join('')||'<p>No matching components.</p>'
  renderSaved(q)
  if($('myBlocks'))$('items').querySelector(':scope > p')?.remove()
- $('items').insertAdjacentHTML('afterbegin','<button class="outline libraryLink" id="libraryLink" title="Templates, tools and skills to add">'+icon('Library',16)+'Open library…</button>')
+ $('items').insertAdjacentHTML('afterbegin','<button class="outline libraryLink" id="libraryLink" title="Templates, tools and skills to add">'+icon('Library',16)+'Library…</button>')
  $('libraryLink').onclick=()=>openLibrary()
  document.querySelectorAll('.group').forEach(b=>b.onclick=()=>{let d=b.nextElementSibling;d.hidden=!d.hidden;b.lastElementChild.style.transform=d.hidden?'rotate(-90deg)':''})
  document.querySelectorAll('.item').forEach(b=>{
@@ -507,7 +516,11 @@ $('canvas').onpointerdown=e=>{
 // Selecting a block redraws the canvas, so the browser's dblclick never arrives; two quick clicks on the same name
 // count as a double-click here.
 let lastTap
-window.onpointermove=e=>{
+// Pointer moves are handled once per screen frame: mice can report several moves per frame, and each redraws the lines.
+let moveFrame=0,lastMove=null
+window.onpointermove=e=>{lastMove=e;if(!moveFrame)moveFrame=requestAnimationFrame(()=>{moveFrame=0;pointerMoved(lastMove)})}
+function flushMove(){if(moveFrame){cancelAnimationFrame(moveFrame);moveFrame=0;pointerMoved(lastMove)}}
+function pointerMoved(e){
  if(link)drawLines(point(e))
  if(!drag)return
  if(!drag.id){manualView=true;view.x=e.clientX-drag.x;view.y=e.clientY-drag.y;drag.moved=true;transform();return}
@@ -518,6 +531,7 @@ window.onpointermove=e=>{
  let el=$('n'+drag.id);el.style.left=n.x+'px';el.style.top=n.y+'px';drawLines()
 }
 window.onpointerup=e=>{
+ flushMove()
  if(link){
  let id=e.target.closest('.node')?.dataset.id
  if(id&&id!==link.id){let l=link;link=null;draw();connect(...(l.port==='out'?[l.id,id]:[id,l.id]))}
@@ -725,7 +739,8 @@ function show(id,details=true){
    '<label class="field">Try a search<span class="flex"><input id="searchTerms" placeholder="Type a question"><button id="searchTest" class="outline">'+icon('Search',15)+'Search</button></span></label><div id="searchHits" aria-live="polite"></div>'+
    '<details class="passageMore"><summary>Passage size</summary><div class="passageFields"><label class="field">Size<input type="number" data-key="chunkSize" min="200" max="3000" step="100" placeholder="700" value="'+esc(n.chunkSize??'')+'"><small>Characters</small></label><label class="field">Overlap<input type="number" data-key="chunkOverlap" min="0" max="1500" step="50" placeholder="Automatic" value="'+esc(n.chunkOverlap??'')+'"><small>Characters</small></label></div><p class="hint">Leave empty for most documents.</p></details>'
  else if(k==='memory')html+='<p>Keeps the whole conversation. Older turns are summarised when it gets long.</p><label class="check"><input type="checkbox" data-block="facts" '+(n.facts?'checked':'')+'><span>Remember facts the person shares, across chats<small>Such as their name, role or how they like answers. Each person sees and can edit the list in the chat page.</small></span></label><div id="memorySettings"></div>'
- else html+=field('value',k==='input'?'Placeholder':k==='output'?'Label':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):k==='output'?returnFields(n):'')
+ else if(k==='output')html+=returnFields(n)
+ else html+=field('value',k==='input'?'Placeholder':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
  p.innerHTML=dockedHeading((k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' settings')+'<div class="scroll"><div class="section">'+html+'</div>'+
  (agent||k==='note'||!others.length?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')}</div>`)+
@@ -932,18 +947,16 @@ $('importFile').onchange=async e=>{
  checkProjectShape(g)
  delete g.placeholder
  newProject(inlineSettings(g))
- hideHome()
  }catch(err){dialog('Cannot open file','<p>Choose a project file exported from Studio, as JSON or YAML. Extract ZIP backups before importing.</p>'+(err?.message&&!/JSON|Unexpected/.test(err.message)?'<p>'+esc(err.message)+'</p>':''))}
 }
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
 for(let [id,k,fn,label] of [
- ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(),'Test & deploy'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)]
+ ['undo','Undo2',()=>restore(undo,redo)],['redo','Redo2',()=>restore(redo,undo)],['run','Play',()=>run(undefined,'chat'),'Test & deploy'],['security','ShieldCheck',security],['collapse','PanelLeft',toggleLibrary],['openLibrary','PanelLeft',toggleLibrary],['glass','Search'],['note','StickyNote',()=>add('note')],['layout','Workflow',()=>arrange()],['minus','Minus',()=>zoom(view.z-.1)],['plus','Plus',()=>zoom(view.z+.1)],['fit','Maximize',fit],['inspect','SlidersHorizontal',()=>show(selected||graph.nodes[0]?.id,true)]
 ]){
  $(id).innerHTML=icon(k,id==='run'?16:18)+(label?'<span>'+label+'</span>':'');$(id).onclick=fn
 }
 $('scale').onclick=()=>focusBlock(node(selected))
 window.onkeydown=e=>{
- if(!$('home').hidden)return
  if($('modal').open||busy||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return
  if(e.key==='Escape'){if(!$('popup').hidden){$('popup').hidden=true;return}if(!link&&!$('settings').hidden){show();fit();return}if(!link&&!$('panel').hidden&&!busy){closeRun();return}link=null;$('popup').hidden=true;draw()}
  if(e.ctrlKey||e.metaKey){
@@ -1069,15 +1082,22 @@ function panelTabs(active,id){
  const tabs=document.createElement('div')
  const testAgent=target?.type==='agent'&&target.behavior!=='Supervisor'&&session().testTarget===target.id
  tabs.className='panelTabs'
+ // One row: a single agent has Test; a workflow has Chat, to try it by hand, and Test cases, to run saved questions.
  // Deployments, the agents published on this computer, is a tab in desktop Studio.
- for(const name of ['Test','Deploy',...(desktopPublishing()?['Deployments']:[])]){
+ const titles={Test:'Test only this agent',Chat:'Try the workflow by hand','Test cases':'Run saved questions through the workflow and check the answers',Deploy:'Publish this workflow and set up where it runs',Deployments:'Agents published on this computer: share, pause, delete and versions'}
+ for(const name of [...(testAgent?['Test']:['Chat','Test cases']),'Deploy',...(desktopPublishing()?['Deployments']:[])]){
    const b=document.createElement('button')
    b.textContent=name
-   b.title=name==='Test'?(testAgent?'Test only this agent':'Test the whole workflow'):name==='Deploy'?'Publish this workflow and set up where it runs':'Agents published on this computer: share, pause, delete and versions'
+   b.title=titles[name]
    b.setAttribute('aria-pressed',String(name===active))
    b.onclick=()=>{
-     if(busy||name===active)return
-     if(name==='Test')run(testAgent?target:undefined)
+     if(busy||b.getAttribute('aria-pressed')==='true')return
+     if(name==='Test')run(target)
+     else if(name==='Chat'||name==='Test cases'){
+       const view=name==='Chat'?'chat':'cases'
+       if($('testCasesBox')){session().testView=view;tabs.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));testView(root)}
+       else run(undefined,view)
+     }
      else if(name==='Deployments')deploymentsTab()
      else deploy()
    }
@@ -1222,8 +1242,10 @@ function insertStep(n,dest){
    show(m.id);arrange(false)
  })
 }
+// A new agent starts on the model new agents use everywhere: the default, one installed here, or the newest of a key.
 function applyDefaults(n){
- if(workspace.defaultModel)n.model=workspace.defaultModel
+ const model=startingModel()
+ if(model!==models[0])n.model=model
  if(workspace.defaultOptions?.model===n.model)Object.assign(n,workspace.defaultOptions)
 }
 function isRecipe(n){return n.type==='function'||n.type==='tool'&&n.value==='Custom tool'}
@@ -1507,8 +1529,8 @@ function bindResources(n,p){
 }
 function resourceBrowser(target){
  const agents=graph.nodes.filter(n=>n.type==='agent')
- dialog('Project resources','<div id="resourceHub"><label class="field">Connect to<select id="resourceTarget"><option value="">Browse only</option>'+
- agents.map(n=>'<option value="'+n.id+'" '+(target===n?'selected':'')+'>'+esc(n.name)+'</option>').join('')+
+ dialog('Project resources','<div id="resourceHub"><label class="field">Add to<select id="resourceTarget"><option value="">No agent, just browse</option>'+
+ agents.map(n=>'<option value="'+n.id+'" '+(target===n||!target&&agents.length===1?'selected':'')+'>'+esc(n.name)+'</option>').join('')+
  '</select></label><label class="field">Find a resource<input id="resourceSearch" placeholder="Name, tool or resource type"></label><div id="resourceResults"></div></div>')
  const root=$('resourceResults')
  function render(){

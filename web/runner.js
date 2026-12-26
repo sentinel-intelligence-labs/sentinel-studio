@@ -82,9 +82,8 @@ function codeBlock(t,k){
 function activitySummary(trace){
  const steps=trace.steps.filter(e=>!plumbing(e)).length
  if(!trace.finished){
-   const running=trace.steps.filter(e=>e.status===undefined).map(e=>e.name)
    const waiting=(trace.feed||[]).some(i=>i.tool?.approval?.status==='waiting'),asked=(trace.feed||[]).some(i=>i.tool?.question?.status==='waiting')
-   return icon('LoaderCircle',14)+'<b>'+(asked?'Waiting for your answer':waiting?'Waiting for your approval':running.length?'Running '+esc(running.join(' + ')):'Working')+'…</b>'
+   return icon('LoaderCircle',14)+'<b>'+(asked?'Waiting for your answer':waiting?'Waiting for your approval':'Working')+'…</b>'
  }
  const c=trace.counts||{}
  return icon('Workflow',14)+'<b>'+steps+' step'+(steps===1?'':'s')+'</b><small>'+[c.tasks?c.tasks+' tasks':'',c.models?c.models+' model call'+(c.models===1?'':'s'):'',c.tools?c.tools+' tool call'+(c.tools===1?'':'s'):'',c.cost||'',activitySeconds(Date.parse(trace.finished)-Date.parse(trace.started))].filter(Boolean).join(' · ')+'</small>'
@@ -267,10 +266,10 @@ function renderChat(log=messages){
  // Copy the original response, including Markdown and unshortened source links.
  const labels=chat.querySelectorAll('.small')
  let index=0
- log.forEach(([kind],i)=>{
+ log.forEach(([kind,text],i)=>{
    if(kind!=='small')return
    const label=labels[index++]
-   if(log[i+1]?.[0]!=='msg')return
+   if(log[i+1]?.[0]!=='msg'||text)return
    const answer=log[i+1][1]
    const copy=document.createElement('button')
    copy.innerHTML=icon('Copy',14)+'Copy'
@@ -286,8 +285,10 @@ function renderChat(log=messages){
        $('copyAnswer').select()
      }
    }
-   label.classList.add('answerLabel')
+   // The answer's actions sit under it, as in other chat apps.
+   label.classList.add('answerActions')
    label.append(copy)
+   label.nextElementSibling?.after(label)
    // Read aloud as the deployed chat page does, when the Chat output is set to.
    if(speechSettings(graph)){
      const say=document.createElement('button')
@@ -302,12 +303,16 @@ function renderChat(log=messages){
    const last=Array.from(chat.querySelectorAll('.user')).at(-1)
    if(last)chat.scrollTop=last.offsetTop-12
  }else{
-   const last=chat.lastElementChild
+   const last=chat.lastElementChild?.classList.contains('answerActions')?chat.lastElementChild.previousElementSibling:chat.lastElementChild
    if(last?.matches('.msg:not(.user)')&&last.offsetHeight>chat.clientHeight){
-     const start=last.previousElementSibling?.classList.contains('answerLabel')?last.previousElementSibling:last
-     chat.scrollTop+=start.getBoundingClientRect().top-chat.getBoundingClientRect().top-6
+     chat.scrollTop+=last.getBoundingClientRect().top-chat.getBoundingClientRect().top-6
    }else chat.scrollTop=chat.scrollHeight
  }
+}
+function testView(p){
+ const cases=session().testView==='cases'
+ p.classList.toggle('casesView',cases)
+ if(cases)$('testCasesBox').replaceChildren(testCasesPanel())
 }
 function researchView(p,writer,papersOnly){
  p.classList.add('researchDesk')
@@ -330,7 +335,8 @@ function researchView(p,writer,papersOnly){
  if(/0\.5B/i.test(model))$('writer').append(' · Brief summary')
  $('compose').insertAdjacentHTML('beforeend','<label id="reuseLabel" class="check" hidden><input type="checkbox" id="reusePapers">Ask about these papers without a new search</label><small id="searchNotice">'+(papersOnly?'Send shares your topic with OpenAlex and, if needed, Crossref. Use public information only.':'Online tools or cloud models require confirmation.')+'</small>')
 }
-function run(target){
+// view: 'chat' or 'cases'; left out, the panel stays on the view it showed last in this tab.
+function run(target,view){
  if(busy)return
  if(mobile())$('library').hidden=true
  const single=target?.type==='agent'&&target.behavior!=='Supervisor'
@@ -338,6 +344,7 @@ function run(target){
  const current=session(),drafts=current.drafts??=new Map()
  current.testTarget=single?target.id:null
  const scope=current.testTarget
+ if(view)current.testView=view
  const project=single?isolatedGraph(target):graph
  // A single-agent trial has its own transcript. Editing the graph starts a new one.
  if(current.baseLog!==messages){current.baseLog=messages;current.agentLogs=new Map()}
@@ -361,25 +368,19 @@ function run(target){
  const catalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
  const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&['steps','code'].includes(t.plugin?.runs?.kind)))
  const names=cloud.map(n=>n.name+' → '+providerName(provider(modelFor(n)))+' / '+modelId(modelFor(n)))
- for(const n of agents.filter(a=>a.toolMode==='Autonomous'))names.push(n.name+' works autonomously · '+[n.extensions?.web===false?'':'searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files',n.extensions?.browser===true?'uses a web browser on this computer to open pages, click and fill in forms (you allow each step that submits or buys something)':'',n.extensions?.computer===true?'uses this computer\'s screen, mouse and keyboard once you allow it':'',n.code===false?'':'runs code in a sandbox without internet access'].filter(Boolean).reduce((text,part,i,all)=>text+(i===0?'':i===all.length-1?'; and ':'; ')+part,''))
+ // Only autonomous agents that reach the internet or this computer's screen are named: code alone runs offline.
+ for(const n of agents.filter(a=>a.toolMode==='Autonomous'&&(a.extensions?.web!==false||a.extensions?.browser===true||a.extensions?.computer===true)))names.push(n.name+' works autonomously · '+[n.extensions?.web===false?'':'searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files',n.extensions?.browser===true?'uses a web browser on this computer to open pages, click and fill in forms (you allow each step that submits or buys something)':'',n.extensions?.computer===true?'uses this computer\'s screen, mouse and keyboard once you allow it':'',n.code===false?'':'runs code in a sandbox without internet access'].filter(Boolean).reduce((text,part,i,all)=>text+(i===0?'':i===all.length-1?'; and ':'; ')+part,''))
  const papersOnly=online.length&&online.every(t=>t.value==='Paper search')&&!cloud.length
  if(online.length)names.push(...new Set(online.map(t=>t.value==='Web research'?(t.searchProvider==='Tavily'||t.searchProvider!=='Public sources'&&hasKey('Tavily')?'Web research · Tavily':'Web research · DuckDuckGo and the pages it finds') :t.value==='Plugin'?t.name+' · '+pluginLabel(t)+' receives the tool inputs':t.value==='MCP tool'?'MCP · '+t.mcpName+' receives the input or generated query':t.value==='HTTP API'?t.name+' · '+(t.method==='POST'?'POST':'GET')+' '+((t.url||'').match(/^https?:\/\/([^/?#]+)/)?.[1]||'API')+' receives the input':t.value+' · online tool')))
   const localAuto=agents.length===1&&agents[0].allowDirect&&agents[0].toolMode==='Automatic'&&provider(modelFor(agents[0]))==='On device'&&online.length&&
     project.nodes.every(n=>['agent','tool','input','output','memory','knowledge','note'].includes(n.type))&&online.every(t=>assistantCapabilities().some(m=>m.name===t.value))
  p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="testTuneBox" hidden></div><div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions">'+attachButton(project)+(createWorkflow.adjustable(project)?'<button class="outline iconOnly" id="testTune" title="Tools and skills" aria-label="Tools and skills" aria-expanded="false">'+icon('SlidersHorizontal',16)+'</button>':'')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
- panelTabs('Test',selected)
+ panelTabs(single?'Test':current.testView==='cases'?'Test cases':'Chat',selected)
  // Chat to try the workflow by hand; Test cases to run saved questions through it and check the answers.
  if(!warning&&!single){
-   const views=document.createElement('div');views.className='deployTabs testViews'
-   views.innerHTML='<button class="on" data-view="chat">Chat</button><button data-view="cases">Test cases</button>'
-   p.querySelector('.panelTabs').after(views)
    const cases=document.createElement('div');cases.id='testCasesBox';cases.className='scroll'
    p.append(cases)
-   views.querySelectorAll('button').forEach(b=>b.onclick=()=>{
-     if(busy)return
-     views.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))
-     if(b.dataset.view==='cases')cases.replaceChildren(testCasesPanel())
-   })
+   testView(p)
  }
  if($('testTune'))$('testTune').onclick=()=>{const box=$('testTuneBox');box.hidden=!box.hidden;$('testTune').setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)testChoices(project)}
  if($('attachData'))dataAttachments(project)
@@ -1052,7 +1053,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
  document.body.classList.add('running');clearActivity()
  $('panel').querySelector('.close').disabled=true
  if(trace)trace.feed=[]
- $('query').value='';$('query').dispatchEvent(new Event('input'));$('send').textContent='Stop';log.push(['msg user',q||'Voice message']);if(trace)log.push(['steps',trace]);renderChat(log);draw()
+ $('query').value='';$('query').dispatchEvent(new Event('input'));$('send').textContent='Stop';log.push(['msg user',q||'Voice message']);{const named=(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)!=='audio').map(f=>f.name);if(named.length)log.push(['small','Attached: '+named.join(', ')])}if(trace)log.push(['steps',trace]);renderChat(log);draw()
  $('panel').querySelectorAll('.panelTabs button,#testScope,#keyFree,#editDesk,#controlResearch,#otherResearch,#writer,#reviewInputs').forEach(b=>b.disabled=true)
  $('debugMode').disabled=true
  const board=$('taskBoard'),pause=$('pauseRun')
@@ -1205,7 +1206,9 @@ async function execute(levels,q,project,log,memory,cache,permission){
      signal.throwIfAborted()
      result=await iterator.next(decision)
    }
-   log.push(['small',levels.at(-1)[0].value],['msg',result.value.answer])
+   log.push(['small',''],['msg',result.value.answer])
+   // Sent files leave the message box, as on the deployed chat page; a failed run keeps them for another try.
+   {const sent=chatData.get(graph.id);if(sent){sent.length=0;sent.refresh?.()}}
    spoken=result.value.answer
    if(result.value.answer!=='Declined. The workflow stopped.'&&project.nodes.some(n=>n.behavior==='Report'))reportText=result.value.answer
    if(cache&&!reuse&&collected.size&&reportText){

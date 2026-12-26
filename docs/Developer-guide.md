@@ -21,6 +21,7 @@ Ports, folders and time limits are in [backend/config.js](../backend/config.js).
 | `localIdleMinutes` | `STUDIO_LOCAL_IDLE_MINUTES` | 10 |
 | `localAnswerSeconds` | `STUDIO_LOCAL_ANSWER_SECONDS` | 600 |
 | `cloudAnswerSeconds` | `STUDIO_CLOUD_ANSWER_SECONDS` | 120 |
+| `window` | `STUDIO_WINDOW` | `app`: Studio opens in a window of its own (Chrome, Edge, Brave or Chromium, else the default browser); `browser`: a browser tab |
 | `updates` | `STUDIO_UPDATES` | `auto`: download signed updates and ask to restart; `notify`; `off` |
 | `updateSource` | `STUDIO_UPDATE_URL` | empty: Sentinel's GitHub releases; or an `https://` folder ending in `/` that serves the same files |
 
@@ -59,7 +60,7 @@ web/                      Browser editor, plain scripts that share one global sc
   tools.js                Tool plugins: My tools, MCP and tool-file import
   accounts.js             Keys & connections → Accounts, and Add account tools
   workspace.js            Tabs, saving, model and on-device setup dialogs
-  templates.js            Saved templates and Explore templates, and makes a project from a template
+  templates.js            Saved templates and the Templates window, and makes a project from a template
   library.js              The Library: catalog templates, tools, skills and connectors (read live from GitHub) beside your own
   theme.js                Appearance: System, Light or Dark; recolours the stylesheets for dark (loaded in <head>)
   navigation.js, sources.js, enterprise.js, runner.js (test runs and traces), deploy.js (packages)

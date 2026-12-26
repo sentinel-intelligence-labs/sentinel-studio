@@ -21,7 +21,6 @@ function stash(){
 }
 function activate(index,remember=true){
  if(busy)return
- $('home').hidden=true
  if(remember)stash()
  workspace.index=index
  graph=workspace.projects[index]
@@ -76,8 +75,7 @@ function closeTab(i){
  if(!sessions.length){workspace.projects.push(emptyTab());sessions.push({})}
  if(i!==active){workspace.index=active-Number(i<active);save();return}
  activate(Math.min(sessions.length-1,active),false)
- if(graph.placeholder)openHome()
- else toast('Reopen this tab from My projects')
+ toast('Reopen this tab from My projects')
 }
 // Rename the open project in its tab, the same way blocks are renamed on the canvas.
 function rename(){
@@ -119,9 +117,6 @@ async function saveAs(){
    tab.file=handle.name;toast('Saved '+handle.name)
  }catch(e){if(e.name!=='AbortError'){download(graph.name+'.json',data);toast('File picker unavailable. Downloaded a project copy.')}}
 }
-function storageInfo(){
- dialog('Storage & exports','<h3>Automatic saves</h3><p>'+(teamSession?'Your projects are saved in your personal workspace on this server.':diskSession?'Your projects are saved in workspace.json in '+esc(diskSession.folder)+'. The previous save is kept as workspace.previous.json. Back up this folder to keep a copy.':'Your projects are saved in this browser. Clearing site data removes these copies.')+'</p><h3>Project files</h3><p>'+(session().file?'Last saved file · '+esc(session().file)+'. ':'')+'Choose a folder for a snapshot of this project. Your browser may save directly to Downloads. Save another copy to include later edits.</p><p>Files include notes and instructions. API keys, chat and traces stay out of project files.</p>','Save a copy…',saveAs)
-}
 function team(){
  const nodes=[
  make('input',0,182,{value:'What should I know about the museum?'}),
@@ -143,8 +138,6 @@ async function adviseDevice(){
    const r=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'})})
    const data=r.ok?await r.json():null
    if(data?.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended,models:(data.models||[]).filter(m=>m.installed).map(m=>'device:'+m.id)}
-   // The home page asked to connect a model before it knew one is installed here.
-   if(deviceAdvice?.installed)$('setupCard')?.remove()
  }catch{}
 }
 addEventListener('load',()=>adviseDevice())
@@ -366,10 +359,10 @@ async function templates(){
    ['Layers','Research','Deep research','Shows you a research plan to edit, then searches, reads the top pages in parallel and writes a long report with numbered sources and charts.','Based on GPT Researcher',deepResearch],
    ['BookOpen','Writing','Wiki article','Researches a topic through the questions of several editors, outlines it and writes a cited encyclopedia article.','Based on Stanford STORM',wikiArticle],
    ['Database','Data','Data analyst','Attach CSV or Excel files and ask about them. It writes and runs pandas code, fixes its own errors and answers with exact figures and charts.','Based on PandasAI',dataAnalyst]]
- dialog('Explore templates','<div class="kitHeading">Ready to use</div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'"><span>'+icon(k,17)+area+'</span><strong>'+name+'</strong><small>'+h+'</small><b>'+origin+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'+
-   '<button class="libraryBanner" id="libraryTemplates"><span class="bannerIcon">'+icon('Library',20)+'</span><span><strong>More templates</strong><small id="moreTemplates">Ready-made agents for everyday work</small></span>'+icon('ChevronRight',16)+'</button>'+
+ dialog('Templates','<div class="kitHeading">Ready to use</div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'"><span>'+icon(k,17)+area+'</span><strong>'+name+'</strong><small>'+h+'</small><b>'+origin+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'+
+   '<button class="libraryBanner" id="libraryTemplates"><span class="bannerIcon">'+icon('Library',20)+'</span><span><strong>Library</strong><small id="moreTemplates">Ready-made agents for everyday work</small></span>'+icon('ChevronRight',16)+'</button>'+
    (catalog.mine.length?'<div class="kitHeading">My templates</div>'+templateRows(catalog.mine):'')+
-   (userTemplatesHere()?'<div class="templateActions">'+($('home').hidden?'<button class="outline" id="saveTemplate">'+icon('Download',15)+'Save this project as a template</button>':'')+'<button class="outline" id="importTemplate">'+icon('Upload',15)+'Import template…</button><input type="file" id="templateFile" accept=".json,application/json" hidden></div>':''))
+   (userTemplatesHere()?'<div class="templateActions">'+(!graph.placeholder&&graph.nodes.length?'<button class="outline" id="saveTemplate">'+icon('Download',15)+'Save this project as a template</button>':'')+'<button class="outline" id="importTemplate">'+icon('Upload',15)+'Import template…</button><input type="file" id="templateFile" accept=".json,application/json" hidden></div>':''))
  $('libraryTemplates').onclick=()=>openLibrary('template')
  // Names the catalog's templates, so the row says what is there.
  requestCatalog('list',{quick:true}).then(({items})=>{
@@ -1219,8 +1212,8 @@ function importSkill(){
  }
 }
 const menus={
- File:[['Sparkles','Create an agent…',()=>describeBuild()],['LayoutTemplate','New from template',templates],['Library','Library…',()=>openLibrary()],['Plus','Blank canvas',blankProject],'-',
-   ['FolderOpen','My projects',openHome],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','New agent from SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
+ File:[['Sparkles','Create an agent…',()=>describeBuild()],['LayoutTemplate','Templates…',templates],['Library','Library…',()=>openLibrary()],['Plus','Blank canvas',blankProject],'-',
+   ['FolderOpen','My projects…',myProjects],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','New agent from SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
    ['Pencil','Rename',rename],['Copy','Duplicate',duplicateProject],['Download','Export…',saveAs],['Files','Compare with file…',compareWithFile],
    ...(!teamSession&&location.protocol==='http:'?['-',['Upload','Local deployments',()=>deploymentManager()]]:[])],
  Edit:[['Undo2','Undo',()=>restore(undo,redo)],['Redo2','Redo',()=>restore(redo,undo)],'-',['CircleCheck','Check workflow',()=>checkWorkflow()],['WandSparkles','Improve with AI…',()=>$('improveDesign').disabled?toast('Choose a model for an agent first.'):improveDesign()],['Layers','Group agents…',groupAgents],['Workflow','Auto arrange',arrange]],
@@ -1228,7 +1221,8 @@ const menus={
    ['Search','Find a block',findBlock],[()=>$('compactView').getAttribute('aria-pressed')==='true'?'Check':'Layers','Hide resources attached to agents',()=>$('compactView').click()],
    [()=>$('codeView').getAttribute('aria-pressed')==='true'?'Check':'Braces','Project as code',()=>$('codeView').click()],[()=>$('library').hidden?'PanelLeft':'Check','Components panel',toggleLibrary],'-',
    ['ChevronRight','Next tab',()=>activate((workspace.index+1)%sessions.length)],['X','Close tab',()=>closeTab(workspace.index)]],
- Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],['ShieldCheck','Permissions',security],'-',['CircleCheck','Test settings',openHarness],['BookOpen','Project resources',()=>{if(!busy)resourceBrowser(node(selected))}],['Folder','Storage & exports',storageInfo]],
+ // Studio-wide settings first, then this project's.
+ Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],'-',['ShieldCheck','Permissions',security],['CircleCheck','Test settings',openHarness],['BookOpen','Project resources',()=>{if(!busy)resourceBrowser(node(selected))}]],
  Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips]]
 }
 menus.Settings.push('-',['Settings2','Language',languageSettings],['Moon','Appearance',appearanceSettings])
@@ -1365,8 +1359,8 @@ function languageSettings(){
  }
 }
 function initWorkspace(){
- // The logo returns to the project library.
- for(const b of document.querySelectorAll('main .brand')){b.title='My projects';b.setAttribute('role','link');b.tabIndex=0;b.onclick=openHome;b.onkeydown=e=>{if(e.key==='Enter')openHome()}}
+ // The logo opens My projects.
+ for(const b of document.querySelectorAll('main .brand')){b.title='My projects';b.setAttribute('role','link');b.tabIndex=0;b.onclick=myProjects;b.onkeydown=e=>{if(e.key==='Enter')myProjects()}}
  for(const [name,opts] of Object.entries(menus)){
    const b=document.createElement('button');b.textContent=name;b.onclick=()=>menu(b,opts);$('menus').append(b)
  }
@@ -1380,8 +1374,8 @@ function initWorkspace(){
  window.onresize=fit
  function localLink(){
    if(location.hash==='#research'){history.replaceState(null,'',location.pathname);openPaperDesk();return}
-   if(location.hash==='#business'){history.replaceState(null,'',location.pathname);openHome();templates();return}
-   if(location.hash==='#build'){history.replaceState(null,'',location.pathname);openHome();describeBuild();return}
+   if(location.hash==='#business'){history.replaceState(null,'',location.pathname);templates();return}
+   if(location.hash==='#build'){history.replaceState(null,'',location.pathname);describeBuild();return}
    if(location.hash==='#smart'){
      history.replaceState(null,'',location.pathname)
      const index=workspace.projects.findIndex(p=>p.name==='Smart museum'&&p.nodes.some(n=>n.type==='decision'))
@@ -1391,14 +1385,14 @@ function initWorkspace(){
    }
    if(location.hash!=='#local')return
    history.replaceState(null,'',location.pathname)
-   if(teamSession){openHome();return}
+   if(teamSession)return
    const i=workspace.projects.findIndex(g=>g.name==='On-device assistant'&&g.nodes.some(m=>m.type==='agent'&&provider(modelFor(m))==='On device'))
    if(i<0)newProject(localAssistant())
    else activate(i)
  }
  window.addEventListener('hashchange',localLink)
  if(['#local','#smart','#build','#business','#research'].includes(location.hash))localLink()
- else if(firstRun||graph.placeholder||location.hash==='#home')openHome()
+ else if(location.hash==='#home'){history.replaceState(null,'',location.pathname);myProjects()}
 }
 
 
@@ -1651,7 +1645,9 @@ async function runTestBatch({status,results,downloadButton,signal}){
        records[i]=result
        const detail=document.createElement('details')
        detail.open=result.status!=='Pass'&&data.testCases.length<=20
-       detail.innerHTML='<summary>'+esc(result.status)+' · Case '+(i+1)+(result.draft?' · Draft only':'')+' · '+result.models+' model calls · '+result.tools+' tool calls · '+result.ms+' ms'+(result.overTime?' · Too slow':'')+(result.estimatedCostUSD!=null?' · Est. USD '+result.estimatedCostUSD+(result.unpricedCalls?' + '+result.unpricedCalls+' unpriced':''):'')+'</summary>'+(result.reason?'<p>Judge · '+esc(result.reason)+'</p>':'')+'<pre>'+esc(result.output)+'</pre><small>'+esc(result.steps.join(' → '))+'</small>'
+       // Each result is titled with its question, then what the run took.
+       const count=(n,word)=>n+' '+word+(n===1?'':'s'),question=String(c.input||'').replace(/\s+/g,' ').trim()
+       detail.innerHTML='<summary><span><b>'+esc(result.status)+'</b> · '+esc(question.length>90?question.slice(0,90)+'…':question)+'<small>'+(result.draft?'Draft only · ':'')+count(result.models,'model call')+' · '+count(result.tools,'tool call')+' · '+(result.ms/1000).toFixed(1)+' s'+(result.overTime?' · Too slow':'')+(result.estimatedCostUSD!=null?' · Est. USD '+result.estimatedCostUSD+(result.unpricedCalls?' + '+result.unpricedCalls+' unpriced':''):'')+'</small></span></summary>'+(result.reason?'<p>Judge · '+esc(result.reason)+'</p>':'')+'<pre>'+esc(result.output)+'</pre><small>'+esc(result.steps.join(' → '))+'</small>'
        detail.style.order=i;box.append(detail)
        status.textContent=v.label+' · '+(++done)+' of '+data.testCases.length+' cases done…'
      }

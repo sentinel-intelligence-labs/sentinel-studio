@@ -29,6 +29,7 @@ const settings={
  localIdleMinutes:{env:'STUDIO_LOCAL_IDLE_MINUTES',type:'number',min:1,max:1440,default:10,about:'Minutes before an unused on-device model leaves memory.'},
  localAnswerSeconds:{env:'STUDIO_LOCAL_ANSWER_SECONDS',type:'number',min:10,max:7200,default:600,about:'Longest time for one on-device answer.'},
  cloudAnswerSeconds:{env:'STUDIO_CLOUD_ANSWER_SECONDS',type:'number',min:10,max:3600,default:120,about:'Longest time for one answer from a model provider.'},
+ window:{env:'STUDIO_WINDOW',type:'choice',choices:['app','browser'],default:'app',about:'app opens Studio in a window of its own (Chrome, Edge, Brave or Chromium); browser opens a tab in the default browser.'},
  updates:{env:'STUDIO_UPDATES',type:'choice',choices:['auto','notify','off'],default:'auto',about:'auto downloads signed updates and asks to restart; notify only says a new version is out; off never checks.'},
  updateSource:{env:'STUDIO_UPDATE_URL',type:'url',default:'',about:'Folder that serves release.json and the packages, for a company mirror. Empty means Sentinel\'s GitHub releases.'}
 }

@@ -83,7 +83,7 @@ async function openLibrary(kind){
 // One item: what it is, what it can do, and Open as new project or Add to canvas.
 async function libraryDetails(e){
  if(!e)return
- const canvas=$('home').hidden,agent=node(selected)
+ const canvas=true,agent=node(selected)
  const agentName=agent?.type==='agent'?agent.name:''
  let content=e.template||e.tool,effects=[]
  const block=e.block!==undefined?workspace.blocks[e.block]:null

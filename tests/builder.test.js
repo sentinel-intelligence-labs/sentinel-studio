@@ -101,3 +101,22 @@ test('a request to write an email is not delivery; sending, notifying or posting
  for(const g of ['Answer refund questions and draft a polite reply email','Write a marketing email for our launch','Translate the email into French','Reply to the email the customer sent','Write a blog post on the topic'])assert.equal(delivers(g),false,g)
  for(const g of ['Summarise each ticket and email it to the support lead','Email the weekly report to my manager','Send a daily digest to the team','Notify me when a contract is uploaded','Post the summary to Teams','Forward urgent messages to my manager'])assert.equal(delivers(g),true,g)
 })
+test('the draft names the project and a lone agent from the request, not a generic Writer',()=>{
+ const context={...builder,make:(type,x,y,data)=>({type,x,y,id:crypto.randomUUID(),...data}),createWorkflow:require('../web/runtime/engine')}
+ vm.runInNewContext(fs.readFileSync(require.resolve('../web/home.js'),'utf8'),context)
+ assert.equal(context.goalTitle('I want an agent that writes LinkedIn posts from my notes. Keep them short.'),'Writes LinkedIn posts from my notes')
+ assert.equal(context.goalTitle('Summarise long customer emails into three bullet points for the team'),'Summarise long customer emails')
+ assert.equal(context.goalTitle('Create a bot to translate menus, then check prices'),'Translate menus')
+ assert.equal(context.goalTitle(''),'')
+ assert.equal(context.goalTitle('Help my small bakery answer customer emails about orders and allergens'),'Help my small bakery answer customer emails')
+ assert.equal(context.goalTitle('Help me write cover letters'),'Write cover letters')
+ const d=context.proposeBuild('Rewrite product descriptions in a friendly tone')
+ assert.equal(d.name,'Rewrite product descriptions')
+ const agents=context.buildGraph({...d,model:'device:test'}).nodes.filter(n=>n.type==='agent')
+ assert.equal(agents.length,1)
+ assert.equal(agents[0].name,d.name)
+ // Writing from notes gets a writer that uses them, named for the request.
+ const notes=context.proposeBuild('I want an agent that writes LinkedIn posts from my notes')
+ assert.equal(notes.steps.join('/'),'Search notes/AI response')
+ assert.equal(notes.name,'Writes LinkedIn posts from my notes')
+})

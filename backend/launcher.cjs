@@ -13,13 +13,20 @@ if(restarted)fs.rmSync(marker,{force:true})
 const handler=require('../server')
 function open(){
   console.log('Open '+url+' in your browser.')
-  if(process.env.STUDIO_NO_OPEN!=='1'&&!restarted){
-    // The system's way to open a link: Explorer on Windows, open on macOS, xdg-open on Linux desktops.
+  if(process.env.STUDIO_NO_OPEN==='1'||restarted)return
+  // The system's way to open a link: Explorer on Windows, open on macOS, xdg-open on Linux desktops.
+  const tab=()=>{
     const opener=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open'
     const browser=spawn(opener,[url],{windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'})
     browser.on('error',()=>console.log('Copy the address above into your browser.'))
     browser.unref()
   }
+  // Its own window by default. Detached, so closing Studio's console never closes a browser it started.
+  const app=require('./config').config.window==='app'&&require('./window').appBrowser()
+  if(!app)return tab()
+  const browser=spawn(app,['--app='+url],{windowsHide:true,stdio:'ignore',detached:true})
+  browser.on('error',tab)
+  browser.unref()
 }
 const server=http.createServer(handler)
 // Moving to the background starts this copy while the windowed one is still stopping, so it waits for the port.

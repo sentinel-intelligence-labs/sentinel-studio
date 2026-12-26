@@ -6,7 +6,7 @@ This review follows a new builder from the project library to a tested workflow 
 
 | Surface | Change or current behavior | Verification |
 | --- | --- | --- |
-| My projects | Back to editor preserves the current tab. Export projects describes the ZIP contents and is disabled on an empty workspace. | Opened creation and connection dialogs, downloaded the backup, imported the Studio Guide. |
+| My projects | The dialog opens from the logo and the File menu and keeps the current tab. Export projects is disabled on an empty workspace. | Opened creation and connection dialogs, downloaded the backup, imported the Studio Guide. |
 | Tabs | The plus button opens a blank tab. Templates have their own menu command. Closing an inactive tab preserves the editor. Duplicate remaps node IDs, edges, bindings and decision targets to keep device memory separate. | Created, renamed, duplicated, switched and closed tabs. |
 | Blank canvas | Users can start with one connected agent, a text description or a template. The canvas still accepts individual components. Empty workflows have Run and Deploy disabled. | Used the agent shortcut and opened both alternate entry points. |
 | Toolbox | Search matches common terms such as model, PDF, Python and Wikipedia. Saved resources can be attached to another agent. | Checked search and reuse, opened tool, skill and function pickers, added and removed the other block types. |

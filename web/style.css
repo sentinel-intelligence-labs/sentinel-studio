@@ -344,6 +344,8 @@ dialog:has(#recipe),dialog:has(#harness){width:min(740px,95vw)}
 #testResults pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.55 system-ui}
 #testResults details{border:1px solid var(--line);padding:12px;margin:8px 0;border-radius:10px;font-size:13px}
 #testResults summary{cursor:pointer;color:#2052a4}
+#testResults summary>span{flex:1;min-width:0;display:block;line-height:1.45}
+#testResults summary small{display:block;margin-top:3px;color:var(--muted);font-size:12px}
 #testStatus{color:#15409a}
 #harness small{color:#52617a}
 @media(max-width:620px){.opRow{grid-template-columns:20px 1fr 32px 32px}.opArgs{grid-row:2;grid-column:1/-1}.hCase{grid-template-columns:1fr 1fr}.hCase textarea{grid-column:1/-1}}
@@ -549,9 +551,9 @@ dialog:has(#expandedText){width:min(850px,94vw)}
 #deploySetup .deployFooter>.actions{margin:0}
 #deploySetup #deployStatus:not(:empty){margin:0 0 10px;max-height:23dvh;overflow:auto}
 dialog:has(#deploySetup){scroll-padding-bottom:80px}
-#chat .answerLabel{display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
-.answerLabel button{color:#2455d4;font-size:12px;padding:5px 8px;flex:none}
-.answerLabel+.msg{margin-top:4px}
+#chat .answerActions{display:flex;align-items:center;gap:2px;margin:2px 0 0 -8px}
+.answerActions button{color:var(--muted);font-size:12px;padding:5px 8px;flex:none}
+.answerActions button:hover{color:#2455d4}
 :is(#panel,#settings) .field:has(>textarea[data-key]){padding-top:2px}
 :is(#panel,#settings) .expandText{margin-top:14px}
 :is(#panel,#settings) .field+.expandText{margin-top:0}
@@ -814,8 +816,8 @@ input[type=file]::file-selector-button:hover{border-color:#9db5f5;background:#f0
 html.dark :where(.ic){background:color-mix(in oklab,var(--c) 24%,transparent)}
 /* The logo's blue (#3265fa) is Studio's one accent: buttons keep it in dark mode, and blue text uses a lighter tint of
    the same hue so it stays readable on grey. */
-html.dark :is(.primary,.actions .primary,.setupEditor .row button:first-child):not(.welcome *){background:#3265fa}
-html.dark :is(.primary,.actions .primary,.setupEditor .row button:first-child):not(.welcome *):hover{background:#2554e8}
+html.dark :is(.primary,.actions .primary,.setupEditor .row button:first-child){background:#3265fa}
+html.dark :is(.primary,.actions .primary,.setupEditor .row button:first-child):hover{background:#2554e8}
 /* VS Code's raised surfaces: blocks on the canvas and text fields a step lighter than the panels around them. */
 html.dark .node{background:#1f2328}
 html.dark :is(input,textarea,select):not([type=checkbox],[type=radio],[type=range],.search *,.librarySearch *){background-color:#313131}
@@ -838,6 +840,6 @@ details.passageMore{margin-top:14px}details.passageMore>summary{cursor:pointer;f
 .nodeDelete{position:absolute;top:-9px;right:-9px;width:22px;height:22px;padding:0;justify-content:center;border-radius:50%;border:1px solid #dfe5ef;background:white;color:#52617a;box-shadow:0 1px 3px #20395d1a;opacity:0;transition:opacity .12s;z-index:2}
 .node:hover>.nodeDelete,.node.selected>.nodeDelete,.nodeDelete:focus-visible{opacity:1}.nodeDelete:hover{color:#c4434c;border-color:#e7b3b7}body.running .nodeDelete{display:none}
 /* Test tab: Chat or Test cases. Deploy: the other ways to run the agent. */
-.testViews{margin:12px 16px 4px}#panel:has(.testViews [data-view=cases].on)>:not(.heading,.panelTabs,.testViews,#testCasesBox){display:none!important}#panel:not(:has(.testViews [data-view=cases].on)) #testCasesBox{display:none}#testCasesBox{flex:1;min-height:0;overflow:auto}.testCases h3{margin:22px 0 2px;font-size:13px}.testCases .hint{margin-top:0}
+#panel.casesView>:not(.heading,.panelTabs,#testCasesBox){display:none!important}#panel:not(.casesView) #testCasesBox{display:none}#testCasesBox{flex:1;min-height:0;overflow:auto}.testCases h3{margin:22px 0 2px;font-size:13px}.testCases .hint{margin-top:0}
 #runWays{margin-top:18px}#runWays h3{font-size:13px;margin:0 0 6px}.autoRow{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 8px}.autoRow>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}.autoRow>summary::-webkit-details-marker{display:none}.autoRow>summary>svg{flex:none;color:var(--muted)}.autoRow summary span{flex:1;min-width:0}.autoRow summary b{display:block;font-size:13px;font-weight:600}.autoRow summary small{display:block;color:var(--muted);font-size:12px;line-height:1.4;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.autoRow[open]>summary{margin-bottom:8px}#panel details.autoRow>summary>span{margin-left:0;color:inherit;font-size:inherit}.autoBody .releaseButtons{margin-top:8px}.automations>[data-add]{width:100%;display:flex;align-items:center;justify-content:center;gap:6px}
 #releaseCheck:empty{display:none}.testCases .releaseButtons{display:flex;gap:8px;margin:10px 0}.testCases .releaseButtons button{flex:1;justify-content:center;gap:6px}#testStatus.danger{color:#c4434c}#testStatus:empty{display:none}.testCases #testResults pre{max-height:260px;overflow:auto}#settingsStatus:empty{display:none}

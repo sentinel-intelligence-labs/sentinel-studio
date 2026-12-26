@@ -8,7 +8,7 @@
 //   agent.hideEvidence  leave tool results out of the answer, for drafts people send on
 //   agent.tests      test cases for Test → Run tests; match is Contains, Excludes, Equals, In order, Valid JSON or AI judge
 const userTemplatesHere=()=>!teamSession&&location.protocol==='http:'
-// The templates people saved or imported, for Explore templates. The catalog's are in the Library (library.js).
+// The templates people saved or imported, for Templates. The catalog's are in the Library (library.js).
 async function templateCatalog(){
  if(!userTemplatesHere())return []
  try{return (await userTemplates('list')).templates||[]}catch{return []}

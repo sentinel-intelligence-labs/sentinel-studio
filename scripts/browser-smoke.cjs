@@ -39,7 +39,6 @@ assert.ok(await p.evaluate(()=>{
 }))
 await c('#modal .close')
 await p.setViewportSize({width:1440,height:900})
-await modal('#homeConnections');await modal('#describeAgent');await modal('#chooseKit');await c('#blankProject')
 await modal('#startTemplate');await modal('#startTask');await c('#startAgent')
 // The run panel stays closed until Test & deploy; block settings replace the component list.
 if(await p.isVisible('#panel'))throw Error('The run panel should start closed')
@@ -48,7 +47,7 @@ await c('#settings .back')
 if(!await p.locator('#library').isVisible()||await p.locator('#settings').isVisible())throw Error('Back should return to the components')
 for(const id of ['#models','#security'])await modal(id)
 assert.equal(await p.locator('#templates').count(),0)
-for(const [name,item] of [['File','New from template'],['Help','Quick start']]){await menu(name,item);await p.waitForSelector('#modal[open]');await c('#modal .close')}
+for(const [name,item] of [['File','Templates'],['Help','Quick start']]){await menu(name,item);await p.waitForSelector('#modal[open]');await c('#modal .close')}
 await menu('Settings','Project resources');await c('#modal .close')
 await c('#inspect')
 // Repeat and failures: the settings change the agent and show their extra fields.
@@ -107,12 +106,12 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  await p.locator('#rightResize').press('ArrowRight')
  assert.equal(await width('#panel'),original+164)
  // Test cases runs the test questions; Test settings holds them and the call caps.
- await c('.testViews [data-view=cases]')
+ await c('.panelTabs button:text-is("Test cases")')
  assert.ok(await p.isVisible('#runTests'));assert.equal(await p.locator('#panel [data-cap=models]').count(),0)
  assert.equal(await p.isVisible('#query'),false)
- await c('.testViews [data-view=chat]')
+ await c('.panelTabs button:text-is("Chat")')
  await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#deploySetup')
- await c('.panelTabs button:has-text("Test")')
+ await c('.panelTabs button:text-is("Chat")')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
  await menu('View','Find a block');await f('#blockSearch','9B');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter')
  assert.equal(await p.inputValue('#query'),'Full workflow draft')
@@ -153,7 +152,7 @@ assert.equal(await txt('#tryResult'),'18.00 including 20% VAT')
 console.log('blocks OK')
 // File → Rename edits the tab name in place, as a double-click on the tab does; Escape keeps the name.
 await menu('File','Rename');await p.waitForSelector('.tab.current input');await p.keyboard.press('Escape');assert.equal(await p.locator('.tab.current input').count(),0)
-for(const [name,items] of Object.entries({File:['New agent from SKILL','New from template'],Edit:['Check workflow','Group agents'],Settings:['Connections','Test settings','Models','Permissions','Storage'],Help:['Quick start','Canvas guide']})){
+for(const [name,items] of Object.entries({File:['New agent from SKILL','Templates'],Edit:['Check workflow','Group agents'],Settings:['Connections','Test settings','Models','Permissions','Project resources'],Help:['Quick start','Canvas guide']})){
  for(const item of items){await menu(name,item);await c('#modal .close')}
 }
 // The chat page design saves as you type: one suggested question, no colour and no Save button.
@@ -226,18 +225,18 @@ assert.ok(await p.evaluate(async()=>{
  box.remove();area.remove();return ok
 }))
 console.log('menus OK')
-// The logo returns to the project library.
-await c('main .brand:visible');await p.waitForSelector('#home:not([hidden])');await c('#resumeProject')
-await c('main .brand:visible');await c('#resumeProject')
-for(let i=0;i<4;i++){await menu('File','New from template');await c('[data-ready="'+i+'"]');if(i===0)await c('#confirm');await p.waitForSelector('.node.agent')
+// The logo and File → My projects open the project list.
+await c('main .brand:visible');await p.waitForSelector('#modal[open] #projectList');await c('#modal .close')
+await menu('File','My projects');await p.waitForSelector('#modal[open] #projectList');await c('#modal .close')
+for(let i=0;i<4;i++){await menu('File','Templates');await c('[data-ready="'+i+'"]');if(i===0)await c('#confirm');await p.waitForSelector('.node.agent')
  // Ready-to-use templates open with the chat and the sample question filled in.
  assert.ok((await p.inputValue('#query')).length>5)
  // The autonomous general assistant and data analyst can take attached files.
  if(i===0||i===3)assert.ok(await p.isVisible('#attachData'))
  if(await p.isVisible('#panel .close'))await c('#panel .close')}
 console.log('ready templates OK')
-// Studio's built-in examples open from the Library, reached from Explore templates.
-const openBuiltin=async id=>{await menu('File','New from template');await c('#libraryTemplates');await c('[data-entry="'+id+'"]');await c('#libraryMain')}
+// Studio's built-in examples open from the Library, reached from Templates.
+const openBuiltin=async id=>{await menu('File','Templates');await c('#libraryTemplates');await c('[data-entry="'+id+'"]');await c('#libraryMain')}
 for(let i=0;i<6;i++){await openBuiltin('builtin:kit:'+i)
  // The research desk (0) opens as a full-screen chat that covers its agents until Edit workflow.
  await p.waitForSelector(i===0?'#query':'.node.agent');// Deploy opens in the run panel; the research desk has its own Deploy button.
@@ -245,8 +244,8 @@ for(let i=0;i<6;i++){await openBuiltin('builtin:kit:'+i)
  await p.waitForSelector('#deploySetup');await c('#panel .close')
  if(i===0){await c('#run');await c('#editDesk');await p.waitForSelector('.node.agent')}}
 console.log('business OK',errors)
-// The catalog's templates open from the Library, reached from Explore templates.
-const openTemplates=async()=>{await menu('File','New from template');await c('#libraryTemplates');await p.waitForSelector('[data-entry^="catalog:"]')}
+// The catalog's templates open from the Library, reached from Templates.
+const openTemplates=async()=>{await menu('File','Templates');await c('#libraryTemplates');await p.waitForSelector('[data-entry^="catalog:"]')}
 await openTemplates();const everyday=await p.locator('[data-entry^="catalog:"]').count()
 assert.ok(everyday>=9)
 for(let i=0;i<everyday;i++){
@@ -290,11 +289,16 @@ assert.ok(count>=10)
 for(const id of starters){
  await openBuiltin(id)
  if(await p.isVisible('#builder'))await c('#confirm')
+ // Create and try sends the sample when the model is ready; stop that run before closing.
+ await p.waitForTimeout(50);if(await p.evaluate(()=>busy)){await c('#send');await p.waitForFunction(()=>!busy)}
  await p.waitForSelector('.node.agent')
  if(await p.isVisible('#panel .close'))await c('#panel .close')
 }
 console.log('starter templates OK',count)
-await menu('File','Blank canvas');await c('#startAgent')
+// A new agent starts on a model installed here; with none known, it asks for one.
+await menu('File','Blank canvas');await p.evaluate(()=>{deviceAdvice={installed:'acme/tiny',models:['device:acme/tiny']}});await c('#startAgent')
+assert.equal(await p.evaluate(()=>graph.nodes.find(n=>n.type==='agent').model),'device:acme/tiny')
+await menu('File','Blank canvas');await p.evaluate(()=>{deviceAdvice=null;newestLive.clear();workspace.defaultModel=''});await c('#startAgent')
 await c('#run');await c('#back')
 await f('#detailRole','Customer success');await c('#openAdvanced');await c('#modal .close');await c('#setModel');await c('[data-mode="API"]')
 assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','Local models','API'])
@@ -362,7 +366,7 @@ await p.setViewportSize({width:1080,height:640})
 assert.ok(await p.locator('#deployAction').evaluate(b=>b.getBoundingClientRect().bottom<innerHeight))
 await p.setViewportSize({width:1440,height:900})
 assert.equal(await p.locator('#includes').count(),0);assert.match(await txt('#runWays'),/Nothing starts this agent/)
-await c('.panelTabs button:text-is("Test")');await c('.testViews [data-view=cases]');await runTests();await p.waitForSelector('#testResults details')
+await c('.panelTabs button:text-is("Test cases")');await runTests();await p.waitForSelector('#testResults details')
 await c('#configureTests');await f('[aria-label="Test input"]','Refunds');await p.selectOption('[aria-label="Check type"]','Contains');await f('[aria-label="Expected output"]','30 days')
 await c('#modal .close');await runTests();assert.match(await txt('#testStatus'),/1 passed/)
 await c('.panelTabs button:has-text("Deploy")')
@@ -410,9 +414,10 @@ assert.ok(await p.locator('#panel .scroll').evaluate(m=>m.scrollWidth<=m.clientW
 await c('#panel .close')
 await c('main .brand:visible')
 const backup=p.waitForEvent('download');await c('#exportAll');assert.equal((await backup).suggestedFilename(),'Studio-backup.zip')
+await c('#modal .close')
 await p.setInputFiles('#importFile',require('node:path').resolve('examples/Studio-Guide.json'))
 await p.waitForSelector('.tab.current:has-text("Studio Guide")')
-await c('main .brand:visible');await c('#blankProject');await c('[data-type=function]');await f('#recipeName','Normalize');await p.selectOption('.opRow select','Uppercase');await f('#recipeInput','sample');assert.equal(await p.inputValue('#recipeOutput'),'SAMPLE');await c('#confirm')
+await menu('File','Blank canvas');await c('[data-type=function]');await f('#recipeName','Normalize');await p.selectOption('.opRow select','Uppercase');await f('#recipeInput','sample');assert.equal(await p.inputValue('#recipeOutput'),'SAMPLE');await c('#confirm')
 await c('#run');await f('#query','flow');await c('#send');await p.waitForFunction(()=>document.querySelector('#chat').innerText.includes('FLOW'));await c('#panel .close')
 console.log('test settings, deployment checks, imports, exports and functions OK')
 if(await p.isVisible('#inspect'))await c('#inspect')
@@ -422,7 +427,6 @@ for(const w of [1440,1024,800,390]){
  assert.deepEqual(issues,[],String(w)+' layout '+issues.join(','))
 }
 await p.setViewportSize({width:1280,height:800})
-await c('main .brand:visible')
 await p.evaluate(()=>workspace.defaultModel='device:Qwen/Qwen3.5-9B')
 let designs=0
 await p.route('**/generate',route=>{
@@ -433,7 +437,7 @@ await p.route('**/generate',route=>{
  const plan={name:'Design check',mode:'single',agents:[step],approval:false,tests:[{input:'Check the date',expected:'Reports a date'}]}
  return route.fulfill({json:{answer:JSON.stringify(plan)}})
 })
-await c('#describeAgent')
+await menu('File','Create an agent')
 await f('#goal','Review notices')
 await p.setInputFiles('#designFile',{name:'Guide.txt',mimeType:'text/plain',buffer:Buffer.from('Private reference content')})
 await c('#confirm')
@@ -453,15 +457,14 @@ assert.equal(await p.locator('#compareModel').count(),0)
 assert.equal(await p.evaluate(()=>JSON.stringify(workspace.projects.find(p=>p.id===graph.revisedFrom))),original)
 assert.equal(designs,2)
 await c('#modal .close')
-await c('main .brand:visible')
-await c('#blankProject')
+await menu('File','Blank canvas')
 await c('[data-type=tool]');await c('#apiWizard')
 const specDoc={openapi:'3.1.0',servers:[{url:'https://example.com'}],paths:{'/products/{code}':{get:{summary:'Catalog',parameters:[{name:'code',in:'path',schema:{type:'string'}}]}}}}
 await p.setInputFiles('#apiSpec',{name:'catalog.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(specDoc))})
 await p.waitForSelector('#apiPreview')
 assert.match(await txt('#apiPreview'),/products\/\{\{code\}\}/)
 await p.uncheck('#placeApi');await c('#confirm')
-await menu('File','New from template');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
+await menu('File','Templates');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
 // New autonomous agents start with commands on (each one still asks for approval) and delegation on.
 assert.equal(await p.isChecked('#useShell'),true)
 assert.ok(await p.isVisible('#specialistLimit'));await p.uncheck('#delegateTasks');assert.ok(await p.isHidden('#specialistLimit'));await p.check('#delegateTasks')
@@ -541,9 +544,9 @@ await p.evaluate(()=>{
  graph.budget={tools:1}
  graph.testCases=[{input:'Batch check',match:'Contains',expected:'Made the file.'}]
 })
-await c('#run');await c('.testViews [data-view=cases]');await runTests()
+await c('#run');await c('.panelTabs button:text-is("Test cases")');await runTests()
 assert.match(await txt('#testStatus'),/1 passed/)
-assert.match(await txt('#testResults'),/1 model calls.*1 tool calls/)
+assert.match(await txt('#testResults'),/1 model call · 1 tool call/)
 assert.equal(await p.locator('#agreeTests').count(),0)
 await c('#panel .close')
 assert.ok(await p.evaluate(()=>workspace.withoutKeys.includes('Tavily')))

@@ -27,7 +27,7 @@ Download the package for your computer from the [latest release](https://github.
 | macOS | `Sentinel-Studio-macOS-arm64.tar.gz` (Apple silicon) or `-x64` (Intel) | Unpack, right-click **Start Sentinel Studio.command** → **Open** |
 | Linux | `Sentinel-Studio-Linux-x64.tar.gz` or `-arm64` | `tar -xzf`, then `./start-sentinel-studio.sh` |
 
-Then choose **Explore templates → Data analyst** and press **Send**. Studio offers to set up a local model, or add a key for Claude, Gemini, OpenAI, DeepSeek or OpenRouter.
+Then choose **Templates → Data analyst** and press **Send**. Studio offers to set up a local model, or add a key for Claude, Gemini, OpenAI, DeepSeek or OpenRouter.
 
 Studio updates itself. Every release is signed, and Studio checks the signature before it installs.
 
