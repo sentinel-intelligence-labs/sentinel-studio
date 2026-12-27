@@ -1,6 +1,6 @@
 #!/bin/sh
-# Double-click in Finder to start Sentinel Studio. The first time, right-click it and choose Open: the package is
-# not signed by Apple, so macOS asks before it runs.
+# Double-click in Finder to start Sentinel Studio. The package is not signed by Apple, so macOS blocks it
+# the first time: allow it in System Settings > Privacy & Security > Open Anyway.
 cd "$(dirname "$0")" || exit 1
 if [ ! -x runtime/node ]; then
   echo "Unpack the whole package first, then open this file again."
