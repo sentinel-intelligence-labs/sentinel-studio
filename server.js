@@ -661,13 +661,14 @@ async function changeUpdates({json,action,teamOrigin}){
  }catch(e){return json(502,{...u.status(),error:e.message})}
  return json(400,{error:'Choose an update action.'})
 }
-// Settings → Run in the background: start at sign-in, move to the background now, or quit.
+// Settings → Keep Studio running: start at sign-in, move to the background now, or quit. Also Settings → Add to Start menu.
 function runInBackground({json,data,action,teamOrigin}){
  if(!desktop||teamOrigin)return json(403,{error:'The server administrator runs this Studio.'})
  const b=require('./backend/background').background({root:__dirname})
  try{
    if(action==='status')return json(200,b.status())
    if(action==='login')return json(200,b.setAtLogin(data.on===true))
+   if(action==='apps')return json(200,b.setInApps(data.on===true))
    if(action==='move')return json(200,b.moveNow())
    if(action==='quit')return json(200,b.quit())
    return json(400,{error:'Unknown action.'})

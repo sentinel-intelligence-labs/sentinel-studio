@@ -11,6 +11,8 @@ Draw the workflow, run test cases against it, choose what needs your approval, a
 [![Node.js 24](https://img.shields.io/badge/node-24-3c873a)](https://nodejs.org)
 [![GitHub stars](https://img.shields.io/github/stars/sentinel-intelligence-labs/sentinel-studio?style=flat&color=f5b400)](https://github.com/sentinel-intelligence-labs/sentinel-studio/stargazers)
 
+English · [简体中文](README.zh-CN.md)
+
 [Download](#get-started) · [Guide](docs/Studio-guide.md) · [Better results](docs/Studio-guide.md#get-better-results) · [Templates and tools](catalog/README.md)
 
 <img src="docs/images/walkthrough.gif" alt="Animated walkthrough: pick the Data analyst template, add an email action, test it and confirm the email, publish it with a dark chat page, then use the live chat page, where the email again waits for approval" width="100%">

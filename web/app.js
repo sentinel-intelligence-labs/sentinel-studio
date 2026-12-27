@@ -1068,8 +1068,10 @@ function checkProjectShape(g){
  if(n.model!==undefined&&typeof n.model!=='string')throw Error(what+': model must be text.')
  if(n.systemPrompt!==undefined&&typeof n.systemPrompt!=='string')throw Error(what+': systemPrompt must be text.')
  if(!Number.isFinite(n.x)||!Number.isFinite(n.y)||typeof n.id!=='string'||!/^[\da-f-]+$/i.test(n.id)||ids.has(n.id))throw Error(what+' has an invalid id or position.')
- const wrong=Object.keys(defaults[n.type]).find(k=>k!=='steps'&&typeof n[k]!=='string')
- if(wrong)throw Error(what+': '+wrong+' must be text.')
+ // Studio leaves out settings a step does not use, such as the table of a web search.
+ const unused=k=>n[k]===undefined&&(['credential','confirm'].includes(k)||k==='table'&&!['Table lookup','Case check'].includes(n.value))
+ const wrong=Object.entries(defaults[n.type]).find(([k,v])=>k!=='steps'&&typeof n[k]!==typeof v&&!unused(k))
+ if(wrong)throw Error(what+': '+wrong[0]+' must be '+(typeof wrong[1]==='boolean'?'true or false.':'text.'))
  if(isRecipe(n))createWorkflow(g).validateSteps(n.steps)
  if(n.bindings!==undefined&&(!Array.isArray(n.bindings)||n.bindings.some(b=>typeof b?.from!=='string'||typeof b.field!=='string'||typeof b.label!=='string')))throw Error(what+': each input under bindings needs from, field and label.')
  if(n.rules!==undefined&&(!Array.isArray(n.rules)||n.rules.some(r=>typeof r?.target!=='string'||typeof r.topic!=='string')))throw Error(what+': each route under rules needs a target and a topic.')
@@ -1081,6 +1083,7 @@ function checkProjectShape(g){
 $('importFile').onchange=async e=>{
  let file=e.target.files[0];if(!file)return;e.target.value=''
  try{
+ if(/\.zip$/i.test(file.name)){if(!busy)await restoreProjects(file);return}
  const text=await file.text()
  // A project saved as code (File → Export as YAML, or written by hand) opens too.
  let g
@@ -1089,7 +1092,7 @@ $('importFile').onchange=async e=>{
  checkProjectShape(g)
  delete g.placeholder
  newProject(inlineSettings(g))
- }catch(err){dialog('Cannot open file','<p>Choose a project file exported from Studio, as JSON or YAML. Extract ZIP backups before importing.</p>'+(err?.message&&!/JSON|Unexpected/.test(err.message)?'<p>'+esc(err.message)+'</p>':''))}
+ }catch(err){dialog('Cannot open file','<p>Choose a project file exported from Studio, as JSON or YAML, or a ZIP from Export projects.</p>'+(err?.message&&!/JSON|Unexpected/.test(err.message)?'<p>'+esc(err.message)+'</p>':''))}
 }
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}
 for(let [id,k,fn,label] of [

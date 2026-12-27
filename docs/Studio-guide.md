@@ -1,5 +1,7 @@
 # Sentinel Studio guide
 
+English · [简体中文](Studio-guide.zh-CN.md)
+
 **Use it:** [Start](#start) · [Your first agent](#your-first-agent) · [Models](#choose-a-model) · [Build](#build) · [Knowledge](#give-it-knowledge) · [Tools](#give-it-tools) · [Work autonomously](#let-it-work-on-its-own) · [Files, voice and images](#files-voice-images-and-video) · [Test](#test) · [Publish](#publish)
 
 **Use it better:** [Better results](#get-better-results) · [Keep it running](#keep-studio-running) · [Your data](#your-data-and-keys) · [If something goes wrong](#if-something-goes-wrong)
@@ -13,6 +15,8 @@ Download the package for your computer from the [latest release](https://github.
 - **Linux:** run `./start-sentinel-studio.sh`.
 
 Studio opens in its own window, or in your browser at http://127.0.0.1:4180. Keep the window that started it open, or see [Keep Studio running](#keep-studio-running).
+
+To start it faster next time, choose **Settings → Add to Start menu** (**Applications** on a Mac, the applications menu on Linux).
 
 ## Your first agent
 
@@ -204,9 +208,10 @@ Schedules, chat apps and shared links work only while Studio runs.
 
 ## Your data and keys
 
-Projects are saved on your computer. **File → My projects…** shows the folder and exports all projects at once. Back up that folder like any other.
+Projects are saved on your computer. **File → My projects…** shows the folder.
 
-- **Keys** you choose to remember are encrypted and never saved in a project.
+- **Back up:** **Export projects** saves them all in one ZIP. To restore them, choose **Open file or backup…** in the same place and pick that ZIP. It never overwrites newer work.
+- **Keys** you choose to remember are encrypted. They are never saved in a project or a backup.
 - **Cloud models** receive the message, the instructions and the passages they need. Studio lists where data goes and asks the first time.
 - **Work offline:** **Settings → Permissions → Keep this project offline** blocks every online model and service.
 - **Before you share a project,** check it: it contains your instructions, documents and test cases.
@@ -224,6 +229,6 @@ Projects are saved on your computer. **File → My projects…** shows the folde
 | Answers changed after an edit | Run the test cases, or use **Undo** |
 | An online step is blocked | Check **Settings → Permissions** |
 
-Still stuck? [Open an issue](https://github.com/sentinel-intelligence-labs/sentinel-studio/issues) with your Studio version and what you did. Leave out keys and personal data.
+Still stuck? Choose **Help → Report a problem**. It opens a GitHub issue with your version and system filled in; nothing is sent until you submit it. Leave out keys and personal data.
 
 Building your own tools, running agent servers or changing Studio itself: see the [developer guide](https://github.com/sentinel-intelligence-labs/sentinel-studio/blob/main/docs/Developer-guide.md).

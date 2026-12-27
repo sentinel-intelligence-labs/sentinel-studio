@@ -20,7 +20,7 @@ const targets={
  'Linux-x64':{node:'linux-x64.tar.gz',sha:'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'},
  'Linux-arm64':{node:'linux-arm64.tar.gz',sha:'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'}
 }
-const common=['package.json','server.js','scripts/studio-cli.cjs','README.md','docs/Studio-guide.md','examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE']
+const common=['package.json','server.js','scripts/studio-cli.cjs','README.md','README.zh-CN.md','docs/Studio-guide.md','docs/Studio-guide.zh-CN.md','examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE']
 const sha256=buf=>crypto.createHash('sha256').update(buf).digest('hex')
 
 // ---- archives ----
@@ -101,7 +101,7 @@ function appFiles(team){
 }
 // Where each file goes in the package: guides beside the README, the launcher and START HERE at the top.
 function placed(file){
- if(file==='docs/Studio-guide.md'||file==='examples/Studio-Guide.json')return path.basename(file)
+ if(/^docs\/Studio-guide(\.zh-CN)?\.md$/.test(file)||file==='examples/Studio-Guide.json')return path.basename(file)
  return file
 }
 async function build(edition,preview){
@@ -111,7 +111,7 @@ async function build(edition,preview){
  const add=(name,data,mode=0o644)=>entries.push({name:top+'/'+name,data,mode})
  for(const file of appFiles(team)){
    let data=fs.readFileSync(path.join(root,file))
-   if(file==='README.md')data=Buffer.from(data.toString('utf8').replaceAll('(docs/Studio-guide.md','(Studio-guide.md').replaceAll('(docs/Developer-guide.md','(https://github.com/sentinel-intelligence-labs/sentinel-studio/blob/main/docs/Developer-guide.md'))
+   if(/^README(\.zh-CN)?\.md$/.test(file))data=Buffer.from(data.toString('utf8').replaceAll('(docs/Studio-guide.','(Studio-guide.').replaceAll('(docs/Developer-guide.md','(https://github.com/sentinel-intelligence-labs/sentinel-studio/blob/main/docs/Developer-guide.md'))
    add(placed(file),data)
  }
  if(t){
@@ -136,7 +136,7 @@ ${'='.repeat(20+edition.length)}
 1. ${win?'Choose Extract All and open the extracted folder. Use a writable location.':mac?'Double-click the .tar.gz file in Finder to unpack it, and move the folder where you keep apps.':'Unpack it: tar -xzf '+'Sentinel-Studio-'+edition+'.tar.gz'}
 2. ${win?'Double-click Start Sentinel Studio.cmd. Leave the console open while working.':mac?'Double-click Start Sentinel Studio.command. The package is not signed by Apple, so macOS blocks it the first\n   time: open System Settings > Privacy & Security, scroll down and choose Open Anyway (the button is there for\n   about an hour). Leave the Terminal window open while working.':'Run ./start-sentinel-studio.sh in the folder. Leave it running while working.'}
 3. Studio opens in a window of its own (with Chrome, Edge, Brave or Chromium), or else in your browser.
-   If needed, visit http://127.0.0.1:4180.
+   If needed, visit http://127.0.0.1:4180. Settings > Add to ${win?'Start menu':mac?'Applications':'applications menu'} starts it without this folder next time.
 4. Choose Templates > Data analyst and press Send. Studio offers to set up a local model, or to add a key
    for Claude, Gemini, OpenAI, DeepSeek or OpenRouter. Local models run on ${mac?'Apple silicon with Metal':'the graphics card with Vulkan, or on the processor'}.
 

@@ -26,6 +26,35 @@ function zipFiles(files){
  const end=header(dword(0x06054b50),0,0,count,count,dword(index.reduce((s,x)=>s+x.length,0)),dword(offset),0)
  return new Blob([...entries,...index,end],{type:'application/zip'})
 }
+// The text files in a ZIP whose names pass wanted, by name. Also reads ZIPs that another program packed again.
+async function unzipFiles(blob,wanted=()=>true,maxBytes=512e6){
+ const bytes=new Uint8Array(await blob.arrayBuffer()),v=new DataView(bytes.buffer),files={},damaged='This ZIP file is damaged.'
+ let end=bytes.length-22,left=maxBytes
+ while(end>=0&&v.getUint32(end,true)!==0x06054b50)end--
+ if(end<0)throw Error(damaged)
+ try{
+   let at=v.getUint32(end+16,true)
+   for(let i=0,n=v.getUint16(end+10,true);i<n;i++){
+     if(v.getUint32(at,true)!==0x02014b50)throw Error(damaged)
+     const method=v.getUint16(at+10,true),size=v.getUint32(at+20,true),length=v.getUint16(at+28,true),local=v.getUint32(at+42,true)
+     const name=new TextDecoder().decode(bytes.subarray(at+46,at+46+length))
+     at+=46+length+v.getUint16(at+30,true)+v.getUint16(at+32,true)
+     if(!wanted(name))continue
+     if(method!==0&&method!==8||v.getUint16(local+6,true)&1)throw Error('Studio cannot read this kind of ZIP file. Unpack it and open the projects one by one.')
+     const start=local+30+v.getUint16(local+26,true)+v.getUint16(local+28,true),packed=new Blob([bytes.subarray(start,start+size)])
+     const reader=(method?packed.stream().pipeThrough(new DecompressionStream('deflate-raw')):packed.stream()).getReader(),decoder=new TextDecoder()
+     let text=''
+     for(;;){
+       const {done,value}=await reader.read()
+       if(done)break
+       if((left-=value.length)<0){reader.cancel().catch(()=>{});throw Error('This ZIP file is too large.')}
+       text+=decoder.decode(value,{stream:true})
+     }
+     files[name]=text+decoder.decode()
+   }
+ }catch(e){throw e instanceof RangeError||e instanceof TypeError?Error(damaged):e}
+ return files
+}
 
 
 // The files of a deployed agent's runtime.cjs, in the order Studio's page loads them. Each works alone in Node and

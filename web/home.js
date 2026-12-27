@@ -49,6 +49,27 @@ function backupProjects(){
    const a=document.createElement('a')
    a.href=URL.createObjectURL(zipFiles(files));a.download='Studio-backup.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
+// A ZIP from Export projects: its projects go to My projects. One that is already there, unchanged, is left alone; one
+// that differs from the project here is added beside it, so restoring never overwrites newer work.
+async function restoreProjects(file){
+ const files=await unzipFiles(file,name=>/\.json$/i.test(name)&&!/(^|\/)(__MACOSX\/|\.)/.test(name)),failed=[]
+ let added=0,same=0
+ for(const [name,text] of Object.entries(files)){
+   let g
+   try{g=JSON.parse(text);checkProjectShape(g);delete g.placeholder;inlineSettings(g)}catch{failed.push(name.split('/').pop());continue}
+   const all=[...workspace.projects,...workspace.closed],here=all.find(p=>p.id===g.id)
+   if(here&&JSON.stringify(here)===JSON.stringify(g)){same++;continue}
+   if(here||typeof g.id!=='string'||!/^[\da-f-]{36}$/i.test(g.id))g.id=crypto.randomUUID()
+   if(all.some(p=>p.name===g.name))g.name=uniqueProjectName(g.name)
+   workspace.closed.unshift(g);added++
+ }
+ if(!added&&!same)throw Error('There is no Studio project in this ZIP file.')
+ if(added)save()
+ myProjects()
+ const note=added?added===1?'1 project restored.':added+' projects restored.':'These projects are already here.'
+ if(failed.length)dialog('Some files were not restored','<p>'+esc(note)+'</p><p>Studio could not read these files:</p><p translate="no">'+failed.slice(0,10).map(esc).join('<br>')+'</p>')
+ else toast(note)
+}
 function saveProblem(reason,retry=false){
  dirty=true
  $('saved').textContent='Not saved'
@@ -160,7 +181,7 @@ function myProjects(){
    '<div class="projectTools"><label class="librarySearch">'+icon('Search',16)+'<input id="findProject" type="search" aria-label="Find a project" placeholder="Find a project"></label><button id="newProjectTab" class="primary">'+icon('Plus',15)+'Blank canvas</button></div>'+
    '<div id="projectList"><p id="noProjects" hidden>No matching projects.</p>'+(rows||'<p>Your projects will appear here.</p>')+'</div>'+
    '<p class="storageHint">'+(teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects save automatically to workspace.json in '+esc(diskSession.folder)+'. The previous save is kept as workspace.previous.json.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.')+'</p>'+
-   '<div class="projectActions"><button id="importProject" class="outline">'+icon('FolderOpen',16)+'Open file…</button><button id="exportAll" class="outline" '+(rows?'':'disabled')+'>'+icon('Download',16)+'Export projects</button>'+
+   '<div class="projectActions"><button id="importProject" class="outline">'+icon('FolderOpen',16)+'Open file or backup…</button><button id="exportAll" class="outline" '+(rows?'':'disabled')+'>'+icon('Download',16)+'Export projects</button>'+
    (teamSession?'<button id="teamReleases" class="outline">Team releases</button><button id="logout" class="outline" title="Sign out '+esc(teamSession.name)+'">Sign out</button>':'')+'</div>')
  const d=$('modal')
  $('newProjectTab').onclick=()=>{d.close();blankProject()}

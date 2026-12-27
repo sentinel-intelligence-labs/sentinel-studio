@@ -1352,6 +1352,23 @@ function importSkill(){
    catch(error){preview.value='';toast(error.message)}finally{reading--;e.target.disabled=false}
  }
 }
+const projectSite='https://github.com/sentinel-intelligence-labs/sentinel-studio'
+// Help → Studio guide, in Studio's language when the guide has it.
+function openGuide(){window.open(projectSite+'/blob/main/docs/Studio-guide'+(studioLanguage.code==='zh'?'.zh-CN':'')+'.md','_blank','noopener')}
+// Help → Report a problem: a new GitHub issue with the version and system filled in. Nothing is sent until the person
+// submits it there, and nothing from their projects is included.
+async function reportProblem(){
+ const about=[]
+ if(!teamSession&&location.protocol==='http:'){
+   const [version,system]=await Promise.all([updateCall('status').then(s=>s.current).catch(()=>''),backgroundCall('status').then(s=>({win32:'Windows',darwin:'macOS',linux:'Linux'})[s.platform]).catch(()=>'')])
+   if(version)about.push('Studio '+version)
+   if(system)about.push(system)
+ }
+ const browser=navigator.userAgent.match(/(Edg|Firefox|Chrome|Version)\/(\d+)/)
+ if(browser)about.push(({Edg:'Edge',Version:'Safari'}[browser[1]]||browser[1])+' '+browser[2])
+ const body='**What happened?**\n\n\n**What did you do just before?**\n\n\n---\n'+about.join(' · ')+'\n\n<!-- Please leave out API keys and personal data. For a security problem, report it privately instead: '+projectSite+'/security/advisories/new -->\n'
+ window.open(projectSite+'/issues/new?body='+encodeURIComponent(body),'_blank','noopener')
+}
 const menus={
  File:[['Sparkles','Create an agent…',()=>describeBuild()],['LayoutTemplate','Templates…',templates],['Library','Library…',()=>openLibrary()],['Plus','Blank canvas',blankProject],'-',
    ['FolderOpen','My projects…',myProjects],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','New agent from SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
@@ -1364,11 +1381,25 @@ const menus={
    ['ChevronRight','Next tab',()=>activate((workspace.index+1)%sessions.length)],['X','Close tab',()=>closeTab(workspace.index)]],
  // Studio-wide settings first, then this project's.
  Settings:[['BrainCircuit','Models',()=>modelLibrary()],['KeyRound','Keys & connections',()=>connections()],'-',['ShieldCheck','Permissions',security],['CircleCheck','Test settings',openHarness],['BookOpen','Project resources',()=>{if(!busy)resourceBrowser(node(selected))}]],
- Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips]]
+ Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips],['BookOpen','Studio guide',openGuide],'-',['Flag','Report a problem',reportProblem]]
 }
 menus.Settings.push('-',['Settings2','Language',languageSettings],['Moon','Appearance',appearanceSettings])
 if(!teamSession&&location.protocol==='http:')menus.Help.push('-',['Download','Updates',studioUpdates])
 if(!teamSession&&location.protocol==='http:')menus.Settings.push(['Power','Keep Studio running',backgroundSettings])
+// Settings → Add to Start menu (Applications on a Mac): starts Studio without looking for its folder. Choosing it again
+// removes it. Only the downloaded package on this computer offers it. After an hour with Studio, it is mentioned once.
+if(!teamSession&&location.protocol==='http:')setTimeout(async()=>{
+ let s
+ try{s=await backgroundCall('status')}catch{return}
+ if(!s.packaged)return
+ const place={win32:'Start menu',darwin:'Applications'}[s.platform]||'applications menu',the=place==='Applications'?'':'the '
+ menus.Settings.push([()=>s.inApps?'Check':'AppWindow',()=>s.inApps?'In '+the+place:'Add to '+place,async()=>{
+   try{s=await backgroundCall('apps',{on:!s.inApps});toast(s.inApps?'Sentinel Studio is in '+the+place+'.':'Sentinel Studio is no longer in '+the+place+'.')}catch(e){toast(e.message)}
+ }])
+ const first=Number(localStorage.getItem('studioFirstUse'))||Date.now()
+ localStorage.setItem('studioFirstUse',first)
+ if(!s.inApps&&Date.now()-first>3600e3&&!localStorage.getItem('studioAppsTip')){localStorage.setItem('studioAppsTip','1');toast('Start Studio without its folder: Settings → Add to '+place+'.')}
+},1500)
 // Settings → Keep Studio running. Studio is a program on this computer; this page only shows it. The program runs
 // in its launcher window, or in the background without one, until it is stopped. Closing the page never stops it.
 async function backgroundCall(action,extra={}){

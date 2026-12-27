@@ -4,7 +4,7 @@
 
 Please report security problems privately, not in a public issue. Open the [Security tab](https://github.com/sentinel-intelligence-labs/sentinel-studio/security/advisories/new) of this repository and choose **Report a vulnerability**. Only the maintainers can see the report.
 
-Tell us what you did, what happened, and the Studio version (**Help → Updates**). Leave out real API keys and personal data.
+Tell us what you did, what happened, and the Studio version (shown in **Help → Updates**). Leave out real API keys and personal data.
 
 ## Supported versions
 
