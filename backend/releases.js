@@ -1,4 +1,5 @@
 // Desktop-only publisher. Never mounts on the hosted team server.
+const {replaceFile}=require('./replace-file')
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {localServices,attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage,speechSettings,synthesizeSpeech}=require('../web/runtime/remote')
 const security=require('./security')
@@ -25,7 +26,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  const writeTeams=(id,rows)=>{
    if(!rows.length){fs.rmSync(teamFile(id),{force:true});return}
    fs.writeFileSync(teamFile(id)+'.tmp',JSON.stringify(rows.slice(-32)),{mode:0o600})
-   fs.renameSync(teamFile(id)+'.tmp',teamFile(id))
+   replaceFile(teamFile(id)+'.tmp',teamFile(id))
  }
  // Schedules, triggers and chat apps belong to the deployment, set after publishing in Deployments, and stay across
  // versions. Older deployments keep them in each version's project until they are first changed.
@@ -47,7 +48,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  const save=r=>{
    fs.mkdirSync(root,{recursive:true})
    fs.writeFileSync(file(r.id)+'.tmp',JSON.stringify(r),{mode:0o600})
-   fs.renameSync(file(r.id)+'.tmp',file(r.id))
+   replaceFile(file(r.id)+'.tmp',file(r.id))
    writeTeams(r.id,[])
    running.delete(r.id)
  }
@@ -190,7 +191,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
  function record(id,entry){
    if(!read(id))return
    fs.writeFileSync(runsFile(id)+'.tmp',JSON.stringify([...readRuns(id),entry].slice(-20)),{mode:0o600})
-   fs.renameSync(runsFile(id)+'.tmp',runsFile(id))
+   replaceFile(runsFile(id)+'.tmp',runsFile(id))
  }
  async function background(id,message,source,attachments,error){
    const r=read(id)

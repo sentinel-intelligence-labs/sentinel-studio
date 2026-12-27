@@ -1,3 +1,4 @@
+const {replaceFile}=require('./replace-file')
 const fs=require('node:fs')
 const path=require('node:path')
 const crypto=require('node:crypto')
@@ -47,7 +48,7 @@ function persist(){
  fs.mkdirSync(path.dirname(saved),{recursive:true})
  const tmp=saved+'.tmp'
  fs.writeFileSync(tmp,JSON.stringify(store,null,1))
- fs.renameSync(tmp,saved)
+ replaceFile(tmp,saved)
 }
 const models=()=>[...catalog,...load_store().models]
 const modelPath=m=>m.path||filePath(m.files[0])

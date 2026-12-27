@@ -1,6 +1,7 @@
 // Desktop-only key store. Keys are encrypted for the signed-in user and never leave the server: with Windows DPAPI,
 // or with AES-256-GCM under a key kept in the macOS Keychain or the Linux Secret Service (GNOME Keyring, KWallet).
 // Where Linux has no Secret Service (a server without a desktop), that key is a file only the user can read.
+const {replaceFile}=require('./replace-file')
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {execFile}=require('node:child_process')
 const names=['OpenAI','Hugging Face','Anthropic','Gemini','DeepSeek','OpenRouter','Tavily','GitHub','Telegram','Slack bot','Slack app']
@@ -86,7 +87,7 @@ function keyStore(dir,platform=process.platform,protect=protection(platform,dir)
    const encrypted=keys.size?await protect('protect',Object.fromEntries(keys)):{}
    fs.mkdirSync(dir,{recursive:true,mode:0o700})
    fs.writeFileSync(file+'.tmp',JSON.stringify(encrypted),{mode:0o600})
-   fs.renameSync(file+'.tmp',file)
+   replaceFile(file+'.tmp',file)
  }
  return {
    ready,

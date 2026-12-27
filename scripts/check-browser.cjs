@@ -22,6 +22,8 @@ async function check(name){
  }
 }
 async function main(){
- for(const name of ['first-run','first-result','builder-journey','draft-switching','layout-review','browser-smoke','customer-review','deployment-smoke','voice-smoke'])await check(name)
+ const failed=[]
+ for(const name of ['first-run','first-result','builder-journey','draft-switching','layout-review','browser-smoke','customer-review','deployment-smoke','voice-smoke'])try{await check(name)}catch(e){failed.push(e.message)}
+ if(failed.length)throw Error(failed.join('; '))
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

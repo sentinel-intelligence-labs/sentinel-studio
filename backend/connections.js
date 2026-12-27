@@ -1,6 +1,7 @@
 // Desktop connections: approved API hosts, header names, MCP server and custom model addresses and database settings in a
 // plain file; secrets, MCP tokens and database connection strings in the encrypted key store.
 // env() gives deployed and draft runs the same variables a server would read, so tools work without restarts.
+const {replaceFile}=require('./replace-file')
 const fs=require('node:fs'),path=require('node:path')
 const {providerKey}=require('../web/runtime/remote')
 const {hostPattern,checkAddress}=require('./security')
@@ -16,7 +17,7 @@ function connections(dir,keys,base=process.env){
  function save(){
    fs.mkdirSync(dir,{recursive:true})
    fs.writeFileSync(file+'.tmp',JSON.stringify(data,null,1),{mode:0o600})
-   fs.renameSync(file+'.tmp',file)
+   replaceFile(file+'.tmp',file)
  }
  const account=accounts(data,keys,save),signin=mcpSignIn(keys)
  function env(){

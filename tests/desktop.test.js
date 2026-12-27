@@ -125,3 +125,22 @@ test('key changes are refused from other origins and unsupported providers',asyn
   const rejected=await call('/keys',{body:JSON.stringify({action:'save',provider:'Unknown',key:'sk-x'})})
   assert.equal(rejected.status,422)
 })
+
+test('saving a workspace waits out a short file lock, and other errors still show',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lock-'))
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const store=workspaceStore(dir),project=name=>JSON.stringify({index:0,projects:[{name,nodes:[],edges:[]}]})
+ const {version}=store.save(project('one'),store.load().version)
+ const rename=fs.renameSync
+ let code='EPERM',calls=0
+ t.mock.method(fs,'renameSync',(from,to)=>{
+   if(code!=='EPERM'||++calls<=2)throw Object.assign(Error('locked'),{code})
+   return rename(from,to)
+ })
+ const saved=store.save(project('two'),version)
+ assert.equal(calls,3)
+ assert.equal(store.load().workspace.projects[0].name,'two')
+ code='ENOSPC'
+ assert.throws(()=>store.save(project('three'),saved.version),{code:'ENOSPC'})
+ assert.equal(store.load().workspace.projects[0].name,'two','the last good copy stays')
+})

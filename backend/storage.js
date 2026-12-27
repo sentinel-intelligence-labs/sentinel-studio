@@ -2,6 +2,7 @@
 // Long document texts in knowledge blocks are kept apart, in documents/<sha256>.txt, each written once: the workspace
 // names them with "valueRef" in place of "value", so an autosave does not send or write them again. Loading puts the
 // texts back, so the rest of Studio sees whole blocks. Documents no saved copy names are removed after a while.
+const {whenUnlocked,replaceFile}=require('./replace-file')
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const hash=text=>crypto.createHash('sha256').update(text).digest('hex')
 const limit=50000000,documentLimit=60000000
@@ -54,7 +55,7 @@ function workspaceStore(dir){
      if(!fs.existsSync(at)){
        fs.mkdirSync(docs,{recursive:true,mode:0o700})
        fs.writeFileSync(at+'.tmp',text,{mode:0o600})
-       fs.renameSync(at+'.tmp',at)
+       replaceFile(at+'.tmp',at)
      }else fs.utimesSync(at,new Date(),new Date())
      return id
    },
@@ -68,9 +69,9 @@ function workspaceStore(dir){
      if(missing.length)return {missing}
      fs.mkdirSync(dir,{recursive:true,mode:0o700})
      // Keep the last good copy for manual recovery.
-     if(current!=='null')fs.writeFileSync(backup,current,{mode:0o600})
-     fs.writeFileSync(file+'.tmp',text,{mode:0o600})
-     fs.renameSync(file+'.tmp',file)
+     if(current!=='null')whenUnlocked(()=>fs.writeFileSync(backup,current,{mode:0o600}))
+     whenUnlocked(()=>fs.writeFileSync(file+'.tmp',text,{mode:0o600}))
+     replaceFile(file+'.tmp',file)
      tidy([text,current])
      return {version:hash(text)}
    }
