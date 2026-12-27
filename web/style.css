@@ -153,6 +153,9 @@ dialog:has(.segments){width:480px}
 #deviceInfo progress{width:100%;accent-color:var(--blue)}
 .deviceModels{max-height:250px;overflow:auto;padding-right:3px}
 .deviceRow{display:flex;gap:6px;align-items:stretch;margin-top:7px}.deviceRow .deviceOption{flex:1;margin-top:0;min-width:0}.deviceRow>.iconOnly{padding:0 9px;color:var(--muted)}.deviceRow>.iconOnly:hover{color:#c2412d}
+.deviceRow .deviceOption>span{min-width:0;overflow-wrap:anywhere}
+.deviceRow #prepareDevice{max-width:48%;white-space:normal;line-height:1.35;justify-content:center;padding:7px 10px}
+.deviceRow #prepareDevice svg{flex:none}
 .deviceRow.confirmDelete{align-items:center;border:1px solid #f1c4bb;background:#fafbfd;border-radius:8px;padding:8px 10px;font-size:13px}.deviceRow.confirmDelete span{flex:1}
 #deviceInfo .addModel{margin:10px 0 0}#deviceInfo .addModel summary{display:flex;align-items:center;gap:6px;color:#2455d4;font-weight:500;width:max-content}
 #deviceInfo .addModel .row{gap:8px}#deviceInfo .addModel input{flex:1;margin:0}
@@ -396,7 +399,7 @@ dialog:has(#recipe),dialog:has(#harness){width:min(740px,95vw)}
 #resourceHub h3{margin:16px 0 5px}
 
 .scopeNotice{margin:12px 0;background:#fff8ec;border:1px solid #f2d9a9;padding:12px 14px;border-radius:10px;color:#78450c;font-size:13px;line-height:1.5}
-.connectNotice{background:#fff8ec;border-bottom:1px solid #f2d9a9}.connectNotice p{color:#78450c;font-size:13px;margin:0 0 10px}
+.connectNotice{max-height:30%;overflow:auto;font-size:13px;line-height:1.45;background:#fff8ec;border-bottom:1px solid #f2d9a9}.connectNotice p{color:#78450c;font-size:13px;margin:0 0 10px}
 .scopeNotice ul{padding-left:17px;margin:6px 0}
 #modal .scopeNotice p{margin:4px 0 0;color:#78450c}
 #addWriter{margin:0 0 12px;color:#2455d4}
@@ -411,11 +414,15 @@ dialog:has(#recipe),dialog:has(#harness){width:min(740px,95vw)}
 :is(#panel,#settings) .casePanel button{white-space:normal;overflow-wrap:anywhere;text-align:left;justify-content:flex-start;margin:6px 0;height:auto;min-height:34px;padding:8px 10px}
 .casePanel button.outline{background:white;color:#2455d4}
 
-#blankStart{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;max-width:460px;width:90%;z-index:1;background:#f7fafff5;border:1px dashed #b7c8e6;border-radius:16px;padding:24px;cursor:default;max-height:70%;overflow:auto}
-#blankStart h2{font-size:21px;letter-spacing:-.5px;margin:0 0 8px}
-#blankStart p{line-height:1.55;color:#52617a;margin:0 auto 20px;max-width:340px}
+#blankStart{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;max-width:424px;width:90%;z-index:1;background:#f7fafff5;border:1px dashed #b7c8e6;border-radius:14px;padding:20px;cursor:default;max-height:70%;overflow:auto}
+#blankStart h2{font-size:19px;letter-spacing:-.4px;margin:0 0 16px}
 #blankStart>div{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #blankStart button{padding:9px 12px}
+html.dark #blankStart{background:#1b1b1b;border-color:var(--line)}
+.notesTemplate + .enterpriseGrid{margin-top:14px}
+.notesTemplate{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.notesTemplate strong{flex:1 1 165px;font-size:14px}
+.notesTemplate button{font-size:13px}
 button:focus-visible{outline:3px solid #5885f9;outline-offset:2px}
 button:disabled{cursor:not-allowed;opacity:.52}
 
@@ -518,10 +525,12 @@ main:has(#panel[hidden]) #rightResize,
 main:has(.researchDesk) .paneResize{display:none}
 @media(max-width:1000px){
  #leftResize{display:none}
- #side{position:absolute;top:0;left:0;bottom:0;max-width:88vw;box-shadow:6px 0 22px #172c5014}
+ #side>.brand{display:none}
+ #side{position:absolute;top:101px;left:0;bottom:0;max-width:88vw;box-shadow:6px 0 22px #172c5014}
  #stage>#panel:not(.researchDesk){box-shadow:none}
 }
 @media(max-width:720px){
+ #side{top:131px}
  #rightResize{display:none}
  #stage>#panel:not(.researchDesk){position:absolute;right:0;top:0;bottom:0;width:min(420px,94vw);max-width:94vw;box-shadow:-6px 0 22px #172c5014}
 }
@@ -842,4 +851,72 @@ details.passageMore{margin-top:14px}details.passageMore>summary{cursor:pointer;f
 /* Test tab: Chat or Test cases. Deploy: the other ways to run the agent. */
 #panel.casesView>:not(.heading,.panelTabs,#testCasesBox){display:none!important}#panel:not(.casesView) #testCasesBox{display:none}#testCasesBox{flex:1;min-height:0;overflow:auto}.testCases h3{margin:22px 0 2px;font-size:13px}.testCases .hint{margin-top:0}
 #runWays{margin-top:18px}#runWays h3{font-size:13px;margin:0 0 6px}.autoRow{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 8px}.autoRow>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}.autoRow>summary::-webkit-details-marker{display:none}.autoRow>summary>svg{flex:none;color:var(--muted)}.autoRow summary span{flex:1;min-width:0}.autoRow summary b{display:block;font-size:13px;font-weight:600}.autoRow summary small{display:block;color:var(--muted);font-size:12px;line-height:1.4;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.autoRow[open]>summary{margin-bottom:8px}#panel details.autoRow>summary>span{margin-left:0;color:inherit;font-size:inherit}.autoBody .releaseButtons{margin-top:8px}.automations>[data-add]{width:100%;display:flex;align-items:center;justify-content:center;gap:6px}
-#releaseCheck:empty{display:none}.testCases .releaseButtons{display:flex;gap:8px;margin:10px 0}.testCases .releaseButtons button{flex:1;justify-content:center;gap:6px}#testStatus.danger{color:#c4434c}#testStatus:empty{display:none}.testCases #testResults pre{max-height:260px;overflow:auto}#settingsStatus:empty{display:none}
+#releaseCheck:empty{display:none}.testCases .releaseButtons{display:flex;gap:8px;margin:10px 0;align-items:stretch}.testCases .releaseButtons:first-child{margin-top:0}.testCases .releaseButtons button{flex:1;justify-content:center;gap:6px}#testStatus.danger{color:#c4434c}#testStatus:empty{display:none}.testCases #testResults pre{max-height:260px;overflow:auto}#settingsStatus:empty{display:none}
+
+.recoverTask{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px}.recoverTask .row{gap:6px;margin-top:6px}.recoverTask small{display:block;line-height:1.45}
+
+/* Keep the next step visible on short laptop screens. */
+#modal:has(#modelNext){scroll-padding-bottom:104px}
+#modal:has(#modelNext)>.actions{position:sticky;bottom:-24px;background:inherit;border-top:1px solid var(--line);padding:12px 24px;margin:12px -24px -24px;z-index:4;flex-wrap:wrap}
+#modal:has(#modelNext) [aria-invalid=true],#releaseTitle[aria-invalid=true]{outline:2px solid #d34444;outline-offset:2px}
+#modelNext:not(:empty),.publishModelHint,.skipPython p,.publishStep small{display:block;color:var(--muted);font-size:13px;line-height:1.5;margin:6px 0}
+#retryDevice{margin-top:10px}
+#deviceInfo .deviceRow #prepareDevice{background:var(--blue,#285af0);color:white;border-color:transparent}
+.publishChecks{display:grid;gap:8px;margin:14px 0}
+.publishStep{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px}
+.publishStep>svg{margin-top:2px;flex-shrink:0;color:#cc8521}
+.publishStep.ready>svg{color:#0aaf81}
+.publishStep small{margin:2px 0 0;overflow-wrap:anywhere}
+.skipPython{display:contents}
+.deployFooter .actions .skipPython button{flex:1.35 1 0}
+.deployFooter .actions:has(.skipPython) #deployAction{flex:1 1 0}
+html.dark #deviceInfo .deviceRow #prepareDevice{color:#102042}
+#deviceProgress{width:100%;accent-color:var(--blue)}
+#devicePhase{font-weight:600;overflow-wrap:anywhere}
+#deploySetup .releaseButtons{flex-wrap:wrap}
+#deploySetup :is(.outline,.primary):focus-visible{outline:2px solid #6089ff;outline-offset:2px}
+
+/* Reserve layout space for publishing actions so they cannot cover a field or button. */
+#panel.deployPanel>.scroll:has(#deploySetup){overflow:hidden;padding:0;max-height:none;display:flex;flex-direction:column}
+.deployPanel #deploySetup{display:flex;flex-direction:column;min-height:0;flex:1}
+.deployPanel #deploySetup>.deployTabs{flex:none;margin:12px 14px 0}
+.deployPanel #deploySetup>.publishBody{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:12px 16px}
+.deployPanel #deploySetup>.deployFooter{position:static;flex:none;margin:0;padding:12px 16px;max-height:42%;overflow:auto}
+.deployPanel #deploySetup #deployStatus:not(:empty){max-height:16dvh}
+@media(max-height:520px){.deployPanel #deploySetup>.deployFooter{padding:6px 12px}.deployPanel #deploySetup #deployStatus:not(:empty){padding:6px}}
+
+.modelIssue{display:block;font-size:13px;margin:6px 0 10px;line-height:1.45}
+#quickFallback,.connectNotice button{margin-top:8px}
+
+.deployFooter .actions:has(.skipPython){align-items:stretch}
+.deployFooter .actions:has(.skipPython) button{line-height:1.35;padding:9px 7px}
+
+#settings>.blockNext{flex:none;padding:10px 16px 14px;display:grid;gap:8px;border-top:1px solid var(--line);max-height:42%;overflow:auto;scrollbar-width:thin}
+.blockNext small:empty{display:none}
+#setModel.modelNeeded{border-color:var(--blue)}
+.blockNext small{font-size:12px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere;max-height:4.4em;overflow:auto}
+.blockNext button,.blockNext select{min-width:0;width:100%;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.blockNext button{padding:9px 10px}
+#settings>.scroll{min-height:0}
+#modal:has(#toolFilter){width:min(640px,95vw)}
+.studioChoices .choice{align-items:center;padding:10px}
+.studioChoices .choice svg{flex:none}
+#toolEmpty{font-size:13px;line-height:1.45}
+@media(max-width:540px){#modal .studioChoices{grid-template-columns:1fr}}
+
+.runRepair small{display:block;color:var(--muted);font-size:13px;line-height:1.55;margin:5px 0 0}
+.runRepair{display:grid;gap:8px;margin:6px 0 10px}
+.runRepair button{white-space:normal;overflow-wrap:anywhere}
+#undoExample{margin:4px 0;font-size:12px}
+#modal .field:has(#toolFilter){margin:14px 0}
+
+.notesActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.notesActions button{font-size:13px;border:1px solid var(--line);padding:7px 10px}
+body.running .notesActions{display:none}
+#modal:has(#notesQuestion){width:min(480px,95vw);scroll-padding-bottom:84px}
+#modal:has(#notesQuestion)>.actions{position:sticky;bottom:-24px;background:inherit;padding:12px 24px;margin:12px -24px -24px;border-top:1px solid var(--line)}
+#modal:has(#notesQuestion) [aria-invalid=true]{outline:2px solid #d34444}
+#modal:has(#notesQuestion) small{display:block;color:var(--muted);font-size:12px;margin:6px 0}
+#readingNotes:empty,#notesIssue:empty{display:none}
+
+@media(max-height:600px){#panel:not(.researchDesk) #query{min-height:40px;height:40px}#panel.chat:not(.researchDesk)>.section:has(.notesActions){padding-block:5px}}

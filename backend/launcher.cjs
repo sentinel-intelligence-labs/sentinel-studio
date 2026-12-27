@@ -25,7 +25,7 @@ function open(){
   // Its own window by default. Detached, so closing Studio's console never closes a browser it started.
   const app=require('./config').config.window==='app'&&require('./window').appBrowser()
   if(!app)return tab()
-  const browser=spawn(app,['--app='+url],{windowsHide:true,stdio:'ignore',detached:true})
+  const browser=spawn(app,['--app='+url+'/#desktop'],{windowsHide:true,stdio:'ignore',detached:true})
   browser.on('error',tab)
   browser.unref()
 }

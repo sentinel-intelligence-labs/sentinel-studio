@@ -26,8 +26,44 @@ function formatNumber(v){
  const r=Number(v.toPrecision(12))
  return Math.abs(r)>=1e15||Math.abs(r)>0&&Math.abs(r)<1e-6?r.toExponential(6).replace(/\.?0+e/,'e'):r.toLocaleString('en-US',{maximumFractionDigits:10})
 }
+// A comma groups thousands or separates the values of a function. Outside functions, and in functions of one value, it
+// groups. In a list such as max(1,200, 3,400), spaces after the separators tell the two apart; without spaces the commas
+// separate, unless every value could also be a grouped number: then Studio asks.
+function plainNumbers(source){
+ const text=String(source),frames=[],calls=[]
+ const top={list:false,commas:[],runs:[]}
+ const runs=new Map(Array.from(text.matchAll(/(?<![\d.])[1-9]\d{0,2}(?:,\d{3})+(?!\d)/g),m=>[m.index,m[0]]))
+ let frame=top
+ calls.push(top)
+ for(let i=0;i<text.length;i++){
+   const run=runs.get(i)
+   if(run){frame.runs.push([i,run]);i+=run.length-1}
+   else if(text[i]==='('){
+     const name=/([a-z_]\w*)\s*$/i.exec(text.slice(0,i))?.[1].toLowerCase()
+     frames.push(frame)
+     frame={list:['min','max','sum','avg','mean','median'].includes(name),commas:[],runs:[],start:i+1}
+     calls.push(frame)
+   }else if(text[i]===')'){frame.end=i;frame=frames.pop()||top}
+   else if(text[i]===',')frame.commas.push(i)
+ }
+ const grouped=[]
+ for(const f of calls){
+   if(!f.runs.length)continue
+   if(f.list){
+     if(!f.commas.length)continue
+     if(!f.commas.every(i=>/\s/.test(text[i-1]+(text[i+1]||'')))){
+       if(f.runs.length===f.commas.length+1)throw Error('The commas in "'+text.slice(f.start,f.end)+'" could separate values or group thousands. Write thousands without commas.')
+       continue
+     }
+   }
+   grouped.push(...f.runs)
+ }
+ let out=text
+ for(const [i,run] of grouped.sort((a,b)=>b[0]-a[0]))out=out.slice(0,i)+run.replace(/,/g,'')+out.slice(i+run.length)
+ return out
+}
 function evaluate(source){
- const text=String(source).replace(/(?<=[\d)\s])[×x](?=\s*[\d(.])/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/\*\*/g,'^').replace(/(\d),(?=\d{3}\b)/g,'$1')
+ const text=plainNumbers(source).replace(/(?<=[\d)\s])[×x](?=\s*[\d(.])/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/\*\*/g,'^')
  const tokens=text.match(/\d+(?:\.\d*)?(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|[a-z_]+|[-+*/^%(),]|\S/gi)||[]
  let i=0
  const peek=()=>tokens[i],next=()=>tokens[i++],expect=t=>{if(next()!==t)throw Error('Check the brackets in the calculation.')}
@@ -133,12 +169,35 @@ function mathFromWords(text){
  s=s.replace(/\b(\d[\d,.]*)\s+squared\b/g,'($1)^2').replace(/\b(\d[\d,.]*)\s+cubed\b/g,'($1)^3')
  for(const [w,o] of Object.entries(words))s=s.replace(new RegExp('\\b'+w+'\\b','g'),' '+o+' ')
  // avg 3, 5 + 10 → avg(3,5,10)
- s=s.replace(/\b(avg|sum|median|sqrt|cbrt)\s+((?:-?[\d.,]+\s*[,+]?\s*)+)/g,(m,f,list)=>f+'('+list.split(/[\s,+]+/).filter(Boolean).join(',')+')')
+ s=s.replace(/\b(avg|sum|median|sqrt|cbrt)\s+((?:-?[\d.,]+\s*[,+]?\s*)+)/g,(m,f,list)=>f+'('+list.split(/[\s+]+/).map(v=>v.replace(/^,+|,+$/g,'')).filter(Boolean).join(', ')+')')
  s=s.replace(/[^0-9a-z.,+\-*/^%() ]/g,' ').replace(/\b(?!sqrt|cbrt|avg|sum|median|round|min|max|pi|abs|log|ln|exp|sin|cos|tan)[a-z]+\b/g,' ').replace(/(^|\s)[.,]+(?=\s|$)/g,' ').replace(/\s+/g,' ').trim()
  return s
 }
+// Only certify a complete, single calculation. Never extract a subset of a word problem.
+function verifyNumber(request,answer){
+ if(request.length>450||!/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(answer.trim()))return
+ const text=request.trim().toLowerCase().replace(/[.?!]?\s+(?:return|give|output|reply with) (?:only |just )?(?:the )?(?:number|result|answer)(?: only)?[.!]?$/,'')
+   .replace(/^(?:please )?(?:find|compute|calculate|evaluate|what is|what's)\s+/,'').replace(/[.?!]$/,'').trim()
+ const list=text.match(/^(?:the )?(sum|mean|average|median|min|max|minimum|maximum) of (.+)$/)
+ let expr=text
+ if(list){
+   if(/\d,\d{3}\b/.test(list[2]))return // ambiguous thousands in prose
+   const values=list[2].split(/\s*,\s*(?:and\s+)?|\s+and\s+/)
+   if(values.length<2||values.some(v=>!/^[-+]?\d+(?:\.\d+)?$/.test(v)))return
+   expr=({average:'avg',minimum:'min',maximum:'max'}[list[1]]||list[1])+'('+values.join(', ')+')'
+ }else if(!/^-?\d+(?:\.\d+)?%\s+of\s+-?\d+(?:\.\d+)?$/.test(text)){
+   if(!/^[\d.+*/() -]+$/.test(text)||!/\d\s*[-+*/]/.test(text)||/\*\*|\/\/|[\d)]\s*\(/.test(text))return
+ }else expr=text.replace(/\s+of\s+/,' * ')
+ if((expr.match(/\d+/g)||[]).some(n=>n.length>14))return
+ const value=calculate(expr).result
+ if(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER)return
+ // Preserve formatting for correct results. Avoid claiming exactness for repeating decimals.
+ const rounded=Number(value.toPrecision(14))
+ if(Math.abs(value-rounded)>Number.EPSILON*Math.abs(value)*4)return
+ return Number(answer)===rounded?answer:String(rounded)
+}
 return {
- shared:{formatNumber},
+ shared:{formatNumber,verifyNumber},
  tools:{
  Calculator:{
    offline:true,fields:['result'],

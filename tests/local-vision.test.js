@@ -56,6 +56,12 @@ test('a model file runs with the vision file beside it, F16 first',()=>{
  assert.equal(arg(local.serverArgs(m,{context:4096,layers:'auto',parallel:1},null),'--mmproj'),null)
  for(const n of ['mmproj-F32.gguf','mmproj-BF16.gguf','mmproj-F16.gguf'])fs.writeFileSync(path.join(dir,n),'')
  assert.equal(arg(local.serverArgs(m,{context:4096,layers:'auto',parallel:1},null),'--mmproj'),path.join(dir,'mmproj-F16.gguf'))
+ fs.writeFileSync(path.join(dir,'other-Q4_K_M.gguf'),'')
+ fs.writeFileSync(path.join(dir,'other-mmproj-F16.gguf'),'')
+ assert.equal(local.visionPath(m),null)
+ const matching=path.join(dir,'mmproj-my-model-BF16.gguf')
+ fs.writeFileSync(matching,'')
+ assert.equal(local.visionPath(m),matching)
 })
 
 test('built-in models that can see images list their vision file, pinned like the model',async()=>{

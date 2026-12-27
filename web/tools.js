@@ -32,7 +32,7 @@ function toolInputsText(m){
 // The Tools dialog: Studio's tools, My tools and the two ways to bring in existing tools.
 function toolSources(){
  const tile=(id,k,label)=>'<button id="'+id+'" class="outline">'+icon(k,16)+'<span>'+label+'</span></button>'
- return '<button id="browseTools" class="primary full">'+icon('Library',16)+'Tools in the library</button>'+
+ return '<button id="browseTools" class="outline full">'+icon('Library',16)+'Tools in the library</button>'+
    '<h3 class="toolHeading">Make or connect a tool</h3><div class="toolStarts">'+tile('newBlock','Plus','Custom tool')+tile('apiWizard','Braces','From OpenAPI')+tile('importMcp','Cable','From an MCP server')+
    tile('addDatabaseTools','Database','From a database')+tile('addAccountTools','UserRound','From an account')+tile('importToolFile','Upload','Import a file')+'</div><input type="file" id="toolFile" accept=".json,application/json" hidden>'+
    (myTools().length?'<h3 class="toolHeading">My tools</h3>'+myTools().map((m,i)=>[m,i]).slice(-sideBlocks).reverse().map(([m,i])=>'<button class="choice" data-plugin="'+i+'">'+icon(m.runs.kind==='mcp'?'Cable':m.runs.kind==='sql'?'Database':m.runs.kind==='connector'?'UserRound':'Wrench')+'<span>'+esc(m.name)+'<small>'+esc(toolWhere(m))+(m.effects==='write'?' · can change data':'')+'</small></span></button>').join('')+(myTools().length>sideBlocks?'<button class="savedMore" id="allMyTools">'+'All my tools ({})…'.replace('{}',myTools().length)+'</button>':''):'')+
@@ -334,7 +334,7 @@ function assistantCapabilities(){
  return createWorkflow({nodes:[],edges:[]}).firstPartyTools().filter(m=>!['Case check','Table lookup'].includes(m.name))
 }
 const autonomousInstructions='Complete the user\'s request. Answer directly when that is enough. For tasks that need data, calculations or files, work step by step with your tools, check the results, and share the files you create. Ask for missing information instead of guessing.'
-const autonomousSample='Download the daily closing prices of Apple and Microsoft for the last month, calculate their correlation and make an Excel file with a chart.'
+const autonomousSample='Draft a welcome email for a new teammate. Keep it under 80 words.'
 function assistantFlow(model,names){
  const agent=make('agent',280,200,{
    name:'Assistant',role:'General assistant',model,toolMode:'Automatic',allowDirect:true,calls:'6',
@@ -372,7 +372,7 @@ async function chooseCapabilities(agent){
  const local=list(false),online=restricted?'':list(true)
  const installed=myTools().filter(m=>m.effects==='read'&&(!restricted||['steps','code'].includes(m.runs.kind))&&!existing.some(t=>t.plugin?.id===m.id))
  const choice='<div id="capabilities"><p>'+esc(modelLabel(model))+' &middot; The model can answer directly, choose a tool or combine several results.</p>'+
-   (!agent?'<label class="check autonomy"><input type="checkbox" id="startAutonomous" checked><span><b>Work autonomously</b><small>Plans, searches the web, runs code and creates files such as Excel reports. Works best with a strong model such as Claude or Gemini.</small></span></label>':'')+
+   (!agent?'<label class="check autonomy"><input type="checkbox" id="startAutonomous" checked><span><b>Work autonomously</b><small>Plans the task and chooses which tools to use. You can change these settings later.</small></span></label>':'')+
    (!agent?extensionFields(autonomousDefaults()):'')+
    '<div id="toolChoices">'+(agent?'<p>Keep the current connections and add selected tools. This sets tool selection to Automatic.</p>':'<p>Start with the suggested tools or adjust them below. The assistant remembers four turns in this chat.</p>')+
    (local?'<h3>Offline tools</h3>'+local:'')+
@@ -396,8 +396,11 @@ async function chooseCapabilities(agent){
        const ext=readExtensions()
        if(!ext)return false
        Object.assign(a,{extensions:ext,toolMode:'Autonomous',instructions:autonomousInstructions})
-       g.sample=autonomousSample
        g.testCases=readyCases('General assistant')
+       if(ext.web===false){
+         g.sample='Create an Excel file with the numbers 1 to 10 and their squares. Tell me the sum of the squares.'
+         g.testCases=[{input:g.sample,match:'AI judge',expected:'Shares a workbook with ten rows of numbers and squares and reports the sum 385.'}]
+       }else g.sample=autonomousSample
      }
      newProject(g)
      run()
@@ -415,9 +418,10 @@ function extensionFields(ext={},o={}){
  const box=(id,on,title,hint,extra='')=>'<label class="check"><input id="'+id+'" type="checkbox" '+(on?'checked':'')+'><span><b>'+title+'</b><small>'+hint+'</small>'+extra+'</span></label>'
  const group=(title,body)=>'<section class="advGroup"><h3>'+title+'</h3>'+body+'</section>'
  return '<div class="extensions" id="extensions">'+
+   (!a?'<label class="field">Tool access<select id="accessPreset"><option value="standard">General purpose</option><option value="files">Files and calculations only</option><option value="custom" disabled>Custom</option></select><small id="accessNote"></small></label>':'')+
    group('It can',
      (a?box('useCode',a.code!==false,'Write and run code','Python in a sandbox without internet.','<span id="sandboxState"></span>'):'')+
-     box('useWeb',ext.web!==false,'Search the web','Search and open web pages.')+
+     box('useWeb',ext.web!==false,'Search the web','Search, open pages and discover online tools. Connected tools are configured separately.')+
      box('delegateTasks',+ext.specialists,'Delegate subtasks','Specialists work on separate parts at the same time.')+
      '<div id="delegateLimits" class="subOptions"><label class="field">Most specialists per task<input id="specialistLimit" type="number" min="1" max="8" value="'+esc(String(ext.specialists||3))+'"></label>'+
      '<label class="check"><input type="checkbox" id="nestedTasks" '+(+ext.depth===2?'checked':'')+'>Specialists can delegate once more</label></div>'+
@@ -425,13 +429,25 @@ function extensionFields(ext={},o={}){
      box('useBrowser',ext.browser===true,'Use a web browser',agentSupport.browser===false&&ext.browser!==true?'No Chrome, Chromium or Edge was found on this computer. Install one to use this.':'Its own Chrome or Edge profile, never yours.')+
      box('useComputer',ext.computer===true,'Use this computer','Screen, mouse and keyboard. Needs a model that sees images.')+
      '<p class="hint">Commands, form submissions and desktop control follow the agent’s Approvals setting.</p>')+
+   (a?group('Answer review','<label class="field">When to double-check<select id="reviewModeAuto"><option value="auto">Automatic</option><option value="always" '+(ext.review==='always'?'selected':'')+'>Every answer</option><option value="off" '+(ext.review==='off'?'selected':'')+'>Skip extra review</option></select><small>Automatic checks file tasks and complex work. Review uses additional model calls within your step limit and can increase API costs.</small></label>'):'')+
    (a?group('Limit','<label class="field">Most steps per task<input type="number" id="autonomySteps" min="1" placeholder="No limit" value="'+esc(String(a.autonomySteps||''))+'"><small>Leave empty to let the agent work until the task is done.</small></label>')+
      group('Python packages','<label class="field">Extra packages in the sandbox<select id="wheelMode"><option value="">None</option><option value="list" '+(packages&&packages!=='*'?'selected':'')+'>Only packages I list</option><option value="any" '+(packages==='*'?'selected':'')+'>Any package from PyPI</option></select></label>'+
        '<label class="field" id="packageNames">Packages<textarea id="allowedWheels" rows="2" maxlength="1500" placeholder="humanize==4.12.3, tabulate">'+esc(packages==='*'?'':packages)+'</textarea></label>'):'')+
    '<p role="alert" id="extensionIssue" class="danger"></p></div>'
 }
 function bindExtensions(){
+ const preset=$('accessPreset')
+ const controls=['useWeb','delegateTasks','useShell','useBrowser','useComputer']
+ if(preset){
+   const initial=controls.map(id=>$(id).checked)
+   preset.onchange=()=>{
+     if(preset.value!=='custom')controls.forEach((id,i)=>{$(id).checked=preset.value==='standard'&&initial[i]})
+     update()
+   }
+   for(const id of controls)$(id).addEventListener('change',()=>{preset.value='custom';update()})
+ }
  const update=()=>{
+   if(preset)$('accessNote').textContent=(preset.value==='files'?'No web tools, commands or desktop access. ':'')+'Python runs in a sandbox. Cloud models still receive your data.'
    $('extensions').hidden=!!$('startAutonomous')&&!$('startAutonomous').checked
    if($('toolChoices'))$('toolChoices').hidden=!!$('startAutonomous')?.checked
    if($('packageNames'))$('packageNames').hidden=$('wheelMode').value!=='list'
@@ -450,7 +466,8 @@ function readExtensions(){
    const entries=packages.split(/[\s,]+/).filter(Boolean)
    if(!entries.length||entries.length>32||entries.some(p=>!/^[a-z0-9][a-z0-9_.-]{0,69}(?:==[a-z0-9][a-z0-9.+_-]{0,49})?$/i.test(p)))return fail('List up to 32 package names, optionally with ==version.')
  }
- return {specialists,depth:$('nestedTasks').checked?2:1,packages,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{}),...($('useComputer').checked?{computer:true}:{})}
+ const review=$('reviewModeAuto')?.value
+ return {...(review&&review!=='auto'?{review}:{}),specialists,depth:$('nestedTasks').checked?2:1,packages,...($('useWeb').checked?{}:{web:false}),...($('useShell').checked?{shell:true}:{}),...($('useBrowser').checked?{browser:true}:{}),...($('useComputer').checked?{computer:true}:{})}
 }
 // Changes save as they are made, like every other setting; a value that is not valid yet says why and is not saved.
 function extensionDialog(n){

@@ -308,6 +308,10 @@ async function runAgent(c){
  let {model}=c
  let {images}=c
  const sb=sandbox(),supported=!!require('./web/runtime/workspace').sandboxPins().wasmtime[process.platform+'-'+process.arch]&&!teamOrigin&&!hosted
+ if(action==='checkpoint'&&!teamOrigin&&!hosted){
+   const state=typeof b.resume==='string'&&sb.validId(b.resume)&&sb.loadState(b.resume)
+   return json(200,{available:!!state})
+ }
  if(action==='status')return json(200,{code:supported&&sb.ready(),data:supported&&sb.dataReady(),supported,browser:supported&&!!require('./web/runtime/browser').findBrowser()})
  if(action==='install'){
    if(!supported)return json(403,{error:teamOrigin||hosted?'The code sandbox runs in Studio on your computer.':'The code sandbox is not available for this operating system.'})
@@ -329,6 +333,7 @@ async function runAgent(c){
    decide(typeof b.answer==='string'?b.answer.slice(0,2000):b.allow===true)
    return json(200,{ok:true})
  }
+ if(b.resume&&(!sb.validId(b.resume)||!sb.loadState(b.resume)))return json(409,{error:'This saved task is no longer available. Start a new task.'})
  const problem=agentProblem(c)
  if(problem)return json(400,{error:problem})
  const {task,skills=[],blocks=[],documents=[],files,turns,toolLimit,code:allowCode}=b

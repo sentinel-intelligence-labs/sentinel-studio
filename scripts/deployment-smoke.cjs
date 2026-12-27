@@ -55,6 +55,33 @@ function chat(message){return new Promise((resolve,reject)=>{
  let data='';r.on('data',d=>data+=d);r.on('end',()=>r.statusCode===200?resolve(JSON.parse(data).answer):reject(Error('HTTP '+r.statusCode)))
  });req.on('error',reject);req.end(JSON.stringify({message}))
 })}
+async function probe(route,{method='GET',token,version,body}={}){
+ return new Promise((resolve,reject)=>{
+   const headers={'Content-Type':'application/json'}
+   if(token)headers.Authorization='Bearer '+token
+   if(version)headers['If-Match']=version
+   const req=https.request({hostname:'127.0.0.1',port:proxy.address().port,path:route,method,ca,headers,signal:AbortSignal.timeout(10000)},res=>{
+     let text=''
+     res.on('data',d=>text+=d)
+     res.on('end',()=>resolve({status:res.statusCode,data:JSON.parse(text)}))
+   })
+   req.on('error',reject);req.end(body)
+ })
+}
+const {checkHosting}=require('./check-hosting.cjs')
+const origin='https://127.0.0.1:'+proxy.address().port
+await assert.rejects(checkHosting('http://127.0.0.1'),/HTTPS/)
+await assert.rejects(checkHosting(origin+'/chat'),/HTTPS/)
+await assert.rejects(checkHosting(origin),/self.signed|certificate/i)
+await checkHosting(origin,{ca})
+const admin='/admin/workflow',token=settings.DEPLOY_TOKEN
+const first=await probe(admin,{token})
+assert.equal(first.status,200)
+const oldVersion=first.data.version
+assert.ok(oldVersion)
+const invalid=await probe(admin,{method:'PUT',token,version:oldVersion,body:'{}'})
+assert.equal(invalid.status,422)
+assert.deepEqual(fs.readFileSync(file('data/workflow.json')),initial)
 assert.equal(await chat('Hello'),'HELLO')
 const times=[]
 for(let i=0;i<10;i++){
@@ -75,9 +102,14 @@ await c('#deployAction')
 await p.waitForSelector('#deployAction:has-text("Replace remote workflow")')
 await c('#deployAction')
 await p.waitForSelector('#deployAction:has-text("Open chat")')
+const stale=await probe(admin,{method:'PUT',token,version:oldVersion,body:initial})
+assert.equal(stale.status,409)
 assert.equal(await chat('Hello'),'hello')
+console.log('Readiness, invalid update and stale version checks passed')
 await stop()
+await assert.rejects(checkHosting(origin,{ca}),/HTTP 502/)
 await start()
+await checkHosting(origin,{ca})
 assert.equal(await chat('Hello'),'hello')
 await stop();fs.writeFileSync(file('data/workflow.json'),initial)
 await start()

@@ -60,7 +60,8 @@ async function main(){
    const found=new Set([...await walk(String(line).trim().split(' ').pop()),...toastTexts()])
    const english=JSON.parse(fs.readFileSync(enFile,'utf8')),known=textTranslator({...english.studio,...english.chat})
    if(process.argv.includes('--unused'))unused(english,found)
-   const fresh=[...found].filter(s=>known(s)==null).sort()
+   const parts=s=>known.whole(s)!=null?[]:s.includes(' · ')?s.split(' · '):[s]
+   const fresh=[...new Set([...found].flatMap(parts))].filter(s=>/[A-Za-z]{2}/.test(s)&&known(s)==null).sort()
    if(!fresh.length)return console.log('en.json has every text Studio showed.')
    console.log(fresh.length+' texts are not in en.json:\n'+fresh.join('\n'))
    if(process.argv.includes('--add')){

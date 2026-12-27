@@ -153,14 +153,45 @@ function myProjects(){
  if(busy)return
  const items=workspace.projects.concat(workspace.closed),open=workspace.projects.length
  const agents=g=>{const n=g.nodes.filter(m=>m.type==='agent').length;return n+' '+(n===1?'agent':'agents')}
- const rows=items.map((g,i)=>g.placeholder?'':'<div class="projectRow"><button data-open="'+i+'">'+icon('Workflow')+'<span>'+esc(g.name)+'</span><small>'+agents(g)+' · '+(i<open?'Open tab':'Saved')+'</small></button>'+
-   (i>=open?'<button title="Delete project" class="danger" data-delete="'+i+'">'+icon('Trash2',16)+'</button>':'')+'</div>').join('')
+ const rows=items.map((g,i)=>g.placeholder?'':'<div class="projectRow"><button title="'+esc(g.name)+'" data-open="'+i+'">'+icon('Workflow')+'<span>'+esc(g.name)+'</span><small>'+agents(g)+' · '+(i<open?'Open tab':'Saved')+'</small></button>'+
+   '<button class="ghost" title="Rename project" aria-label="Rename '+esc(g.name)+'" data-rename="'+i+'">'+icon('Pencil',15)+'</button>'+
+   (i>=open?'<button aria-label="Delete '+esc(g.name)+'" title="Delete project" class="danger" data-delete="'+i+'">'+icon('Trash2',16)+'</button>':'')+'</div>').join('')
  dialog('My projects',(teamSession?'<p class="eyebrow">Team workspace · '+esc(teamSession.name)+'</p>':'')+
-   '<div id="projectList">'+(rows||'<p>Your projects will appear here.</p>')+'</div>'+
+   '<div class="projectTools"><label class="librarySearch">'+icon('Search',16)+'<input id="findProject" type="search" aria-label="Find a project" placeholder="Find a project"></label><button id="newProjectTab" class="primary">'+icon('Plus',15)+'Blank canvas</button></div>'+
+   '<div id="projectList"><p id="noProjects" hidden>No matching projects.</p>'+(rows||'<p>Your projects will appear here.</p>')+'</div>'+
    '<p class="storageHint">'+(teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects save automatically to workspace.json in '+esc(diskSession.folder)+'. The previous save is kept as workspace.previous.json.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.')+'</p>'+
    '<div class="projectActions"><button id="importProject" class="outline">'+icon('FolderOpen',16)+'Open file…</button><button id="exportAll" class="outline" '+(rows?'':'disabled')+'>'+icon('Download',16)+'Export projects</button>'+
    (teamSession?'<button id="teamReleases" class="outline">Team releases</button><button id="logout" class="outline" title="Sign out '+esc(teamSession.name)+'">Sign out</button>':'')+'</div>')
  const d=$('modal')
+ $('newProjectTab').onclick=()=>{d.close();blankProject()}
+ const filter=$('findProject')
+ filter.oninput=()=>{
+   const q=filter.value.trim().toLocaleLowerCase()
+   let visible=0
+   for(const b of d.querySelectorAll('[data-open]')){
+     const g=items[+b.dataset.open]
+     b.closest('.projectRow').hidden=![g.name,...g.nodes.map(n=>n.name||'')].some(name=>name.toLocaleLowerCase().includes(q))
+     if(!b.closest('.projectRow').hidden)visible++
+   }
+   $('noProjects').hidden=!q||!!visible||!rows
+ }
+ filter.onkeydown=e=>{
+   if(e.key==='Enter'){e.preventDefault();d.querySelector('.projectRow:not([hidden]) [data-open]')?.click()}
+ }
+ d.querySelectorAll('[data-rename]').forEach(b=>b.onclick=()=>{
+   const i=+b.dataset.rename,g=items[i],label=b.closest('.projectRow').querySelector('[data-open]')
+   if(!label)return
+   editInPlace(label,{value:g.name,name:'Project name',maxLength:64,commit:value=>{
+     const name=value.trim()
+     if(!name||name===g.name)return
+     if(g===graph)checkpoint()
+     g.name=name
+     label.querySelector('span').textContent=name;label.title=name
+     b.setAttribute('aria-label','Rename '+name)
+     b.parentElement.querySelector('[data-delete]')?.setAttribute('aria-label','Delete '+name)
+     save();filter.oninput()
+   }})
+ })
  $('importProject').onclick=()=>{d.close();$('importFile').click()}
  $('exportAll').onclick=backupProjects
  if($('teamReleases'))$('teamReleases').onclick=()=>teamReleases()
@@ -525,10 +556,82 @@ function previewBusiness(id,goal){
  $('cancel').onclick=()=>describeBuild(goal)
 }
 
+// Use the same graph builder and test runner as a project made by hand.
+function startNotesWorkflow({name,sample,notes},example=false){
+ const project=buildGraph({name,sample,notes,steps:['Search notes'],topics:[]})
+ newProject(project)
+ if(graph!==project)return
+ arrange(false)
+ session().exampleNotes=example
+ run(undefined,'chat')
+ const input=$('query')
+ if(!input)return
+ input.value=sample
+ input.dispatchEvent(new Event('input'))
+ $('send').click()
+}
+function notesStarter(){
+ const draft=session().notesDraft||{}
+ dialog('Ask your notes',`
+   <p>Paste a document or choose a file. The agent will find matching passages without an AI model.</p>
+   <label class="field">Agent name<input id="notesName" maxlength="80" value="${esc(draft.name??'My notes assistant')}"></label>
+   <label class="field">Notes<textarea id="notesText" rows="5" maxlength="500000" placeholder="Separate passages with a blank line.">${esc(draft.notes||'')}</textarea></label>
+   <label class="field">Add a file<input type="file" id="notesFile" accept="${noteAccept}"><small>File text is added to your notes. Notes are saved with the project.</small></label>
+   <p id="readingNotes" role="status"></p>
+   <label class="field">First question<input id="notesQuestion" maxlength="400" value="${esc(draft.sample||'')}" placeholder="Ask about something in the notes"></label>
+   <p role="alert" id="notesIssue" class="danger"></p>`,'Create and try',()=>{
+     const task=read()
+     if(!task.name)return issue(name,'Give your agent a name.')
+     if(!task.notes)return issue(notes,'Paste some notes or add a file first.')
+     if(!task.sample)return issue(question,'Enter a question to try with these notes.')
+     const current=session()
+     try{
+       startNotesWorkflow(task)
+       delete current.notesDraft
+     }catch(e){return issue(notes,e.message)}
+   })
+ const name=$('notesName'),notes=$('notesText'),question=$('notesQuestion'),file=$('notesFile')
+ const error=$('notesIssue'),reading=$('readingNotes'),confirm=$('confirm'),current=session()
+ const read=()=>({name:name.value.trim(),notes:notes.value.trim(),sample:question.value.trim()})
+ const issue=(field,text)=>{
+   error.textContent=text
+   field.closest('label').after(error)
+   field.setAttribute('aria-describedby','notesIssue')
+   field.setAttribute('aria-invalid','true')
+   field.focus()
+   field.scrollIntoView({block:'center'})
+   return false
+ }
+ for(const field of [name,notes,question]){
+   field.oninput=()=>{
+     for(const input of [name,notes,question,file]){input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby')}
+     error.textContent=''
+     current.notesDraft={name:name.value,notes:notes.value,sample:question.value}
+   }
+ }
+ file.onchange=async()=>{
+   const input=file.files[0]
+   if(!input)return
+   const active=()=>file.isConnected&&$('modal').open&&session()===current
+   file.disabled=confirm.disabled=true
+   reading.textContent='Reading document...'
+   try{
+     const content=await readNotes(input,{status:message=>{if(active())reading.textContent=message}})
+     if(!active())return
+     const value=[notes.value.trim(),content.trim()].filter(Boolean).join('\n\n')
+     if(!content.trim())throw Error('No text was found. Try another file or paste the text.')
+     if(value.length>500000)throw Error('Use up to 500,000 characters in total.')
+     notes.value=value;notes.oninput()
+     reading.textContent=input.name+' added'
+   }catch(e){if(active()){reading.textContent='';issue(file,e.message)}}
+   finally{file.value='';file.disabled=confirm.disabled=false}
+ }
+ notes.focus()
+}
 function describeBuild(initial=''){
  const examples=[{name:'Deep research',goal:'Build a deep researcher.'},{name:'My documents',goal:'Find matching passages in my documents.'},{name:'Route by topic',goal:'Route questions about parking and food to separate agents.'},{name:'Uppercase and count',goal:'Convert my text to uppercase, then count the words.'},{name:'Market news',goal:'Find the latest financial market news.'},{name:'Supplier risk',goal:'Review supplier delivery risks and prepare a weekly report.'},{name:'Weather',goal:'Look up weather for a city and let me review the result.'}]
  dialog('Create an agent','<div id="builder"><p class="stepLine">1 of 2 · Your task</p><label class="field">What should your agent do?<textarea rows="4" id="goal" maxlength="1500" placeholder="Answer questions from my notes, then let me approve the answer.">'+esc(initial)+'</textarea></label><h3>Try a starting point</h3><div class="kitList">'+examples.map((k,i)=>'<button class="outline" data-kit="'+i+'">'+esc(k.name)+'</button>').join('')+'</div><div role="alert" id="buildError" class="danger"></div></div>','Preview workflow',()=>{
-   if(!$('goal').value.trim()){$('buildError').textContent='Describe a task or choose a starting point.';return false}
+   if(!$('goal').value.trim()){$('buildError').textContent='Describe a task or choose a starting point.';$('goal').focus();return false}
    const goal=$('goal').value.trim()
    if($('planWith').value){planner.plan();return false}
    if(!setupGaps(goal).length&&/\b(deep research(?:er)?|literature review|research (?:on|about|into))\b/i.test(goal)&&!/(?:my (?:notes|documents|files)|approv|offline)/i.test(goal)){
@@ -542,9 +645,11 @@ function describeBuild(initial=''){
    return false
  })
  const planner=planningControls()
+ $('goal').addEventListener('input',()=>{$('buildError').textContent=''})
  $('goal').focus()
  $('modal').scrollTop=0
  document.querySelectorAll('[data-kit]').forEach(b=>b.onclick=()=>{
+   $('buildError').textContent=''
    $('goal').value=examples[+b.dataset.kit].goal
    $('planWith').onchange()
    $('goal').focus()
@@ -706,8 +811,8 @@ function planningModels(){
 }
 function planningControls(source=null){
  // Only models that can run now: cloud models with a key, and the model on this computer.
- const options=planningModels().filter(m=>provider(m)==='On device'||!source?.offline&&cloudModel(m)&&hasKey(provider(m))),root=document.createElement('div')
- root.innerHTML='<label class="field">Draft the steps with<select id="planWith"><option value="">Quick draft · no AI needed</option>'+options.map((m,i)=>'<option value="'+(i+1)+'">AI draft · '+esc(modelLabel(m))+'</option>').join('')+'</select></label><p id="planHint"></p>'+(options.length?'':'<button class="outline" id="planSetup">Connect a model for AI drafts</button>')
+ const options=planningModels().filter(m=>provider(m)==='On device'?deviceAdvice?.models?.includes(m):!source?.offline&&cloudModel(m)&&modelConnected(m)),root=document.createElement('div')
+ root.innerHTML='<label class="field">Draft the steps with<select id="planWith"><option value="">Quick draft · no AI needed</option>'+options.map((m,i)=>'<option value="'+(i+1)+'">AI draft · '+esc(modelLabel(m))+'</option>').join('')+'</select></label><p id="planHint"></p>'+(options.length?'':'<button class="ghost" id="planSetup">Connect a model for AI drafts</button>')
  if(source){
    root.querySelector('option').remove()
    root.insertAdjacentHTML('beforeend','<label class="check"><input type="checkbox" id="allowResources">Suggest additional tools and saved blocks</label>')
@@ -717,16 +822,19 @@ function planningControls(source=null){
  const choice=$('planWith'),hint=$('planHint'),goal=$('goal'),submit=$('confirm')
  // With a cloud key ready, the model-based builder is the default. Instant plan stays one click away.
  const ready=options.includes(workspace.defaultModel)?options.indexOf(workspace.defaultModel):options.findIndex(m=>cloudModel(m)&&hasKey(provider(m)))
+ choice.closest('label').hidden=!options.length
  if(ready>=0)choice.value=String(ready+1)
  choice.onchange=()=>{
    const m=options[+choice.value-1]
-   hint.textContent=!m?'Builds the steps from keywords in your description. You can change every step before creating it.':provider(m)==='On device'?'Your description will be processed on this computer.':'Generate sends your description to '+provider(m)+'. Charges may apply. Exclude private data.'
+   hint.hidden=!m&&!source
+   hint.textContent=!m?'':provider(m)==='On device'?'Your description will be processed on this computer.':'Generate sends your description to '+provider(m)+'. Charges may apply. Exclude private data.'
    if(!source)$('designFileLabel').hidden=$('modeLabel').hidden=!m
    if(m&&cloudModel(m))hint.textContent='Sends your request, resource names and descriptions'+(source?', agent instructions and any selected run summary':'')+' to '+provider(m)+'. Charges may apply.'
    if(source&&!m)hint.textContent='Connect a model before requesting changes.'
    submit.disabled=!!source&&!m
    submit.textContent=source?'Suggest changes':m?'Generate AI plan':'Preview workflow'
  }
+ choice.addEventListener('change',()=>{$('buildError').textContent=''})
  choice.onchange()
  if($('planSetup'))$('planSetup').onclick=()=>{
    const previous=goal.value
@@ -747,7 +855,18 @@ function planningControls(source=null){
      if(file)options.catalog.unshift({key:'Uploaded document',name:file.name,description:'User-provided reference document: '+file.name,block:{type:'knowledge',name:file.name,value:await readNotes(file)}})
      const result=await requestDesign(options,AbortSignal.any([cancel.signal,AbortSignal.timeout(180000)]),submit)
      if(root.isConnected&&!cancel.signal.aborted)previewDesign(result,options)
-   }catch(e){if(root.isConnected&&!cancel.signal.aborted)$('buildError').textContent=e.message}
+   }catch(e){
+     if(!root.isConnected||cancel.signal.aborted)return
+     const error=$('buildError')
+     error.textContent=e.name==='TimeoutError'?'Planning took too long. Your description is still here.':e.message
+     if(!source&&!$('designFile')?.files.length){
+       const fallback=document.createElement('button')
+       fallback.id='quickFallback';fallback.className='outline full';fallback.textContent='Preview a quick draft without AI'
+       fallback.onclick=()=>{choice.value='';choice.onchange();submit.click()}
+       error.append(fallback)
+     }
+     error.scrollIntoView({block:'nearest'})
+   }
    finally{if(root.isConnected){root.parentElement.querySelectorAll('button,input,textarea,select').forEach(b=>b.disabled=false);submit.disabled=false;choice.onchange()}}
  }
  return root

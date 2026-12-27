@@ -69,11 +69,11 @@ test('an empty reply and an announced step get one nudge each, and a closing rem
 })
 
 test('a file the answer names but never shared is shared, and made-up links are removed',async()=>{
- const files=memoryFiles();files.write('loan_schedule.xlsx','x');files.write('scratch.py','y');files.write('outputs/python-output-1.txt','z')
- const {turn}=scripted([{text:'The payment is 954.83. Download: [loan_schedule.xlsx](sandbox:/loan_schedule.xlsx)',calls:[]}])
+ const files=memoryFiles();files.write('loan_schedule.csv','payment\n954.83');files.write('scratch.py','y');files.write('outputs/python-output-1.txt','z')
+ const {turn}=scripted([{text:'The payment is 954.83. Download: [loan_schedule.csv](sandbox:/loan_schedule.csv)',calls:[]}])
  const r=await runAutonomous({task:'x',turn,caps:{files,fileUrl:n=>'/f/'+n},limits:{review:false}})
- assert.deepEqual(r.files.map(f=>[f.name,f.url]),[['loan_schedule.xlsx','/f/loan_schedule.xlsx']])
- assert.equal(r.answer,'The payment is 954.83. Download: loan_schedule.xlsx')
+ assert.deepEqual(r.files.map(f=>[f.name,f.url]),[['loan_schedule.csv','/f/loan_schedule.csv']])
+ assert.equal(r.answer,'The payment is 954.83. Download: loan_schedule.csv')
 })
 
 test('inputs are coerced to the types the tool expects',async()=>{
@@ -99,8 +99,10 @@ test('budgets follow the model context window, and an over-long request is compa
  assert.ok(results(seen)[0].content.length<4000)
  assert.equal(tries,2)
  // Unrelated errors are not retried.
- const {turn:failing}=scripted([()=>{throw Object.assign(Error('Rate limit exceeded'),{status:429})}])
+ let calls=0
+ const failing=async()=>{calls++;throw Object.assign(Error('Rate limit exceeded'),{status:429})}
  await assert.rejects(runAutonomous({task:'x',turn:failing,caps:{},limits:{window:8192}}),/Rate limit/)
+ assert.equal(calls,2)
  assert.equal(contextTokens('Gemini','gemini-2.5-pro'),1000000)
 })
 

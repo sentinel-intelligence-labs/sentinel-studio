@@ -94,6 +94,7 @@ const content=['AGENT_TOKEN='+secret(),'DEPLOY_TOKEN='+secret(),${JSON.stringify
 fs.writeFileSync('.env',content+'\\n',{flag:'wx',mode:0o600})
 console.log('Created .env. Keep both tokens private. Fill any missing model settings before starting.')
 `
+ const searches=[spec.project,...Object.values(spec.project.library||{})].some(g=>g.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.web!==false))
  // Autonomous agents allowed to use a web browser need Chrome or Chromium where the package runs.
  const browsing=spec.project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.browser===true)
  // Agents allowed to use the computer need a desktop session where the package runs.
@@ -106,7 +107,7 @@ This package contains the workflow, prompts and connected knowledge in data/work
 
     node setup.cjs${spec.autonomous?`
 
-   This workflow has an autonomous agent. It searches the web (DuckDuckGo, or Tavily when TAVILY_API_KEY is set) and downloads public pages and files from this server, so allow outbound HTTPS.${spec.autonomous.code?' It runs Python in a WebAssembly sandbox without internet access. Install the sandbox (about 150 MB, every file checked against a pinned SHA-256; it includes NumPy, pandas and matplotlib, run by Deno with no network and access to the task folder only; SciPy, scikit-learn, statsmodels, polars and seaborn download from cdn.jsdelivr.net and files.pythonhosted.org the first time a program imports them):\n\n    node sandbox-install.cjs\n\n   Docker builds do this for you. Set SANDBOX_DIR if you keep the sandbox elsewhere.':''}${spec.autonomous.packages?' The agent may add pure-Python packages to a task: it downloads them from pypi.org and files.pythonhosted.org and checks each against the SHA-256 PyPI publishes.':''} Each task works in its own folder under data/runs, removed after a day. Files the agent shares download from /files/<random id>/... without a token: anyone who has a link can download that file until it expires. Chats have no time limit; CHAT_TIMEOUT sets one. Public website chat is not available for this workflow.`:''}${spec.scripts&&!spec.autonomous?.code?`
+   This workflow has an autonomous agent. ${searches?'Web search and downloads require outbound HTTPS (DuckDuckGo, or Tavily when TAVILY_API_KEY is set).':'Built-in web search and downloads are off.'}${spec.autonomous.code?' It runs Python in a WebAssembly sandbox without internet access. Install the sandbox (about 150 MB, every file checked against a pinned SHA-256; it includes NumPy, pandas and matplotlib, run by Deno with no network and access to the task folder only; SciPy, scikit-learn, statsmodels, polars and seaborn download from cdn.jsdelivr.net and files.pythonhosted.org the first time a program imports them):\n\n    node sandbox-install.cjs\n\n   Docker builds do this for you. Set SANDBOX_DIR if you keep the sandbox elsewhere.':''}${spec.autonomous.packages?' The agent may add pure-Python packages to a task: it downloads them from pypi.org and files.pythonhosted.org and checks each against the SHA-256 PyPI publishes.':''} Each task works in its own folder under data/runs, removed after a day. Files the agent shares download from /files/<random id>/... without a token: anyone who has a link can download that file until it expires. Chats have no time limit; CHAT_TIMEOUT sets one. Public website chat is not available for this workflow.`:''}${spec.scripts&&!spec.autonomous?.code?`
 
    This workflow has Python or JavaScript steps. They run in a code sandbox without files or network. Install it once (wasmtime, CPython and QuickJS for WebAssembly, each checked against its pinned SHA-256):
 
@@ -287,7 +288,10 @@ function manageDeployments(list,selectedId){
    const {items}=await releaseRequest({action:'list'})
    const net=await fetch('/network').then(r=>r.json()).catch(()=>({addresses:[]}))
    if(!list.isConnected)return
-   if(!items.length){list.innerHTML='<p class="dmEmpty">No agents are published on this computer yet. Publish one from the Deploy tab.</p>';return}
+   if(!items.length){
+     list.innerHTML='<p class="dmEmpty">No published agents</p>'
+     return
+   }
    const r=items.find(x=>x.id===selectedId)||items[0]
    selectedId=r.id
    // Agents on the left, the chosen agent on the right; in the narrow panel a menu above. One agent needs no list.
@@ -480,30 +484,66 @@ function deploymentRuns(r){
    return r.status==='Live'?'Saved. Running now.':'Saved. They start when you resume.'
  }
 }
-async function publishPanel({project,requirements,online,body,status,action,active}){
- body.innerHTML='<h3>Publish a chat from this computer</h3><p>Runs here while Studio is open. Share a link with people on your network, or choose a server to reach anyone.</p><p class="hint">Automations, such as schedules and chat apps, are set in Deployments after publishing.</p>'
+async function publishPanel(options){
+ const {requirements,online,body,status,action,active,localDraft}=options
+ const project=structuredClone(options.project)
+ const python=project.nodes.filter(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)
+ if(localDraft.noPython)for(const n of python)n.code=false
+ const retry=()=>{if(active())return publishPanel(options)}
+ status.textContent=''
+ action.onclick=null;action.hidden=false;action.disabled=true
+ $('designPage').hidden=true
+ action.parentElement.querySelector('.skipPython')?.remove()
+ body.innerHTML='<p>The chat link works while Studio is open.</p><div class="publishChecks" aria-label="Publishing requirements"></div>'
+ const checks=body.querySelector('.publishChecks')
+ function step(label,value,ready=false){
+   const line=document.createElement('div')
+   line.className='publishStep'+(ready?' ready':'')
+   line.innerHTML=icon(ready?'CircleCheck':'CircleDot',16)+'<div><b>'+esc(label)+'</b><small>'+esc(value)+'</small></div>'
+   checks.append(line)
+ }
+ if(localDraft.noPython&&python.length){
+   step('Python disabled for this release','Your project keeps its original settings.')
+   const restore=document.createElement('button')
+   restore.className='outline';restore.textContent='Include Python'
+   restore.onclick=()=>{delete localDraft.noPython;retry()}
+   checks.append(restore)
+ }
  action.disabled=true;action.textContent='Publish agent'
  if(requirements.some(k=>/^STUDIO_MCP_/.test(k))){
-   status.textContent='MCP tools need a server deployment. Choose a server or remove the MCP tool.'
+   status.textContent='This agent uses MCP tools that require a server. Choose a server or remove the tool.'
+   action.disabled=false;action.textContent='Set up a server';action.onclick=()=>$('fresh').click()
    return
  }
  try{
    const cloud=requirements.filter(k=>![...localServices,'STUDIO_HTTP_HOSTS'].includes(k)&&!k.startsWith('STUDIO_HTTP_KEY_'))
    if(online.length||cloud.length)body.insertAdjacentHTML('beforeend','<p class="scopeNotice">'+(cloud.length?'Chats use the keys remembered on this computer and are billed to those accounts. ':'')+(online.length?'Online tools send search terms or tool input to their services. ':'')+'Internet access is required.</p>')
-   if(!await checkLocalRequirements(project,body,active))return
+   status.textContent='Checking this computer...'
+   if(!await checkLocalRequirements(project,body,active,{action,status,retry,step,localDraft}))return
+   if(!active())return
+   status.textContent=''
    const {items}=await releaseRequest({action:'list'})
    if(!active())return
    body.insertAdjacentHTML('beforeend','<label class="field">Publish as<select id="releaseTarget"><option value="">A new agent</option>'+items.map(r=>'<option value="'+r.id+'">Update '+esc(r.name)+' · v'+r.live+' · '+r.status+'</option>').join('')+'</select></label><label class="field">Agent name<input id="releaseTitle" maxlength="100" value="'+esc(project.name)+'"></label><label class="field">Release note (optional)<input id="releaseNote" maxlength="180" placeholder="What changed?"></label><p>Studio keeps the last 10 versions. Published agents are under Deployments.</p>')
    const target=$('releaseTarget'),title=$('releaseTitle'),note=$('releaseNote')
+   $('designPage').hidden=false
+   if(items.some(r=>r.id===localDraft.target))target.value=localDraft.target
+   title.value=localDraft.name??title.value
+   note.value=localDraft.note??''
+   title.oninput=()=>{localDraft.name=title.value;title.removeAttribute('aria-invalid');if(status.textContent==='Enter an agent name.')status.textContent=''}
+   note.oninput=()=>{localDraft.note=note.value}
    action.disabled=false
    target.onchange=()=>{
+     localDraft.target=target.value
      const chosen=items.find(r=>r.id===target.value)
      status.textContent=chosen?'Updates the existing link, makes this version live and clears current conversations.':''
      action.textContent=chosen?'Publish update to v'+(chosen.versions.at(-1).number+1):'Publish agent'
    }
+   target.closest('label').hidden=!items.length
+   target.onchange()
    action.onclick=async()=>{
      const existing=items.find(r=>r.id===target.value)
-     if(!title.value.trim()){status.textContent='Enter an agent name.';return}
+     if(!title.value.trim()){status.textContent='Enter an agent name.';title.setAttribute('aria-invalid','true');title.focus();return}
      const name=title.value.trim()
      action.disabled=true;status.textContent='Publishing…'
      try{
@@ -511,11 +551,26 @@ async function publishPanel({project,requirements,online,body,status,action,acti
        const r=await releaseRequest({action:'publish',id:existing?.id,revision:existing?.revision,project:{...own,name},note:note.value.trim()})
        if(!active())return
        body.innerHTML='<h3>'+esc(r.name)+' is live · v'+r.live+'</h3><p>The link stays the same when you publish an update.</p><label class="field">Local chat link<input readonly value="'+esc(location.origin+'/apps/'+r.id)+'"></label><div class="releaseButtons"><a target="_blank" class="openAgent" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" id="manageReleases">Schedules, sharing and more</button></div>'
+       $('designPage').hidden=true
+       const link=body.querySelector('input[readonly]')
+       link.onclick=()=>link.select()
+       const copy=document.createElement('button')
+       copy.className='outline';copy.textContent='Copy link'
+       copy.onclick=async()=>{
+         try{await navigator.clipboard.writeText(link.value);status.textContent='Link copied. This address works on this computer.'}
+         catch{link.focus();link.select();status.textContent='Link selected. Use your keyboard to copy it.'}
+       }
+       body.querySelector('.openAgent').after(copy)
+       body.querySelector('p').textContent='Open the chat to try it. This link works here while Studio is open. To share it with others, open sharing settings.'
        $('manageReleases').onclick=()=>deploymentsTab(r.id)
        action.hidden=true;status.textContent=''
      }catch(e){if(active()){status.textContent=e.message;action.disabled=false}}
    }
- }catch(e){if(active())status.textContent=e.message}
+ }catch(e){
+   if(!active())return
+   status.textContent=e.message
+   action.disabled=false;action.textContent='Check again';action.onclick=retry
+ }
 }
 // Deploy is the run panel's third tab, next to Test and Inspect.
 // The chat page people see when they open a deployed agent. Designed here, saved with the project and used by every
@@ -569,6 +624,7 @@ function designChatPage(after){
  preview()
 }
 function deployPanel(content,tab='Deploy'){
+ if(mobile())$('library').hidden=$('settings').hidden=true
  if(!$('codePane').hidden)toggleCode(false)
  const p=$('panel')
  p.hidden=false;p.className='chat deployPanel'
@@ -579,13 +635,20 @@ function deployPanel(content,tab='Deploy'){
  fit()
  return p
 }
-function deploy(standalone){
+function deploy(standalone,localDraft={}){
  if(busy)return
  if(prefillRelease(graph))save()
  let spec
  try{spec=deploymentSpec(withLibrary(graph))}catch(e){
-   deployPanel('<p class="danger">'+esc(e.message)+'</p><button class="primary full" id="fixDeploy">'+(graph.offline?'Review permissions':'Check workflow')+'</button>')
-   $('fixDeploy').onclick=()=>{if(graph.offline)security();else checkWorkflow()}
+   const missing=e.code==='MODEL_REQUIRED'&&node(e.nodeId)
+   const label=graph.offline?'Review permissions':missing?'Set up model':'Check workflow'
+   deployPanel('<p class="danger">'+esc(e.message)+'</p><button class="primary full" id="fixDeploy">'+label+'</button>')
+   $('fixDeploy').onclick=()=>{
+     if(graph.offline)return security()
+     if(!missing)return checkWorkflow()
+     const project=graph
+     setupModel(missing,()=>{if(graph===project)deploy(standalone,localDraft)},{publishing:true})
+   }
    return
  }
  const {project,requirements}=spec
@@ -595,8 +658,8 @@ function deploy(standalone){
  const settings=requirements.map(k=>({STUDIO_MCP_TOOLS:'Approved read-only MCP tool names',STUDIO_MCP_URL:'MCP server URL',TAVILY_API_KEY:'Tavily web research key',HF_TOKEN:'Hugging Face token',OPENAI_API_KEY:'OpenAI API key',ANTHROPIC_API_KEY:'Claude API key',GEMINI_API_KEY:'Gemini API key',OPENROUTER_API_KEY:'OpenRouter API key',DEEPSEEK_API_KEY:'DeepSeek API key',LOCAL_MODEL_URL:'A local inference server on the remote host',LOCAL_TRANSCRIBE_URL:'A whisper.cpp server for audio (/inference)',LOCAL_EMBED_URL:'A llama.cpp embedding server for search by meaning',LOCAL_RERANK_URL:'A llama.cpp reranking server for search by meaning',LOCAL_IMAGE_URL:'A stable-diffusion.cpp server for images',TELEGRAM_BOT_TOKEN:'Telegram bot token',SLACK_BOT_TOKEN:'Slack bot token',SLACK_APP_TOKEN:'Slack app token',WHATSAPP_TOKEN:'WhatsApp access token',WHATSAPP_PHONE_ID:'WhatsApp phone number ID',WHATSAPP_APP_SECRET:'Meta app secret',WHATSAPP_VERIFY_TOKEN:'WhatsApp webhook verify token',TEAMS_APP_ID:'Teams bot app ID',TEAMS_APP_PASSWORD:'Teams bot client secret',TEAMS_TENANT_ID:'Teams bot tenant ID'}[k]||(/^CUSTOM_(.+)_URL$/.test(k)?'The '+k.slice(7,-4)+' model server: its OpenAI-compatible address, and CUSTOM_'+k.slice(7,-4)+'_KEY if it needs a key':/^STUDIO_MCP_SERVER_(.+)_URL$/.test(k)?'The '+k.slice(18,-4)+' MCP server: its address, or '+k.replace(/_URL$/,'_COMMAND')+' to run it as a program on the server':/^STUDIO_DB_(.+)_URL$/.test(k)?'The '+k.slice(10,-4)+' database connection string; '+k.replace(/_URL$/,'_WRITE')+'=1 lets approved tools change data':{GITHUB_TOKEN:'GitHub token',STUDIO_GOOGLE_CLIENT_ID:'Google OAuth client ID',STUDIO_GOOGLE_CLIENT_SECRET:'Google OAuth client secret',STUDIO_GOOGLE_REFRESH_TOKEN:'Google sign-in (refresh token)',STUDIO_MICROSOFT_CLIENT_ID:'Microsoft app client ID',STUDIO_MICROSOFT_REFRESH_TOKEN:'Microsoft sign-in (refresh token)',STUDIO_NOTION_TOKEN:'Notion integration secret',STUDIO_ATLASSIAN_URL:'Atlassian site address',STUDIO_ATLASSIAN_EMAIL:'Atlassian account email',STUDIO_ATLASSIAN_TOKEN:'Atlassian API token'}[k])))
  deployPanel(`<div id="deploySetup">
   <div class="deployTabs">${desktopPublishing()?'<button id="thisComputer">This computer</button>':''}<button id="fresh">New server</button><button id="existing">Existing server</button></div>
-  <div id="destination"></div>
-  <div id="runWays"><h3>Automations</h3></div>
+  <div class="publishBody"><div id="destination"></div>
+  <div id="runWays"><h3>Automations</h3></div></div>
   <div class="deployFooter">
     <div id="deployStatus" role="status"></div>
     <div class="actions"><button class="outline" id="designPage" title="Design what people see when they open the agent">${icon('Pencil',14)}Customize chat page</button><button class="primary" id="deployAction"></button></div>
@@ -608,12 +671,20 @@ function deploy(standalone){
  const status=$('deployStatus'),action=$('deployAction'),body=$('destination'),setup=$('deploySetup')
  const needs=settings.length?'<p><b>Set on the server</b> · '+settings.map(esc).join(', ')+'.</p>':'<p>Runs without provider keys.</p>'
  const cloud=requirements.some(k=>!localServices.includes(k))
- const online=project.nodes.filter(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(n.value))
+ const online=project.nodes.filter(onlineTool)
  const warning=(online.length?'<p>Online tools receive their incoming text when run on the server · '+[...new Set(online.map(t=>esc(t.value)))].join(', ')+'.</p>':'')+(cloud?'<p>Each authorized chat may send data to the configured cloud providers and incur charges.</p>':'')
- let generation=0
+ // These drafts live only while the Deploy panel is open.
+ let generation=0,destination,serverDraft,includeTests=true
  function select(existing){
+   if(destination===existing)return
+   if($('deployUrl'))serverDraft={address:$('deployUrl').value,token:$('deployKey').value,picker:$('destinationPicker')?.value}
+   if($('packTests'))includeTests=$('packTests').checked
+   destination=existing
    const current=++generation
+   body.parentElement.scrollTop=0
    action.hidden=false
+   $('designPage').hidden=false
+   action.parentElement.querySelector('.skipPython')?.remove()
    $('thisComputer')?.classList.toggle('on',existing==='desktop')
    $('fresh').classList.toggle('on',existing===false)
    $('existing').classList.toggle('on',existing===true)
@@ -621,15 +692,18 @@ function deploy(standalone){
    action.disabled=false
    // On this computer they are set per deployment, in Deployments.
    $('runWays').hidden=existing==='desktop'
-   if(existing==='desktop')return publishPanel({project,requirements,online,body,status,action,active:()=>setup.isConnected&&generation===current})
+   if(existing==='desktop')return publishPanel({project,requirements,online,body,status,action,localDraft,active:()=>setup.isConnected&&generation===current})
    if(!existing){
      body.innerHTML=`<h3>1 · Prepare a server</h3>
       <p>A ZIP with a chat page, an API and setup instructions.</p>
       <ol><li>Extract the ZIP on a server with Node.js 22+.</li><li>Run <code>node setup.cjs</code> to create access tokens.</li><li>Follow <code>SETUP.md</code> to start Node or Docker and connect your HTTPS address.</li></ol>${needs}${warning}
       ${project.testCases?.length?'<label class="check"><input type="checkbox" id="packTests" checked> Include '+project.testCases.length+' test cases as tests.json, so <code>node test.cjs</code> can check the agent in CI</label>':''}
       <p class="hint">Developers can also call the agent from their own Node code through runtime.cjs. SETUP.md explains both.</p>`
+     const packTests=$('packTests')
+     if(packTests)packTests.checked=includeTests
      action.innerHTML=icon('Download',16)+'Download server ZIP'
      action.onclick=async()=>{
+       const withTests=packTests?.checked
        // Packages that read PDF files carry pdf.js, the same reader Studio uses.
        const needsPdf=packageReadsFiles(spec)
        let pdfjs
@@ -640,7 +714,8 @@ function deploy(standalone){
        // The engines of databases saved in Keys & connections decide which drivers the package installs.
        let databases={}
        if(spec.requirements.some(k=>/^STUDIO_DB_/.test(k))&&!teamSession)databases=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:'{"action":"list"}'}).then(r=>r.json()).then(d=>Object.fromEntries((d.databases||[]).map(x=>[x.name,x.engine]))).catch(()=>({}))
-       a.href=URL.createObjectURL(zipFiles(packageFiles(spec,origin,{testCases:$('packTests')?.checked?project.testCases:[],prices:workspace.prices||{},pdfjs,runtime,databases})))
+       if(!setup.isConnected||current!==generation)return
+       a.href=URL.createObjectURL(zipFiles(packageFiles(spec,origin,{testCases:withTests?project.testCases:[],prices:workspace.prices||{},pdfjs,runtime,databases})))
        a.download=(project.name.replace(/[^a-z0-9_-]+/gi,'-').slice(0,60)||'agent')+'-server.zip'
        a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
        status.textContent='Start the server, then check its address and configuration.'
@@ -654,11 +729,14 @@ function deploy(standalone){
      <label class="field">Deployment token<input type="password" id="deployKey" placeholder="DEPLOY_TOKEN from the server’s .env" autocomplete="off"></label>
      ${needs}${warning}`
    const url=$('deployUrl'),key=$('deployKey')
-   url.value=session().serverAddress||''
+   url.value=serverDraft?.address??session().serverAddress??''
+   key.value=serverDraft?.token??''
    const picker=document.createElement('select')
    picker.id='destinationPicker';picker.setAttribute('aria-label','Saved server')
    picker.add(new Option('Enter a server address',''))
    servers().forEach(s=>picker.add(new Option(s.name+' · '+s.origin,s.origin)))
+   if(serverDraft?.picker)picker.value=serverDraft.picker
+   serverDraft=null
    if(servers().length)url.closest('label').before(picker)
    const save=document.createElement('button')
    save.className='outline';save.textContent='Manage connections'
@@ -721,7 +799,7 @@ function deploy(standalone){
  if($('thisComputer'))$('thisComputer').onclick=()=>select('desktop')
  $('fresh').onclick=()=>select(false)
  $('existing').onclick=()=>select(true)
- select(desktopPublishing()&&online.every(t=>['Paper search','News search','Web research'].includes(t.value))&&requirements.every(k=>localServices.includes(k))?'desktop':false)
+ select(desktopPublishing()&&!requirements.some(k=>/^STUDIO_MCP_/.test(k))?'desktop':false)
 }
 
 async function teamReleases(project){
@@ -928,26 +1006,45 @@ function testCasesPanel(){
  const box=document.createElement('div')
  box.className='section testCases'
  const test=session().lastCheck,current=test&&test.signature===JSON.stringify(graph),cases=workflowDefaults(graph)
- // Without cases, the view offers to write some: suggested by the agent's model, or added by hand in Test settings.
- box.innerHTML=(cases.length?'<p class="hint">'+(cases.length===1?'1 test question':cases.length+' test questions')+' · '+esc(testDisclosure(graph))+'</p>':
-   '<p class="hint">No test cases yet. Suggest some from what the agent is set up to do, or add your own.</p><div class="releaseButtons"><button class="primary" id="suggestHere">'+icon('Sparkles',15)+'Suggest cases</button><button class="outline" id="addHere">'+icon('Plus',15)+'Add case</button></div>')+
-   '<div class="releaseButtons"><button class="outline" id="configureTests">'+icon('Settings2',15)+'Test settings</button><button class="'+(cases.length?'primary':'outline')+'" id="runTests" '+(cases.length?'':'disabled')+'>'+icon('Play',15)+'Run tests</button></div>'+
-   '<p id="testStatus" role="status"'+(current&&test.failed?' class="danger"':'')+'>'+(current?esc(testSummary(test)):'')+'</p><div id="testResults"></div><button hidden id="downloadTests" class="outline">Download results</button>'
- const run=box.querySelector('#runTests'),settings=box.querySelector('#configureTests'),status=box.querySelector('#testStatus')
- settings.onclick=()=>openHarness(()=>{if(box.isConnected)box.replaceWith(testCasesPanel())})
- const suggest=box.querySelector('#suggestHere')
+ const controls=cases.length
+   ? '<p class="hint">'+(cases.length===1?'1 test question':cases.length+' test questions')+' &middot; '+esc(testDisclosure(graph))+'</p>'+
+     '<div class="releaseButtons"><button class="outline" id="configureTests">'+icon('Settings2',15)+'Test settings</button><button class="primary" id="runTests">'+icon('Play',15)+'Run tests</button></div>'
+   : '<div class="releaseButtons"><button class="primary" id="addHere">'+icon('Plus',15)+'Add case</button><button class="outline" id="suggestHere">'+icon('Sparkles',15)+'Suggest cases</button></div>'
+ box.innerHTML=controls+'<p id="testStatus" role="status"'+(current&&test.failed?' class="danger"':'')+'>'+(current?esc(testSummary(test)):'')+'</p><div id="testResults"></div><button hidden id="downloadTests" class="outline">Download results</button>'
+ const refresh=()=>{if(box.isConnected)box.replaceWith(testCasesPanel())}
+ const status=box.querySelector('#testStatus'),add=box.querySelector('#addHere'),suggest=box.querySelector('#suggestHere')
+ if(add)add.onclick=()=>{
+   dialog('Add case','<label class="field">Question<textarea id="caseQuestion" rows="3" required></textarea></label><label class="field">Answer contains (optional)<input id="caseExpected"></label>','Save',()=>{
+     const question=$('caseQuestion')
+     if(!question.value.trim()){question.value='';question.reportValidity();return false}
+     checkpoint()
+     graph.testCases=[{input:question.value.trim(),match:'Contains',expected:$('caseExpected').value.trim()}]
+     save();refresh()
+   })
+   $('caseQuestion').focus()
+ }
  if(suggest)suggest.onclick=async()=>{
-   suggest.disabled=true;suggest.textContent='Suggesting…';status.className='';status.textContent=''
+   const setup=await box.closest('#testCasesBox')?.setupCheck
+   if(!box.isConnected||suggest.disabled)return
+   if(setup)return setup()
+   if(!testSuggestionModel(graph))return setupModel(null)
+   add.disabled=true;suggest.disabled=true;suggest.textContent='Suggesting…';status.className='';status.textContent=''
    try{
      const fresh=await suggestCases(graph)
+     if(!box.isConnected)return
      checkpoint();graph.testCases=fresh;save()
-     if(box.isConnected)box.replaceWith(testCasesPanel())
-   }catch(e){status.className='danger';status.textContent=e.message;suggest.disabled=false;suggest.innerHTML=icon('Sparkles',15)+'Suggest cases'}
+     refresh()
+   }catch(e){status.className='danger';status.textContent=e.message;add.disabled=false;suggest.disabled=false;suggest.innerHTML=icon('Sparkles',15)+'Suggest cases'}
  }
- if(box.querySelector('#addHere'))box.querySelector('#addHere').onclick=settings.onclick
+ if(!cases.length)return box
+ const run=box.querySelector('#runTests'),settings=box.querySelector('#configureTests')
+ settings.onclick=()=>openHarness(refresh)
  let control
  run.onclick=async()=>{
    if(control)return control.abort()
+   const setup=await box.closest('#testCasesBox')?.setupCheck
+   if(!box.isConnected||control)return
+   if(setup)return setup()
    const stop=control=new AbortController()
    // Leaving the view stops the run.
    const observer=new MutationObserver(()=>{if(!box.isConnected||box.closest('[hidden]'))stop.abort()})
@@ -983,14 +1080,20 @@ function readiness(project){
  gapNotice(graph.generatedGaps,false)
  return box
 }
-async function checkLocalRequirements(project,body,active){
- // Autonomous agents that run code use Studio's code sandbox.
- const coding=project.nodes.find(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)
- if(coding){
-   const res=await fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'status'}),signal:AbortSignal.timeout(6000)})
-   const data=await res.json().catch(()=>({}))
-   if(!active())return false
-   if(!data.code)throw Error(coding.name+' runs code. Install the code sandbox in its settings, or turn off Write and run code, before publishing.')
+async function checkLocalRequirements(project,body,active,{action,status,retry,step,localDraft}){
+ const reconnect=n=>setupModel(node(n.id),()=>{if(active())deploy(false,localDraft)},{publishing:true})
+ const missingKey=project.nodes.find(n=>{
+   if(!n.model||!['agent','decision'].includes(n.type))return false
+   const p=provider(n.model)
+   return providerInfo[p]?.env&&!savedKeys.has(p)&&!envKeys.has(p)
+ })
+ if(missingKey){
+   const p=provider(missingKey.model)
+   step('Model setup',missingKey.name+' needs '+providerName(p))
+   status.textContent=keys.has(p)?'The '+p+' key is only available in this session. Choose Remember on this computer to publish, or switch to a local model.':'To publish, enter your '+p+' key and choose to remember it on this computer, or switch to a local model.'
+   action.textContent='Connect a model'
+   action.disabled=false;action.onclick=()=>reconnect(missingKey)
+   return false
  }
  const devices=project.nodes.filter(n=>n.model?.startsWith('device:'))
  if(devices.length){
@@ -1000,16 +1103,64 @@ async function checkLocalRequirements(project,body,active){
    if(!res.ok||!Array.isArray(data.models))throw Error('Could not check installed models. Open Models to review this device.')
    const missing=devices.find(n=>!data.models.some(m=>m.id===modelId(n.model)&&m.installed))
    if(missing){
-     body.insertAdjacentHTML('beforeend','<p class="danger">'+esc(missing.name)+' needs '+esc(modelId(missing.model))+' on this computer.</p><button id="fixDevice" class="outline">Set up model</button>')
-     $('fixDevice').onclick=()=>{$('modal').close();setupModel(node(missing.id))}
+     step(missing.name,modelId(missing.model).split('/').pop()+' is not installed.')
+     status.textContent=''
+     action.disabled=false;action.textContent='Set up model';action.onclick=()=>reconnect(missing)
      return false
    }
-   body.insertAdjacentHTML('beforeend','<p>Required model files are installed.</p>')
+ }
+ const modelsUsed=[...new Set(project.nodes.filter(n=>['agent','decision'].includes(n.type)&&n.model).map(n=>modelLabel(n.model)))]
+ if(modelsUsed.length)step('Model settings',modelsUsed.join(', '),true)
+ // Autonomous agents that run code use Studio's code sandbox.
+ const coding=project.nodes.find(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)
+ if(coding){
+   const data=await sandboxRequest('status')
+   if(!active())return false
+   if(!data.code){
+     step('Python tools',data.supported===false?'Unavailable on this computer':'Installation needed')
+     const choice=document.createElement('div')
+     choice.className='skipPython'
+     choice.innerHTML='<button class="outline">Continue without Python</button>'
+     choice.querySelector('button').onclick=()=>{localDraft.noPython=true;retry()}
+     action.before(choice)
+     if(data.supported===false){
+       status.textContent='This computer cannot run Python tools. Continue without them or use a server.'
+       action.disabled=false;action.textContent='Set up a server';action.onclick=()=>$('fresh').click();return false
+     }
+     status.textContent='Install Python for code and spreadsheets (about 150 MB), or skip it for this release only.'
+     action.disabled=false;action.textContent='Install Python tools'
+     action.onclick=async()=>{
+       choice.querySelector('button').disabled=true
+       action.disabled=true;action.textContent='Installing...'
+       status.textContent='Downloading and checking the code sandbox. Keep Studio open.'
+       try{
+         const result=await sandboxRequest('install')
+         if(!result.code)throw Error('The sandbox is not ready yet.')
+         await retry()
+       }catch(e){
+         if(!active())return
+         choice.querySelector('button').disabled=false
+         status.textContent=e.message+' Retry or continue without Python for this release.'
+         action.disabled=false;action.textContent='Retry installing'
+       }
+     }
+     return false
+   }
+   step('Python tools','Installed',true)
  }
  if(usesCode(project)){
    const result=await codeService({action:'status'})
    if(!active())return false
-   if(!result.ready)throw Error('Open a script step and install its runtimes before publishing.')
+   if(!result.ready){
+     status.textContent='This workflow contains a code step. Install its runtimes before publishing.'
+     action.disabled=false;action.textContent='Install runtimes from GitHub'
+     action.onclick=async()=>{
+       action.disabled=true;action.textContent='Installing...'
+       try{await codeService({action:'install'});await retry()}
+       catch(e){if(active()){status.textContent=e.message;action.disabled=false;action.textContent='Retry installing'}}
+     }
+     return false
+   }
  }
  return true
 }
@@ -1026,7 +1177,8 @@ function launchChecklist(project,test,current){
  add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones under Test → Test cases':'Add test questions under Test → Test cases (optional)',true)
  add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version (optional)':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass',!current)
  if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat under Test → Test cases to control cost')
- if(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'))add(true,'Autonomous agents search and download from the computer or server they run on'+(project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.code!==false)?'; a server package installs their code sandbox as SETUP.md explains':''))
+ const autonomous=project.nodes.filter(n=>n.type==='agent'&&n.toolMode==='Autonomous')
+ if(autonomous.length)add(true,(autonomous.some(n=>n.extensions?.web!==false)?'Autonomous agents can search and download from the computer or server they run on':'Built-in web search and downloads are off')+(autonomous.some(n=>n.code!==false)?'; a server package installs their code sandbox as SETUP.md explains':''))
  const shell=project.nodes.filter(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.shell===true)
  if(shell.length)add(false,'Run commands is on for '+shell.map(n=>esc(n.name)).join(', ')+'. Commands run on the computer or server with its access, and whoever is chatting can allow them. Turn it off in Capabilities, code and limits, or share only with people you trust')
  const automatic=project.nodes.filter(n=>n.type==='action'&&n.confirm===false)

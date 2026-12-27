@@ -13,6 +13,8 @@ test('each extra library lists only pinned files, and only imported libraries ar
   global.fetch=async()=>{fetched++;throw Error('offline')}
   try{
     const engine={pyodide:fs.mkdtempSync(path.join(os.tmpdir(),'extras-'))}
+    await assert.rejects(dataExtras(engine,'import sklearn',false),/downloads are disabled/)
+    assert.equal(fetched,0)
     assert.deepEqual(await dataExtras(engine,'import numpy as np\nimport pandas'),{pure:[],preload:''})
     await assert.rejects(dataExtras(engine,'from sklearn.linear_model import LinearRegression'),/sklearn is downloaded the first time a program uses it, and the download failed \(offline\)/)
     assert.equal(fetched,1)

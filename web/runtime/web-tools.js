@@ -685,7 +685,7 @@ async function searchWeb(query,key,signal){
    return {answer:r.answer,sources:r.sources}
  }
  const results=await duckResults(query,signal)
- return {answer:results.map((r,i)=>'['+(i+1)+'] '+r.title+'\n'+r.url+(r.excerpt?'\n'+r.excerpt:'')).join('\n\n'),sources:results.map(({title,url})=>({title,url}))}
+ return {answer:results.map((r,i)=>'['+(i+1)+'] '+r.title+'\n'+r.url+(r.excerpt?'\n'+r.excerpt:'')).join('\n\n'),sources:results.map(({title,url,excerpt})=>({title,url,excerpt}))}
 }
 // DuckDuckGo's keyless HTML results: up to eight titles, addresses and snippets.
 async function duckResults(query,signal){

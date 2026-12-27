@@ -104,7 +104,7 @@ function placed(file){
  if(/^docs\/(Studio-guide|Template-review|Product-review|Customer-review)\.md$/.test(file)||file==='examples/Studio-Guide.json')return path.basename(file)
  return file
 }
-async function build(edition){
+async function build(edition,preview){
  const team=edition==='Team'
  const t=targets[edition],top='Sentinel-Studio-'+edition
  const entries=[]
@@ -123,7 +123,7 @@ async function build(edition){
    add('START HERE.txt',Buffer.from(startHere(edition)))
  }
  fs.mkdirSync(dist,{recursive:true})
- const file=path.join(dist,top+(t?.format==='zip'||team?'.zip':'.tar.gz'))
+ const file=path.join(dist,top+(preview?'-'+preview:'')+(t?.format==='zip'||team?'.zip':'.tar.gz'))
  if(t?.format==='zip'||team)writeZip(file,entries);else writeTarGz(file,entries)
  console.log(path.relative(root,file)+'  '+sha256(fs.readFileSync(file)))
 }
@@ -184,6 +184,8 @@ async function main(){
  const args=process.argv.slice(2)
  if(args.includes('--verify'))return verifyRelease()
  const option=name=>{const i=args.indexOf(name);if(i<0)return undefined;const v=args[i+1];args.splice(i,2);if(!v)throw Error(name+' needs a value.');return v}
+ const preview=option('--preview')
+ if(preview&&(!/^[a-z0-9][a-z0-9.-]{0,48}$/i.test(preview)||args.includes('--sign')))throw Error('Use a short preview name without signing.')
  const key=option('--sign'),notes=option('--notes'),skip=args.includes('--no-build')
  if(skip)args.splice(args.indexOf('--no-build'),1)
  // A key with a passphrase: SIGNING_PASSPHRASE, else asked here without showing it, before the long build.
@@ -207,7 +209,7 @@ async function main(){
  for(const edition of editions){
    // The team edition is Sentinel Studio Pro, a separate private repository checked out in the pro folder.
    if(edition==='Team'&&!fs.existsSync(path.join(root,'pro','team.js'))){console.log('Skipping the team edition: Sentinel Studio Pro is not in the pro folder.');continue}
-   await build(edition)
+   await build(edition,preview)
  }
  if(key)signRelease(key,notes,passphrase)
 }

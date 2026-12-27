@@ -186,6 +186,8 @@ async function databaseRun(target,{text,values},{write,limit,signal}){
    const stop=()=>connection.destroy()
    signal?.addEventListener('abort',stop,{once:true})
    try{
+     // Authenticate first. An ignored session setting must never swallow the original connection error.
+     await new Promise((resolve,reject)=>connection.connect(e=>e?reject(e):resolve()))
      // MySQL limits reads with MAX_EXECUTION_TIME, MariaDB with max_statement_time; each ignores the other.
      await run('SET SESSION MAX_EXECUTION_TIME='+timeout).catch(()=>{})
      await run('SET SESSION max_statement_time='+timeout/1000).catch(()=>{})

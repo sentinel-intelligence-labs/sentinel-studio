@@ -87,7 +87,7 @@ function deploymentSpec(source,depth=0){
      for(const param of ['temperature','limit'])if(n[param]!=null&&n[param]!=='')item[param]=String(n[param])
      if(n.code===false)item.code=false
      if(n.approvalRules&&typeof n.approvalRules==='object')item.approvalRules=(typeof createWorkflow==='function'?createWorkflow:require('./engine')).approvalRules(n.approvalRules)
-     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,...(n.extensions.web===false?{web:false}:{}),...(n.extensions.shell===true?{shell:true}:{}),...(n.extensions.browser===true?{browser:true}:{}),...(n.extensions.computer===true?{computer:true}:{})}
+     if(n.toolMode==='Autonomous'&&n.extensions)item.extensions={...(['off','always'].includes(n.extensions.review)?{review:n.extensions.review}:{}),specialists:n.extensions.specialists,depth:n.extensions.depth,packages:n.extensions.packages,...(n.extensions.web===false?{web:false}:{}),...(n.extensions.shell===true?{shell:true}:{}),...(n.extensions.browser===true?{browser:true}:{}),...(n.extensions.computer===true?{computer:true}:{})}
    }
    nodes.push(item)
  }

@@ -354,14 +354,21 @@ function generalAssistant(){
 async function templates(){
  const catalog={mine:await templateCatalog()}
  // Ready-to-use agents rebuild the design of a leading open-source project, so they do the same job out of the box.
- const ready=[['Bot','Assistant','General assistant','Give it any task. It searches the web, downloads files, writes and runs Python to check its work and makes files such as Excel reports.','Based on smolagents',generalAssistant],
-   ['Layers','Research','Deep research','Shows you a research plan to edit, then searches, reads the top pages in parallel and writes a long report with numbered sources and charts.','Based on GPT Researcher',deepResearch],
-   ['BookOpen','Writing','Wiki article','Researches a topic through the questions of several editors, outlines it and writes a cited encyclopedia article.','Based on Stanford STORM',wikiArticle],
-   ['Database','Data','Data analyst','Attach CSV or Excel files and ask about them. It writes and runs pandas code, fixes its own errors and answers with exact figures and charts.','Based on PandasAI',dataAnalyst]]
- dialog('Templates','<div class="kitHeading">Ready to use</div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'"><span>'+icon(k,17)+area+'</span><strong>'+name+'</strong><small>'+h+'</small><b>'+origin+' '+icon('ChevronRight',14)+'</b></button>').join('')+'</div>'+
+ const ready=[['Bot','Assistant','General assistant','Search the web, run code and create files.','Based on smolagents',generalAssistant],
+   ['Layers','Research','Deep research','Review a plan and get a report with sources.','Based on GPT Researcher',deepResearch],
+   ['BookOpen','Writing','Wiki article','Write a cited article from several perspectives.','Based on Stanford STORM',wikiArticle],
+   ['Database','Data','Data analyst','Explore spreadsheets and chart the results.','Based on PandasAI',dataAnalyst]]
+ dialog('Templates','<div class="notesTemplate"><strong>Ask a question about a document</strong><button class="outline" id="startExample">Run example</button><button class="outline" id="startNotes">Use my notes</button></div><div class="enterpriseGrid">'+ready.map(([k,area,name,h,origin],i)=>'<button class="enterpriseCard" data-ready="'+i+'" title="'+esc(origin)+'"><span>'+icon(k,17)+'<strong>'+name+'</strong></span><small>'+h+'</small></button>').join('')+'</div>'+
    '<button class="libraryBanner" id="libraryTemplates"><span class="bannerIcon">'+icon('Library',20)+'</span><span><strong>Library</strong><small id="moreTemplates">Ready-made agents for everyday work</small></span>'+icon('ChevronRight',16)+'</button>'+
    (catalog.mine.length?'<div class="kitHeading">My templates</div>'+templateRows(catalog.mine):'')+
    (userTemplatesHere()?'<div class="templateActions">'+(!graph.placeholder&&graph.nodes.length?'<button class="outline" id="saveTemplate">'+icon('Download',15)+'Save this project as a template</button>':'')+'<button class="outline" id="importTemplate">'+icon('Upload',15)+'Import template…</button><input type="file" id="templateFile" accept=".json,application/json" hidden></div>':''))
+ $('startNotes').onclick=()=>notesStarter()
+ $('startExample').onclick=()=>{
+   const kit=starterKits[0]
+   $('modal').close()
+   try{startNotesWorkflow({name:kit.name,sample:kit.sample,notes:kit.topics.map(t=>t[2]).join('\n\n')},true)}
+   catch(error){toast(error.message)}
+ }
  $('libraryTemplates').onclick=()=>openLibrary('template')
  // Names the catalog's templates, so the row says what is there.
  requestCatalog('list',{quick:true}).then(({items})=>{
@@ -369,7 +376,7 @@ async function templates(){
    const names=items.filter(i=>i.kind==='template').map(i=>i.translations?.[lang]?.name||i.translations?.[lang.split('-')[0]]?.name||i.name)
    const line=$('moreTemplates')
    if(!line||!names.length)return
-   line.textContent=names.length>3?'{} and {} more'.replace('{}',names.slice(0,3).join(', ')).replace('{}',names.length-3):names.join(', ')
+   line.replaceChildren(names.slice(0,3).join(', '),names.length>3?' and '+(names.length-3)+' more':'')
  }).catch(()=>{})
  $('modal').querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{const [kind,i]=b.dataset.template.split(':');openTemplate(catalog[kind][+i])})
  $('modal').querySelectorAll('[data-delete-template]').forEach(b=>b.onclick=async()=>{
@@ -668,7 +675,7 @@ const modelLabel=v=>provider(v)==='On device'?'Local · '+modelId(v).split('/').
 const modelFor=n=>n?.model||models[0]
 function modelControl(n){
  const v=n||models[0]
- return `<button id="setModel" class="choice">${badge('model')}<span>${esc(v==='Local search'?'No AI model':modelLabel(v))}<small>${v===models[0]?'Choose a model':provider(v)==='On device'?'On this computer · Manage model':provider(v)+' · Change model or key'}</small></span>${icon('ChevronRight',14)}</button>`
+ return `<button id="setModel" class="choice">${badge('model')}<span>${esc(v==='Local search'?'No AI model':modelLabel(v))}<small>${v===models[0]?'Choose a model':provider(v)==='On device'?(deviceAdvice?.models&&!deviceAdvice.models.includes(v)?'Not installed. Set up model':'Manage local model'):modelConnected(v)?provider(v)+' · Change model or key':'Connect '+providerName(provider(v))}</small></span>${icon('ChevronRight',14)}</button>`
 }
 const sizeLabel=bytes=>bytes>=1e9?(bytes/1e9).toFixed(bytes>=1e11?0:bytes>=1e10?1:2)+' GB':Math.ceil(bytes/1e6)+' MB'
 const contextChoices=[4096,8192,16384,32768,65536,131072,262144]
@@ -688,15 +695,20 @@ function setupSummary(s,data){
  const layers=s.device==='cpu'?'':s.layers==='auto'?' · auto offload':s.layers==='all'?' · all layers on GPU':' · '+s.layers+' GPU layers'
  return device+' · '+tokensLabel(s.context)+' context'+layers+(s.parallel>1?' · '+s.parallel+' at once':'')+(s.kv==='q8_0'?' · 8-bit context memory':s.kv==='f16'?' · full-precision context memory':'')+(s.lookup?' · reuses text':'')+(s.thinking?' · thinks first':'')
 }
-async function deviceSetup(initial){
+async function deviceSetup(initial,state={}){
  const box=$('providerFields')
  box.innerHTML='<div id="deviceInfo">Checking this computer…</div>'
  const info=$('deviceInfo')
  const visible=()=>info.isConnected&&$('modal').open
- $('confirm').disabled=true
- let selectedId=provider(initial)==='On device'?modelId(initial):'',draft=null,notice='',data,adding=false,sourceText='',reveal=true,deleting=''
+ $('confirm').disabled=true;$('confirm').hidden=true
+ let selectedId=provider(initial)==='On device'?modelId(initial):'',draft=null,notice='',data,adding=false,sourceText='',reveal=true,deleting='',poll
+ if(state.snapshot)({selectedId,draft,adding,sourceText}=state.snapshot)
+ state.leave=()=>{
+   clearTimeout(poll)
+   state.snapshot={selectedId,draft,adding:info.querySelector('.addModel')?.open??adding,sourceText}
+ }
  async function call(action,extra={}){
-   const response=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,model:selectedId,...extra})})
+   const response=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(action==='status'?12000:90000),body:JSON.stringify({action,model:selectedId,...extra})})
    const result=await response.json()
    if(!response.ok)throw Object.assign(Error(result.error),{shown:true})
    return result
@@ -708,17 +720,34 @@ async function deviceSetup(initial){
      if(data.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended,models:(data.models||[]).filter(m=>m.installed).map(m=>'device:'+m.id)}
      if(!visible())return
      notice=''
+     if(info.querySelector('.addModel'))adding=info.querySelector('.addModel').open
      if(data.added){selectedId=data.added;draft=null;adding=false;sourceText='';reveal=true}
      if(action==='remove-model')deleting=''
-     render()
-     if(data.job&&action!=='cancel')setTimeout(()=>update(),750)
+     // Progress polls must leave open disclosures, text selection and keyboard focus intact.
+     if(action==='status'&&data.job&&info.querySelector('#deviceProgress'))progress()
+     else render()
+     clearTimeout(poll)
+     if(data.job)poll=setTimeout(()=>update(),750)
    }catch(error){
      if(!visible())return
      if(error.shown&&data){notice=error.message;render();return}
-     info.textContent=location.protocol==='file:'?'Start node server.js and open the local Studio URL.':'Local setup unavailable. Check the Studio server and reopen Models.'
+     $('confirm').hidden=true;$('modelNext').textContent=''
+     info.textContent=location.protocol==='file:'?'Start node server.js and open the local Studio URL.':'Studio could not check this computer. Retry here or choose API above.'
+     const again=document.createElement('button')
+     again.className='outline full';again.id='retryDevice';again.textContent='Check again'
+     again.onclick=()=>{again.disabled=true;again.textContent='Checking...';update()}
+     info.append(again)
    }
  }
+ function progress(){
+   const bar=$('deviceProgress'),done=Number(data.done)||0
+   if(data.total>0){bar.max=data.total;bar.value=done}else bar.removeAttribute('value')
+   $('devicePhase').textContent=data.phase+(data.total>0?' '+Math.min(100,Math.floor(100*done/data.total))+'%':'')
+ }
  function render(){
+   const storageOpen=info.querySelector('.deviceStorage')?.open
+   const source=$('modelSource'),focusSource=source&&document.activeElement===source
+   const selection=focusSource&&[source.selectionStart,source.selectionEnd]
    if(!data.supported){info.textContent='Local models run on Windows x64, Linux (x64 or arm64) and Macs with Apple silicon. Use a custom endpoint such as Ollama on other computers.';return}
    if(!data.models.some(m=>m.id===selectedId))selectedId=data.job?data.id:data.bestInstalled||data.recommended||data.models.find(m=>m.installed)?.id||data.models[0].id
    const chosen=data.models.find(m=>m.id===selectedId)
@@ -741,30 +770,40 @@ async function deviceSetup(initial){
          `Needs about ${sizeLabel(need.gpu)} of graphics memory${need.known?'':' (more for long contexts)'}${need.small&&setup.kv!=='q8_0'?' with 8-bit context memory':''}${target?' · '+sizeLabel(target.free)+' free on '+esc(target.name):''}.`}
          ${tight?(setup.layers==='auto'?' Automatic offload will keep some layers on the processor, which is slower.':' Lower the context or GPU layers, or choose Automatic.'):''}</p>`
    const scroll=info.querySelector('.deviceModels')?.scrollTop
-   // Only installed models are listed, plus the one being set up and the one chosen: the model an agent or template
+   // List installed and user-added models, plus the one being set up and the one chosen: the model an agent or template
    // names, or with nothing installed the best fit for this computer, so it can be downloaded in one click.
    // Other models come in through Add your own model.
-   const shown=data.models.filter(m=>m.installed||loading&&m.id===data.id||m===chosen)
+   const shown=data.models.filter(m=>m.installed||m.custom||loading&&m.id===data.id||m===chosen)
    const name=m=>m.custom?m.id:m.id.split('/')[1]
+   const speed=m=>data.speeds?.[m.id+'|'+(data.use[m.id]||'')]
+   const measured=shown.filter(m=>m.installed&&speed(m)).sort((a,b)=>speed(b)-speed(a))
+   const fastest=measured.length>1&&measured[0]
+   const installedLabel=m=>speed(m)?speed(m)+' tokens/s':'Installed'
    // Deleting a built-in model frees its download. Your own model leaves the list, and its download too unless it is a
    // file you pointed to.
    const removable=m=>m.installed||m.custom
+   const prepare=active||loading?'':'<button id="prepareDevice" class="outline" '+((!enough&&!chosen.installed)||draft?'disabled':'')+'>'+icon(chosen.installed?'Play':'Download',16)+(chosen.installed?'Load and check device':chosen.source==='file'?'Set up':'Download and set up')+'</button>'
    const option=m=>deleting===m.id?`<div class="deviceRow confirmDelete"><span>${m.custom&&m.source==='file'?'Remove '+esc(name(m))+' from the list? The file stays on this computer.':'Delete '+esc(name(m))+'? This frees '+sizeLabel(m.bytes)+'.'}</span>
        <button class="danger" data-delete="${esc(m.id)}">${m.custom&&m.source==='file'?'Remove':'Delete'}</button><button class="ghost" data-keep>Cancel</button></div>`:
      `<div class="deviceRow"><button class="deviceOption ${m===chosen?'picked':''}" data-model="${esc(m.id)}" ${loading?'disabled':''}>
        ${icon(m===chosen?'CircleCheck':'CircleDot',18)}
        <span>${esc(name(m))}</span>
-       <small>${m.installed?'Installed':m.source==='file'?'On this computer':'Download'}</small></button>
+       ${m.installed?'<small>'+esc(installedLabel(m))+'</small>':''}</button>
+       ${m===chosen&&!m.installed?prepare:''}
        ${removable(m)?`<button class="ghost iconOnly" data-ask-delete="${esc(m.id)}" title="${m.custom&&m.source==='file'?'Remove from the list':'Delete'} ${esc(name(m))}" aria-label="${m.custom&&m.source==='file'?'Remove from the list':'Delete'} ${esc(name(m))}" ${loading?'disabled':''}>${icon('Trash2',15)}</button>`:''}</div>`
 
-   $('confirm').disabled=loading||!chosen.installed||failed
+   const pending=loading||!chosen.installed||failed||!!draft
+   $('confirm').disabled=pending;$('confirm').hidden=pending
+   $('modelNext').textContent=loading?'Setup is running. You can close this window and return later.':draft?'Save or cancel the setup changes to continue.':failed?'Setup failed. Retry above or choose another model.':!chosen.installed?(!enough?'Free up disk space or choose a smaller model.':''):''
+   $('cancel').textContent=loading?'Close':'Cancel'
    info.innerHTML=`
      <p class="hardware">${icon('Cpu',17)} ${esc(best?best.name+' · '+sizeLabel(best.free)+' free'+(gpus.length>1?' (+'+(gpus.length-1)+' more)':''):data.gpu||'Automatic device selection')} · ${sizeLabel(data.free)} free on disk</p>
-     <p>Run an open model on this computer.</p>
+     <p>${chosen.id===data.recommended&&!chosen.installed&&data.gpuEstimate?'Recommended for your GPU memory':'Run an open model on this computer.'}</p>
      <div class="deviceModels">${shown.map(option).join('')}</div>
+     ${fastest?'<p class="hint">Fastest measured in this session: '+esc(name(fastest))+' ('+speed(fastest)+' tokens/s). Speed varies with the task.</p>':''}
      <details class="addModel" ${adding?'open':''}><summary>${icon('Plus',15)} Add your own model</summary>
        <p>Paste a Hugging Face link to a .gguf file, or the full path of a .gguf file on this computer.</p>
-       <div class="row"><input id="modelSource" placeholder="https://huggingface.co/…/model-Q4_K_M.gguf or D:\\Models\\model.gguf" value="${esc(sourceText)}">
+       <div class="row"><input id="modelSource" aria-label="Model file or Hugging Face link" placeholder="https://huggingface.co/…/model-Q4_K_M.gguf or D:\\Models\\model.gguf" value="${esc(sourceText)}">
        <button id="addModel" class="outline" ${loading?'disabled':''}>Add</button></div></details>
      <section class="runSetup">
        <div class="row"><strong>How it runs</strong>
@@ -773,7 +812,7 @@ async function deviceSetup(initial){
            ${mine.map(s=>`<option value="${esc(s.id)}" ${s.id===(draft?draft.id:current?.id)?'selected':''}>${esc(s.name)}</option>`).join('')}
            ${draft&&!draft.id?'<option selected>New setup</option>':''}
          </select>
-         ${draft?'':`<button id="editSetup" class="ghost" title="${current?'Edit this setup':'New setup'}">${icon(current?'Pencil':'Plus',15)}${current?'Edit':'New'}</button>`}
+         ${draft?'':`<button id="editSetup" ${loading?'disabled':''} class="ghost" title="${current?'Edit this setup':'New setup'}">${icon(current?'Pencil':'Plus',15)}${current?'Edit':'New'}</button>`}
        </div>
        ${draft?`<div class="setupEditor">
          <label class="field">Name<input id="setupName" maxlength="60" value="${esc(draft.name)}"></label>
@@ -801,12 +840,23 @@ async function deviceSetup(initial){
          ${chosen.vision==='missing'?`<button id="addVision" class="ghost" ${loading?'disabled':''}>Add image reading</button>`:''}</p>`:''}
      </section>
      ${notice?`<p class="danger" role="alert">${esc(notice)}</p>`:''}
-     ${loading?`<p aria-live="polite">${esc(data.phase)} · ${Math.floor(100*data.done/data.total)}%</p>
-       <progress value="${data.done}" max="${data.total}"></progress><button id="cancelDevice" class="outline">Cancel setup</button>`:
+     ${loading?`<p id="devicePhase" role="status"></p><progress id="deviceProgress" aria-label="Setup progress"></progress><button id="cancelDevice" class="outline">Cancel setup</button>`:
        `<p class="${failed||!enough?'danger':''}">${failed?esc(data.error):active?'Ready · '+esc(data.device)+(data.layers&&data.device!=='CPU'?' · '+esc(data.layers):'')+(data.smallKv?' · 8-bit context memory':'')+(data.speeds?.[chosen.id+'|'+(current?.id||'')]?' · '+'{} tokens/s'.replace('{}',data.speeds[chosen.id+'|'+(current?.id||'')]):''):chosen.installed?'':!enough?'Free up disk space to continue.':chosen.source==='file'?'Studio needs its runtime ('+sizeLabel(chosen.remaining)+' from GitHub) before it can load this file.':'Downloads '+sizeLabel(chosen.remaining)+' from Hugging Face and any required runtime from GitHub.'}</p>
-       ${!active?`<button id="prepareDevice" class="outline full" ${(!enough&&!chosen.installed)||draft?'disabled':''}>${icon(chosen.installed?'Play':'Download',16)}${chosen.installed?'Load and check device':'Download and set up'}</button>`:'<button id="releaseDevice" class="outline">Unload from memory</button>'}`}
-     <details><summary>Storage and runtime</summary><p>llama.cpp with Vulkan. The model unloads after 10 idle minutes.${chosen.path?' Model file: '+esc(chosen.path)+'.':''} Files stay in <br>${esc(data.folder)}</p></details>
+       ${!active?(chosen.installed?prepare:''):'<button id="releaseDevice" class="outline">Unload from memory</button>'}`}
+     <details class="deviceStorage" ${storageOpen?'open':''}><summary>Storage and runtime</summary><p>llama.cpp with Vulkan. The model unloads after 10 idle minutes.${chosen.path?' Model file: '+esc(chosen.path)+'.':''} Files stay in <br>${esc(data.folder)}</p></details>
      <input type="hidden" id="modelName" value="${esc(chosen.id)}">`
+   if(loading){
+     const rows=info.querySelector('.deviceModels')
+     rows.after($('devicePhase'),$('deviceProgress'),$('cancelDevice'))
+     progress()
+   }
+   if(failed&&$('prepareDevice'))$('prepareDevice').textContent='Retry setup'
+   if(failed||notice){const reason=info.querySelector('.danger:not(.memory):not(button)');if(reason)info.querySelector('.deviceModels').after(reason)}
+   const input=$('modelSource')
+   input.oninput=()=>{sourceText=input.value}
+   info.querySelector('.addModel').ontoggle=e=>{if(e.target.isConnected)adding=e.target.open}
+   input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('addModel').click()}}
+   if(focusSource&&adding){input.focus({preventScroll:true});input.setSelectionRange(...selection)}
    const list=info.querySelector('.deviceModels')
    if(scroll!==undefined)list.scrollTop=scroll
    if(reveal){const picked=list.querySelector('.picked');if(picked)list.scrollTop+=picked.getBoundingClientRect().top-list.getBoundingClientRect().top-4;reveal=false}
@@ -841,7 +891,7 @@ async function deviceSetup(initial){
    if($('addModel'))$('addModel').onclick=()=>{
      const source=sourceText=$('modelSource').value.trim()
      adding=true
-     if(!source){$('modelSource').focus();return}
+     if(!source){$('modelSource').focus();$('problem').textContent='Paste a link or the path to a GGUF model file.';return}
      $('addModel').disabled=true;$('addModel').textContent='Checking…'
      update('add-model',{source})
    }
@@ -862,7 +912,14 @@ async function deviceSetup(initial){
  await update()
 }
 
-function setupModel(target=node(selected)){
+function modelScopeOptions(agents,target){
+ const options=agents.map(a=>`<option value="${esc(a.id)}" ${a===target?'selected':''}>${esc(a.name)}</option>`)
+ if(agents.length)options.push(`<option value="*" ${target==='*'?'selected':''}>All agents (current and new)</option>`)
+ options.push(`<option value="" ${target==null?'selected':''}>New agents only</option>`)
+ return options.join('')
+}
+function setupModel(target=node(selected),afterClose,{publishing=false}={}){
+ let saving
  const agents=graph.nodes.filter(n=>['agent','decision'].includes(n.type))
  const agent=target===null?null:agents.includes(target)?target:agents[0]
  const choices=teamSession?['Local','API']:['Local','On device','API']
@@ -870,16 +927,39 @@ function setupModel(target=node(selected)){
  // projects and deployments still run.
  const providers=Object.keys(providerInfo).filter(c=>c!=='Hugging Face'||agents.some(n=>provider(modelFor(n))==='Hugging Face')||provider(workspace.defaultModel||models[0])==='Hugging Face')
  // Apply to: one agent, every agent in the project and new ones (*), or new agents only ('').
- const current=()=>$('applyTo')?.value===''?(workspace.defaultModel||models[0]):$('applyTo')?.value==='*'?modelFor(agents[0]):modelFor(node($('applyTo')?.value||agent?.id))
+ // Apply to changes the destination only. Keep the draft independent of that choice.
+ const initial=agent?modelFor(agent):workspace.defaultModel||models[0]
  dialog(agents.length?'Choose a model':'Connect a model',`
- <label class="field" ${agents.length?'':'hidden'}>Apply to<select id="applyTo">${agents.map(m=>`<option value="${m.id}" ${agent===m?'selected':''}>${esc(m.name)}</option>`).join('')}${agents.length>1?'<option value="*">All agents</option>':''}<option value="" ${agent?"":"selected"}>New agents only</option></select></label>
+ ${publishing?'<p class="publishModelHint">Choose a local model or a saved API connection. You will return to publishing after this step.</p>':''}
+ <label class="field" ${agents.length?'':'hidden'}>Apply to<select id="applyTo">${modelScopeOptions(agents,target==="*"?"*":agent)}</select></label>
  <div class="segments" role="group" aria-label="Model source">${choices.map(c=>'<button data-mode="'+c+'">'+(c==='Local'?'No AI':c==='On device'?'Local models':c)+'</button>').join('')}</div>
  <label class="field" id="providerChoice" hidden>API provider<select id="apiProvider">${providers.map(c=>'<option value="'+c+'">'+esc(providerInfo[c].title)+'</option>').join('')}</select></label>
  <div id="providerFields"></div>
+ <div id="modelNext" role="status"></div>
  <div class="danger" id="problem" role="alert"></div>`,agents.length?'Use this model':'Save',()=>{
    const name=$('modelName')?.value.trim(),key=$('key')?.value.trim()
+   const invalid=(field,message)=>{
+     $('modal').querySelectorAll('.modelIssue').forEach(t=>t.remove())
+     const input=$(field)
+     $('problem').textContent=message
+     if(input)input.closest('label.field')?.removeAttribute('hidden')
+     if(input){
+       const tip=document.createElement('small')
+       tip.className='modelIssue danger';tip.id='modelIssue';tip.setAttribute('role','alert');tip.textContent=message
+       input.closest('label,.keyRow')?.after(tip)
+       if(tip.isConnected)$('problem').textContent=''
+       input.setAttribute('aria-invalid','true')
+       input.setAttribute('aria-describedby',tip.isConnected?'modelIssue':'problem')
+       input.focus();input.scrollIntoView({block:'center'})
+     }
+     return false
+   }
+   if((publishing||afterClose)&&providerInfo[active]?.env){
+     if(!key&&!keys.has(active)&&!savedKeys.has(active)&&!envKeys.has(active))return invalid('key','Enter an API key or choose Local models to run on this computer.')
+     if(publishing&&!envKeys.has(active)&&!$('rememberKey')?.checked)return invalid('rememberKey','Select Remember on this computer so the published agent can use this key, or choose Local models.')
+   }
    if(active!=='Local'&&(!/^[\w./:-]{1,150}$/.test(name)||/^(device|hf):/.test(name)||/^(hf_|sk-)/.test(name))){
-     $('problem').textContent='Enter a model ID, not a key or URL.';return false
+     return invalid('modelName',name?'Enter a model ID, not a key or URL.':'Choose a model or enter its model ID.')
    }
    if($('priceIn')){
      const input=$('priceIn').value,output=$('priceOut').value,id=active+'/'+(active==='Custom'?$('customName')?.value+':':'')+name
@@ -889,8 +969,8 @@ function setupModel(target=node(selected)){
    }
    if(key)keys.set(active,key)
    const remember=$('rememberKey')
-   if(remember?.checked&&key)changeSavedKey('save',active,key)
-   else if(remember&&!remember.checked&&savedKeys.has(active))changeSavedKey('forget',active)
+   if(remember?.checked&&(key||(!savedKeys.has(active)&&keys.has(active))))saving=changeSavedKey('save',active,key||keys.get(active))
+   else if(remember&&!remember.checked&&savedKeys.has(active))saving=changeSavedKey('forget',active)
    if(active==='Custom'&&!$('customName')?.value){$('problem').textContent='Save the endpoint first.';return false}
    const value=active==='Local'?models[0]:active==='Custom'?'custom:'+$('customName').value+':'+name:({'On device':'device:',OpenAI:'','Hugging Face':'hf:',Anthropic:'claude:',Gemini:'gemini:',DeepSeek:'deepseek:',OpenRouter:'openrouter:'})[active]+name
    const all=$('applyTo')?.value==='*',a=all?null:node($('applyTo')?.value),targets=all?agents:a?[a]:[]
@@ -905,27 +985,59 @@ function setupModel(target=node(selected)){
      }
      if($('panel').classList.contains('researchDesk')){const q=$('query')?.value;save();run();if($('query'))$('query').value=q||''}
      else if(a)show(a.id)
+     else if(agents.includes(node(selected)))show(selected)
      else{save();draw()}
    }else save()
-   toast((all?'All '+agents.length+' agents and new agents now use '+modelLabel(value):'Model settings updated')+(chooses?'. With several tools, the model now chooses which to use.':''))
+   toast((all?'All agents now use '+modelLabel(value):'Model settings updated')+(chooses?'. With several tools, the model now chooses which to use.':''))
  })
- let active
+ if(typeof afterClose==='function')$('modal').addEventListener('close',async()=>{await saving;afterClose()},{once:true})
+ // Returning to a blocked task must configure that agent, not a future project.
+ if(afterClose&&agent){
+   const scope=$('applyTo')
+   for(const option of [...scope.options])if(option.value!==agent.id&&option.value!=='*')option.remove()
+   scope.value=agent.id
+   if(scope.options.length===1)scope.parentElement.hidden=true
+ }
+ const confirmLabel=$('confirm').textContent
+ $('modal').querySelector('#providerFields').addEventListener('input',e=>{
+   $('modal').querySelectorAll('.modelIssue').forEach(t=>t.remove())
+   $('providerFields').querySelectorAll('[aria-invalid]').forEach(field=>{field.removeAttribute('aria-invalid');field.removeAttribute('aria-describedby')})
+   $('problem').textContent=''
+ })
+ // Keep each provider's form in this dialog only. Never copy keys into a project.
+ const drafts=new Map(),deviceDraft={},fields=$('providerFields')
+ let active,resume
  function select(c){
    if(c==='API')c=$('apiProvider').value
    const api=providers.includes(c)
    const mode=api?'API':choices.includes(c)?c:'Local'
    if(api)$('apiProvider').value=c
    else c=mode
+   if(active==='On device')deviceDraft.leave?.()
+   if(providers.includes(active)&&active!==c){
+     const form=document.createDocumentFragment()
+     form.append(...fields.childNodes)
+     drafts.set(active,{form,resume})
+   }
+   resume=null
    $('providerChoice').hidden=!api
-   active=c;$('problem').textContent=''
+   active=c;$('problem').textContent='';$('cancel').textContent='Cancel'
+   $('modelNext').textContent='';$('confirm').hidden=false;$('confirm').textContent=confirmLabel
    $('modal').querySelectorAll('.segments button').forEach(b=>{
      const selected=b.dataset.mode===mode
      b.classList.toggle('on',selected)
      b.setAttribute('aria-pressed',String(selected))
    })
-   const initial=$('applyTo')?.value===''?workspace.defaultModel||models[0]:current()
    $('confirm').disabled=false
-   if(c==='On device'){deviceSetup(initial);return}
+   if(drafts.has(c)){
+     const saved=drafts.get(c)
+     drafts.delete(c)
+     fields.replaceChildren(saved.form)
+     resume=saved.resume
+     resume?.()
+     return
+   }
+   if(c==='On device'){deviceSetup(initial,deviceDraft);return}
    if(c==='Local'){$('providerFields').innerHTML='<p>Without a model, the agent shows matching passages from its knowledge and runs its tools, but does not write answers.</p>';return}
    if(c==='Custom'){customSetup(initial);return}
    const p=providerInfo[c],remembered=savedKeys.has(c),fromEnv=envKeys.has(c)&&!remembered&&!keys.has(c)
@@ -947,16 +1059,17 @@ function setupModel(target=node(selected)){
    ${location.protocol!=='file:'?'<button id="testKey" class="outline">Test connection</button><p id="keyStatus" role="status"></p>':'<p class="danger">Run node server.js and open the local URL to use cloud models.</p>'}`
    // The Model list shows the latest models by name; Other model ID takes any ID the provider offers.
    const fill=(ids,names={})=>{
-     const live=ids.length>1||!preset,value=!kept&&live&&!touched?'':$('modelName').value.trim(),short=latestModels(ids)
+     const value=$('modelName').value.trim(),short=latestModels(ids)
      if(value&&!short.includes(value)&&ids.includes(value))short.unshift(value)
      $('modelPick').innerHTML=short.map(id=>'<option value="'+esc(id)+'">'+esc(modelTitle(id,names))+'</option>').join('')+'<option value="">Other model ID…</option>'
      $('suggestions').innerHTML=ids.map(id=>'<option value="'+esc(id)+'">').join('')
-     const pick=short.includes(value)?value:value?'':short[0]||''
+     const pick=short.includes(value)?value:value||touched?'':short[0]||''
      $('modelPick').value=pick
      $('modelIdField').hidden=!!pick
      if(pick&&pick!==value){$('modelName').value=pick;$('modelName').dispatchEvent(new Event('input'))}
    }
    let touched=false
+   $('modelName').addEventListener('input',()=>{if(!$('modelIdField').hidden)touched=true})
    fill(preset?[preset]:[])
    if(p.typed)$('modelIdField').hidden=false
    $('modelPick').onchange=()=>{
@@ -966,24 +1079,21 @@ function setupModel(target=node(selected)){
      else{$('modelName').value='';$('modelName').focus()}
      $('modelName').dispatchEvent(new Event('input'))
    }
+   const picker=$('modelPick')
+   let requestNumber=0
    const load=()=>{
      if(location.protocol==='file:'||p.typed)return
+     resume=load
+     const request=++requestNumber
      $('availability').textContent='Loading the latest models…'
-     fetchModels(c).then(({models:ids,names,abilities})=>{if($('modelPick')?.isConnected&&active===c){fill(ids,names);$('availability').textContent='';showAbilities(c,abilities)}})
-       .catch(e=>{if($('availability')?.isConnected)$('availability').textContent=e.message})
+     fetchModels(c).then(({models:ids,names,abilities})=>{if(picker.isConnected&&request===requestNumber&&active===c){resume=null;fill(ids,names);$('availability').textContent='';showAbilities(c,abilities)}})
+       .catch(e=>{if(picker.isConnected&&request===requestNumber){resume=null;$('availability').textContent=e.message}})
    }
    $('key').addEventListener('change',()=>{if($('key').value.trim()){liveModels.delete(c);load()}})
    load()
    // Your own price for the model, as your account is billed. It sets costs in runs
    // and tests, and MODEL_PRICES in deployments. The fields open when the model already has one.
-   const showPrice=()=>{
-     const own=workspace.prices?.[c+'/'+$('modelName').value.trim()]
-     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??'';if($('priceCached'))$('priceCached').value=own?.cached??''}
-     if(own)$('modal').querySelector('.priceFields').hidden=false
-     $('setPrice').hidden=!$('modal').querySelector('.priceFields').hidden
-   }
-   $('setPrice').onclick=()=>{$('modal').querySelector('.priceFields').hidden=false;$('setPrice').hidden=true;$('priceIn').focus()}
-   $('modelName').addEventListener('input',showPrice);showPrice()
+   priceEditor(c)()
    if($('testKey'))$('testKey').onclick=async()=>{
      const button=$('testKey'),status=$('keyStatus'),model=$('modelName').value.trim()
      if(!/^[\w./:-]{1,150}$/.test(model)){status.textContent='Enter a model ID first.';return}
@@ -998,7 +1108,29 @@ function setupModel(target=node(selected)){
    }
    if($('forget'))$('forget').onclick=()=>{keys.delete(c);select(c)}
  }
- // A custom endpoint: choose a saved one or add one (name, address, optional key), then a model it offers.
+ function priceEditor(provider){
+   const prices=new Map(),box=fields.querySelector('.priceFields'),button=$('setPrice')
+   const input=$('priceIn'),output=$('priceOut'),cached=$('priceCached'),model=$('modelName'),endpoint=$('customName')
+   let previous
+   const show=()=>{
+     const id=provider+'/'+(endpoint?endpoint.value+':':'')+model.value.trim()
+     if(id===previous)return
+     if(previous&&!previous.endsWith('/'))prices.set(previous,{input:input.value,output:output.value,cached:cached?.value})
+     const own=prices.get(id)||workspace.prices?.[id]
+     // A price entered before the first list arrives belongs to the first model.
+     if(!previous?.endsWith('/')||own){
+       input.value=own?.input??'';output.value=own?.output??''
+       if(cached)cached.value=own?.cached??''
+     }
+     previous=id
+     if(own)box.hidden=false
+     button.hidden=!box.hidden||!!endpoint&&!endpoint.value
+   }
+   button.onclick=()=>{box.hidden=false;button.hidden=true;input.focus()}
+   model.addEventListener('input',show)
+   return show
+ }
+ // A custom endpoint can have its own list of models.
  function customSetup(initial){
    const kept=provider(initial)==='Custom'?/^custom:([A-Z0-9_]+):(.+)$/.exec(initial):null
    const names=[...customEndpoints],chosen=kept?.[1]||names[0]||''
@@ -1019,14 +1151,7 @@ function setupModel(target=node(selected)){
    <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label><label class="field">Cached input price, $ per 1M tokens (optional)<input id="priceCached" type="number" min="0" step="any"></label></div>
    <div class="row"><button id="testKey" class="outline">Test connection</button>${editable?'<button id="removeEndpoint" class="outline">Remove endpoint</button>':''}</div><p id="keyStatus" role="status"></p>`
    // A price for this endpoint's model, as for other providers: costs in runs and MODEL_PRICES in deployments.
-   const showPrice=()=>{
-     const own=workspace.prices?.['Custom/'+$('customName').value+':'+$('modelName').value.trim()]
-     if(document.activeElement!==$('priceIn')&&document.activeElement!==$('priceOut')){$('priceIn').value=own?.input??'';$('priceOut').value=own?.output??'';if($('priceCached'))$('priceCached').value=own?.cached??''}
-     if(own)$('modal').querySelector('.priceFields').hidden=false
-     $('setPrice').hidden=!$('modal').querySelector('.priceFields').hidden||!$('customName').value
-   }
-   $('setPrice').onclick=()=>{$('modal').querySelector('.priceFields').hidden=false;$('setPrice').hidden=true;$('priceIn').focus()}
-   $('modelName').addEventListener('input',showPrice)
+   const showPrice=priceEditor('Custom')
    const pick=$('modelPick'),field=$('modelIdField'),idInput=$('modelName'),status=$('availability')
    function fill(ids){
      const value=idInput.value.trim()
@@ -1043,23 +1168,34 @@ function setupModel(target=node(selected)){
      if($('removeEndpoint'))$('removeEndpoint').hidden=!name
      pick.closest('label').hidden=!name
      if(!name){fill([]);field.hidden=true;status.textContent='';return}
+     status.dataset.loading='1'
      status.textContent='Loading the models '+name+' offers…'
      try{
        const response=await fetch('/provider-models',{method:'POST',headers:studioHeaders(),body:JSON.stringify({provider:'Custom',name})})
        const data=await response.json().catch(()=>({}))
        if(!response.ok)throw Error(data.error||'Could not load the model list.')
-       if($('customName')?.value!==name)return
+       if(!pick.isConnected||$('customName')?.value!==name)return
        fill(data.models||[]);status.textContent=data.models?.length?'':'The server lists no models. Enter the model ID.'
-     }catch(e){if($('customName')?.value===name){fill([]);field.hidden=false;status.textContent=e.message+' You can still enter a model ID.'}}
+     }catch(e){if(pick.isConnected&&$('customName')?.value===name){fill([]);field.hidden=false;status.textContent=e.message+' You can still enter a model ID.'}}
+     finally{if(pick.isConnected&&$('customName')?.value===name)delete status.dataset.loading}
    }
-   $('customName').onchange=load
+   const endpoint=$('customName'),secret=$('endpointKey'),modelDrafts=new Map()
+   let lastEndpoint=endpoint.value
+   endpoint.onchange=()=>{
+     modelDrafts.set(lastEndpoint,idInput.value)
+     lastEndpoint=endpoint.value
+     idInput.value=modelDrafts.get(lastEndpoint)||''
+     fill([])
+     load()
+   }
+   resume=()=>{if(status.dataset.loading)load()}
    if($('removeEndpoint'))$('removeEndpoint').onclick=async()=>{
      const name=$('customName').value
      if(!name||!confirm('Remove the '+name+' endpoint and its saved key? Agents that use it stop working until you add it again.'))return
      const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'model-forget',name})})
      const data=await response.json().catch(()=>({}))
-     if(!response.ok){$('problem').textContent=data.error||'Could not remove the endpoint.';return}
-     customEndpoints.delete(name);$('customName').querySelector('option[value="'+name+'"]')?.remove();load()
+     if(!response.ok){if(endpoint.isConnected)$('problem').textContent=data.error||'Could not remove the endpoint.';return}
+     customEndpoints.delete(name);endpoint.querySelector('option[value="'+name+'"]')?.remove();if(endpoint.isConnected)endpoint.onchange();else status.dataset.loading='1'
    }
    if($('saveEndpoint'))$('saveEndpoint').onclick=async()=>{
      const name=$('endpointName').value.trim().toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'')
@@ -1068,22 +1204,24 @@ function setupModel(target=node(selected)){
        const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
        if(!response.ok)throw Error(data.error)
        customEndpoints.add(name)
-       if(![...$('customName').options].some(o=>o.value===name))$('customName').insertAdjacentHTML('afterbegin','<option value="'+esc(name)+'">'+esc(name)+'</option>')
-       $('customName').value=name;$('endpointKey').value='';$('problem').textContent=''
-       load()
-     }catch(e){$('problem').textContent=e.message}
+       if(![...endpoint.options].some(o=>o.value===name))endpoint.insertAdjacentHTML('afterbegin','<option value="'+esc(name)+'">'+esc(name)+'</option>')
+       endpoint.value=name;secret.value=''
+       if(endpoint.isConnected){$('problem').textContent='';endpoint.onchange()}
+       else status.dataset.loading='1'
+     }catch(e){if(endpoint.isConnected)$('problem').textContent=e.message;else status.textContent=e.message}
    }
    $('testKey').onclick=async()=>{
      const s=$('keyStatus'),model=idInput.value.trim(),name=$('customName').value
      if(!name||!model){s.textContent='Choose an endpoint and a model first.';return}
-     $('testKey').disabled=true;s.textContent='Sending a one-word test message…'
+     const button=$('testKey')
+     button.disabled=true;s.textContent='Sending a one-word test message…'
      try{
        const response=await fetch('/generate',{method:'POST',headers:studioHeaders(),signal:AbortSignal.timeout(90000),body:JSON.stringify({provider:'Custom',model:name+':'+model,instructions:'Reply with the single word OK.',input:'Test',history:[],passages:'',limit:16})})
        const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
        if(!response.ok)throw Error(data.error)
        s.textContent='Connected · '+model+' replied. Select '+$('confirm').textContent+' to finish.'
      }catch(e){s.textContent=e.name==='TimeoutError'?'No reply within 90 seconds. Check that the server is running.':'Not connected · '+e.message}
-     finally{$('testKey').disabled=false}
+     finally{button.disabled=false}
    }
    load()
  }
@@ -1091,9 +1229,13 @@ function setupModel(target=node(selected)){
  $('modal').querySelectorAll('.segments button').forEach(b=>b.onclick=()=>{
    if(!b.classList.contains('on'))select(b.dataset.mode)
  })
- if($('applyTo'))$('applyTo').onchange=()=>select(provider($('applyTo').value?current():workspace.defaultModel||models[0]))
- select(provider(current()))
- $('modal').addEventListener('close',()=>{if($('key'))$('key').value=''},{once:true})
+ select(provider(initial))
+ $('modal').addEventListener('close',()=>{
+   for(const root of [fields,...Array.from(drafts.values(),d=>d.form)]){
+     root.querySelectorAll('input[type=password]').forEach(input=>input.value='')
+   }
+   drafts.clear()
+ },{once:true})
 }
 // Opt-in local memory stays outside project JSON, deployment bundles and team workspaces.
 function deviceMemory(project,history,write=false){
@@ -1359,7 +1501,9 @@ function languageSettings(){
 }
 function initWorkspace(){
  // The logo opens My projects.
- for(const b of document.querySelectorAll('main .brand')){b.title='My projects';b.setAttribute('role','link');b.tabIndex=0;b.onclick=myProjects;b.onkeydown=e=>{if(e.key==='Enter')myProjects()}}
+ for(const b of document.querySelectorAll('main .brand')){
+   if(location.hash==='#desktop')b.innerHTML=icon('FolderOpen',20)+'My projects'
+   b.title='My projects';b.setAttribute('role','link');b.tabIndex=0;b.onclick=myProjects;b.onkeydown=e=>{if(e.key==='Enter')myProjects()}}
  for(const [name,opts] of Object.entries(menus)){
    const b=document.createElement('button');b.textContent=name;b.onclick=()=>menu(b,opts);$('menus').append(b)
  }
@@ -1402,16 +1546,22 @@ function modelLibrary(target=node(selected)){
  const agents=graph.nodes.filter(n=>n.type==='agent'||n.type==='decision')
  const list=workspace.presets||[]
  if(!list.length)return setupModel(target)
- dialog('Model library','<label class="field">Apply to<select id="presetAgent">'+agents.map(a=>'<option value="'+a.id+'" '+(a===target?'selected':'')+'>'+esc(a.name)+'</option>').join('')+'<option value="">New agents only</option></select></label><p>Choose a preset to apply a copy. Keys are managed separately for this session.</p>'+
+ dialog('Model library','<label class="field">Apply to<select id="presetAgent">'+modelScopeOptions(agents,target)+'</select></label><p>Choose a preset to apply a copy. Keys are managed separately for this session.</p>'+
  list.map((item,i)=>'<div class="preset"><button data-preset="'+i+'" class="choice">'+icon('BrainCircuit')+'<span>'+esc(item.name)+'<small>'+esc(modelLabel(item.model))+' · '+esc(item.limit||'Default')+' tokens</small></span></button><button data-forget="'+i+'" aria-label="Remove preset '+esc(item.name)+'">'+icon('Trash2',16)+'</button></div>').join('')+
  '<button class="outline full" id="configureProvider">Configure model or API key</button>')
- const current=()=>node($('presetAgent').value)
+ const current=()=>$('presetAgent').value==='*'?'*':node($('presetAgent').value)
  $('configureProvider').onclick=()=>setupModel(current()||null)
  $('modal').querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
    const a=current(),profile=profileValues(list[+b.dataset.preset])
    $('modal').close()
-   if(a){checkpoint();Object.assign(a,profile);show(a.id)}
-   else{workspace.defaultModel=profile.model;workspace.defaultOptions=profile;save()}
+   if(!a||a==='*'){workspace.defaultModel=profile.model;workspace.defaultOptions=profile}
+   if(a){
+     checkpoint()
+     for(const t of a==='*'?agents:[a])Object.assign(t,profile)
+     if(a!=='*')show(a.id)
+     else if(agents.includes(node(selected)))show(selected)
+     else{save();draw()}
+   }else save()
    toast('Preset applied')
  })
  $('modal').querySelectorAll('[data-forget]').forEach(b=>b.onclick=()=>{
@@ -1715,7 +1865,7 @@ function testDisclosure(g){
  const services=new Set(autonomousServices(g))
  for(const n of g.nodes){
    if(['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))services.add(provider(modelFor(n)))
-   if(n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(n.value))services.add(n.value==='Paper search'?'OpenAlex / Crossref':n.value==='Web research'?(n.searchProvider==='Tavily'||n.searchProvider!=='Public sources'&&hasKey('Tavily')?'Tavily':'Wikipedia / Google News'):n.mcpName||n.value)
+   if(onlineTool(n))services.add(n.value==='Paper search'?'OpenAlex / Crossref':n.value==='Web research'?(n.searchProvider==='Tavily'||n.searchProvider!=='Public sources'&&hasKey('Tavily')?'Tavily':'Wikipedia / Google News'):n.mcpName||n.value)
  }
  if(!services.size)return 'Runs locally with fresh memory.'
  return 'Running sends data to '+[...services].join(', ')+(services.size===1&&services.has('OpenAlex / Crossref')?'. Use public topics only.':'. Check inputs before running. Charges may apply.')
@@ -1755,8 +1905,11 @@ function parseCsv(text){
 }
 // Asks a model whether an answer meets the expectation. Uses the default model, or the project's first AI model.
 // Suggest cases in Test settings: one model call drafts five AI-judge cases from what the agent is set up to do.
+function testSuggestionModel(g,chosen){
+ return [chosen||g.evaluation?.judge,workspace.defaultModel,...g.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>modelFor(n))].find(m=>m&&m!==models[0])
+}
 async function suggestCases(g,existing=[],chosen){
- const model=[chosen||g.evaluation?.judge,workspace.defaultModel,...g.nodes.filter(n=>['agent','decision'].includes(n.type)).map(n=>modelFor(n))].find(m=>m&&m!==models[0])
+ const model=testSuggestionModel(g,chosen)
  if(!model)throw Error('Suggesting cases needs an AI model. Set a default model in Models.')
  const blocks=g.nodes.map(n=>n.type==='agent'?'Agent '+(n.name||'')+': '+[n.role,n.systemPrompt].filter(Boolean).join('\n').slice(0,3000)+(n.toolMode==='Autonomous'?' (works autonomously: searches the web, reads and writes files, runs code)':'')
    :n.type==='knowledge'?'Knowledge '+(n.name||'')+': '+String(n.value||'').slice(0,1500)

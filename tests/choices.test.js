@@ -77,3 +77,25 @@ test('the chat page shows the Tools and skills button in the sidebar when there 
   assert.match(page,/id="tune"[^>]*data-choices="\{&quot;tools&quot;:\[\{&quot;id&quot;:&quot;t&quot;,&quot;name&quot;:&quot;Calculator&quot;\}\]/)
   assert.match(chatPage('server','','Writer',[],[],null,null,null),/id="tune"[^>]*data-choices=""/)
 })
+
+test('local autonomous tools work offline without exposing network capabilities',()=>{
+  const p=project(),a=p.nodes[1]
+  p.offline=true
+  Object.assign(a,{model:'device:local',toolMode:'Autonomous',extensions:{web:false}})
+  const w=createWorkflow(p)
+  assert.doesNotThrow(()=>w.plan())
+  const local=w.agentToolCatalog([],{online:false}).map(t=>t.name)
+  assert.ok(local.includes('Calculator'))
+  assert.ok(!local.includes('Weather'))
+  assert.ok(w.agentToolCatalog().some(t=>t.name==='Weather'))
+  for(const key of ['web','shell','browser','computer','packages']){
+    a.extensions[key]=key==='packages'?'*':true
+    assert.throws(()=>w.plan(),/capabilities that can go online/)
+    a.extensions={web:false}
+  }
+  a.helperModel='gpt-4.1-mini'
+  assert.throws(()=>w.plan(),/helper model/)
+  delete a.helperModel
+  Object.assign(p.nodes.at(-1),{returns:['images'],draw:'Gemini'})
+  assert.throws(()=>w.plan(),/cloud image/)
+})

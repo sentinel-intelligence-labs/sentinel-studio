@@ -48,7 +48,10 @@ function activityRows(trace){
      const t=item.tool
      return '<details class="actRow actTool '+t.status+'" data-k="'+k+'"><summary>'+icon(t.status==='running'?'LoaderCircle':t.status==='failed'?'CircleX':'Wrench',13)+'<span>'+esc(t.name)+(t.detail?' · '+esc(String(t.detail).slice(0,90)):'')+'</span>'+(t.branch?'<small>'+esc(t.branch)+'</small>':'')+'</summary><div class="actBody"></div></details>'
    }
-   return '<div class="actRow actLine"><small>'+esc(item.line.name)+'</small><span>'+esc(item.line.text)+'</span></div>'
+   const {name,text,url}=item.line
+   const link=url&&/^\/agent-files\/[a-f0-9]{32}\/[^\s<>"']+$/.test(url)
+   const content=link?'<a class="sharedFile" download href="'+esc(url)+'">'+icon('Download',14)+' '+esc(text)+'</a>':esc(text)
+   return '<div class="actRow actLine"><small>'+esc(name)+'</small><span>'+content+'</span></div>'
  }).join('')+(trace.thinking!=null&&!trace.finished?'<div class="actRow actThinking">'+icon('LoaderCircle',13)+'<span>Thinking'+(trace.thinking?' ('+tokensShort(trace.thinking)+(trace.thinking===1?' token)':' tokens)'):'…')+'</span></div>':'')
 }
 // What the task changed in its workspace: each file with the lines added and removed; a click shows the changes.
@@ -111,9 +114,57 @@ const pageAsks=new Map()
 // What the person allowed for this chat (Allow for this chat), until the chat is cleared.
 const chatAllowed=new WeakMap()
 function allowedHere(){if(!chatAllowed.has(messages))chatAllowed.set(messages,new Set());return chatAllowed.get(messages)}
-// The workspace of each agent's task that stopped before it finished, in this chat: the next message continues it.
-const chatResumes=new WeakMap()
-function resumesHere(){if(!chatResumes.has(messages))chatResumes.set(messages,new Map());return chatResumes.get(messages)}
+// Desktop only. Persist a pointer, never prompt contents. An ordinary message starts fresh.
+const resumeRequests=new WeakMap()
+function recoveryKey(n){
+ if(!diskSession||teamSession||!graph.id||graph.nodes.filter(a=>a.type==='agent').length!==1||graph.nodes.some(a=>['action','function','approval','decision'].includes(a.type)))return ''
+ return 'studio-resume:'+graph.id+':'+n.id
+}
+function rememberCheckpoint(key,id,model){
+ if(!key)return
+ try{
+   if(id)localStorage.setItem(key,JSON.stringify({id,model,at:Date.now()}))
+   else localStorage.removeItem(key)
+ }catch{}
+}
+async function offerRecovery(){
+ const compose=$('compose'),n=graph.nodes.find(a=>a.type==='agent'&&a.toolMode==='Autonomous')
+ if(!compose||!n||busy)return
+ const key=recoveryKey(n)
+ if(!key)return
+ const send=$('send')
+ compose.querySelector('.recoverTask')?.remove()
+ let saved
+ try{
+   saved=JSON.parse(localStorage.getItem(key))
+   if(!saved||saved.model!==modelFor(n))return
+   if(Date.now()-saved.at>=86400000){rememberCheckpoint(key);return}
+   const r=await fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'checkpoint',resume:saved.id})})
+   if(!r.ok||!compose.isConnected||busy)return
+   if(!(await r.json()).available){rememberCheckpoint(key);return}
+ }catch{return}
+ if(!compose.isConnected||busy||compose.querySelector('.recoverTask'))return
+ const row=document.createElement('div')
+ row.className='recoverTask'
+ row.innerHTML='<small><span>Interrupted task saved</span> '+esc(new Date(saved.at).toLocaleString())+'. <span>Check any external actions before continuing.</span></small><div class="row"><button class="outline">Resume task</button><button class="ghost">Dismiss</button></div>'
+ const [resume,dismiss]=row.querySelectorAll('button')
+ dismiss.onclick=()=>{rememberCheckpoint(key);row.remove()}
+ resume.onclick=()=>{
+   if(busy)return
+   prior=$('query').value
+   resumeRequests.set(send,saved.id)
+   const q=$('query')
+   q.value='Continue from the last saved step. Check what already succeeded before repeating any actions.'
+   q.dispatchEvent(new Event('input'))
+   q.focus()
+   row.querySelector('small').textContent='Press Send to continue the saved task. Cancel to start fresh.'
+   resume.hidden=true
+   dismiss.textContent='Cancel'
+   dismiss.onclick=()=>{resumeRequests.delete(send);q.value=prior;q.dispatchEvent(new Event('input'));row.remove();offerRecovery()}
+ }
+ let prior
+ compose.prepend(row)
+}
 function bindActivity(chat,log){
  chat._log=log
  if(chat._bound)return
@@ -303,8 +354,10 @@ function renderChat(log=messages){
    const last=Array.from(chat.querySelectorAll('.user')).at(-1)
    if(last)chat.scrollTop=last.offsetTop-12
  }else{
+   if(!busy)$('compose')?.refreshExamples?.()
    const last=chat.lastElementChild?.classList.contains('answerActions')?chat.lastElementChild.previousElementSibling:chat.lastElementChild
-   if(last?.matches('.msg:not(.user)')&&last.offsetHeight>chat.clientHeight){
+   // A short answer can still be clipped by the Copy row below it. Align its first line and let the browser clamp scrolling.
+   if(last?.matches('.msg:not(.user)')){
      chat.scrollTop+=last.getBoundingClientRect().top-chat.getBoundingClientRect().top-6
    }else chat.scrollTop=chat.scrollHeight
  }
@@ -312,7 +365,11 @@ function renderChat(log=messages){
 function testView(p){
  const cases=session().testView==='cases'
  p.classList.toggle('casesView',cases)
- if(cases)$('testCasesBox').replaceChildren(testCasesPanel())
+ if(cases){
+   const box=$('testCasesBox'),notice=box.querySelector('.connectNotice')
+   box.replaceChildren(testCasesPanel())
+   if(notice)box.prepend(notice)
+ }
 }
 function researchView(p,writer,papersOnly){
  p.classList.add('researchDesk')
@@ -338,7 +395,7 @@ function researchView(p,writer,papersOnly){
 // view: 'chat' or 'cases'; left out, the panel stays on the view it showed last in this tab.
 function run(target,view){
  if(busy)return
- if(mobile())$('library').hidden=true
+ if(mobile())$('library').hidden=$('settings').hidden=true
  const single=target?.type==='agent'&&target.behavior!=='Supervisor'
  // Drafts live in this tab's session only. Agent tests and workflow tests are independent.
  const current=session(),drafts=current.drafts??=new Map()
@@ -354,8 +411,8 @@ function run(target,view){
  mode='run';selected=single?target.id:null;link=null;draw()
  if(!$('codePane').hidden)toggleCode(false)
  const p=$('panel');p.hidden=false;p.className='chat'
- let levels,problemNode,warning=''
- try{levels=createWorkflow(project).plan()}catch(e){warning=e.message;problemNode=node(e.nodeId)}
+ let levels,problemNode,missingModel,warning=''
+ try{levels=createWorkflow(project).plan()}catch(e){warning=e.message;problemNode=node(e.nodeId);missingModel=e.code==='MODEL_REQUIRED'&&problemNode}
  const agents=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type))
  const needsSetup=agents.find(n=>{
    const service=provider(modelFor(n))
@@ -365,8 +422,7 @@ function run(target,view){
  })
  if(needsSetup)warning=location.protocol==='file:'?'Start the Studio server to run AI models.':provider(needsSetup.model)==='On device'?'This agent uses a model on a person’s computer. Select an available model for the team server.':provider(modelFor(needsSetup))==='Custom'?'The '+modelId(modelFor(needsSetup)).split(':')[0]+' endpoint that '+needsSetup.name+' uses is not set up on this server.':'Add a '+provider(needsSetup.model)+' key for '+needsSetup.name+' before running.'
  const cloud=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))
- const catalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
- const online=agents.flatMap(n=>attached(n.id)).filter(t=>t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!catalog[t.value]?.offline&&!(t.value==='Plugin'&&['steps','code'].includes(t.plugin?.runs?.kind)))
+ const online=agents.flatMap(n=>attached(n.id)).filter(onlineTool)
  const names=cloud.map(n=>n.name+' → '+providerName(provider(modelFor(n)))+' / '+modelId(modelFor(n)))
  // Only autonomous agents that reach the internet or this computer's screen are named: code alone runs offline.
  for(const n of agents.filter(a=>a.toolMode==='Autonomous'&&(a.extensions?.web!==false||a.extensions?.browser===true||a.extensions?.computer===true)))names.push(n.name+' works autonomously · '+[n.extensions?.web===false?'':'searches the web ('+(hasKey('Tavily')?'Tavily':'DuckDuckGo')+'), opens and downloads public pages and files',n.extensions?.browser===true?'uses a web browser on this computer to open pages, click and fill in forms (you allow each step that submits or buys something)':'',n.extensions?.computer===true?'uses this computer\'s screen, mouse and keyboard once you allow it':'',n.code===false?'':'runs code in a sandbox without internet access'].filter(Boolean).reduce((text,part,i,all)=>text+(i===0?'':i===all.length-1?'; and ':'; ')+part,''))
@@ -380,11 +436,30 @@ function run(target,view){
  if(!warning&&!single){
    const cases=document.createElement('div');cases.id='testCasesBox';cases.className='scroll'
    p.append(cases)
+   const notes=project.nodes.filter(n=>n.type==='knowledge')
+   if(notes.length===1&&agents.length===1&&modelFor(agents[0])===models[0]&&attached(agents[0].id).includes(notes[0])){
+     const actions=document.createElement('div')
+     actions.className='notesActions'
+     const edit=document.createElement('button')
+     edit.innerHTML=icon('Pencil',14)+(current.exampleNotes?'Edit sample':'Edit notes')
+     edit.onclick=()=>{if(!busy){closeRun();show(notes[0].id);$('settings').querySelector('[data-key=value]')?.focus()}}
+     actions.append(edit)
+     if(current.exampleNotes){
+       const own=document.createElement('button')
+       own.textContent='Create from my notes';own.onclick=()=>{if(!busy)notesStarter()}
+       actions.append(own)
+     }
+     p.querySelector('.section').append(actions)
+   }
    testView(p)
  }
  if($('testTune'))$('testTune').onclick=()=>{const box=$('testTuneBox');box.hidden=!box.hidden;$('testTune').setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)testChoices(project)}
  if($('attachData'))dataAttachments(project)
- if(!warning&&!teamSession&&location.protocol!=='file:')connectNotice(p,agents)
+ const setupCheck=!warning&&!teamSession&&location.protocol!=='file:'?connectNotice(p,agents,()=>{
+   if(!busy&&session()===current)run(single?node(scope):undefined)
+ }):null
+ if($('testCasesBox'))$('testCasesBox').setupCheck=setupCheck
+ if(setupCheck)setupCheck.then(setup=>{if(!setup&&p.isConnected)offerRecovery()})
  const writer=agents.find(n=>n.behavior==='Report')
  const desk=!single&&graph.desk&&writer&&!warning
  if(desk)researchView(p,writer,papersOnly)
@@ -416,6 +491,10 @@ function run(target,view){
      $('back').textContent='Configure '+problemNode.name
      $('back').onclick=()=>{if(folded(problemNode))expandGroup(folded(problemNode).first);show(problemNode.id);fit()}
    }
+   if(missingModel){
+     $('back').textContent='Set up model'
+     $('back').onclick=()=>setupModel(missingModel,()=>{if(session()===current)run(single?target:undefined)})
+   }
    if(needsSetup&&teamSession){
      $('back').textContent='Set up model'
      $('back').onclick=()=>{show(needsSetup.id);setupModel(needsSetup)}
@@ -434,13 +513,34 @@ function run(target,view){
  if(drafts.has(scope))query.value=drafts.get(scope)
  const remember=()=>query.value?drafts.set(scope,query.value):drafts.delete(scope)
  query.addEventListener('input',remember)
+ query.addEventListener('input',e=>{if(e.isTrusted)$('undoExample')?.remove()})
  query.addEventListener('blur',remember)
  for(const example of $('compose').querySelectorAll('.example')){
+   if(!desk)example.textContent='Use example: '+(example.id==='secondCase'?project.examples[1]:sample())
    example.title=example.textContent
-   example.onclick=()=>{query.value=example.id==='secondCase'?project.examples[1]:sample();remember();examples();query.focus()}
+   example.onclick=()=>{
+     const before=query.value
+     query.value=example.id==='secondCase'?project.examples[1]:sample()
+     query.dispatchEvent(new Event('input'))
+     if(before.trim()&&!desk&&!$('undoExample')){
+       const undo=document.createElement('button')
+       undo.id='undoExample';undo.className='outline';undo.textContent='Restore my message'
+       undo.onclick=()=>{undo.remove();query.value=before;query.dispatchEvent(new Event('input'));query.focus()}
+       query.before(undo)
+     }
+     query.focus()
+   }
  }
  // A suggestion already in the message box is not offered again.
- const examples=()=>{for(const ex of $('compose').querySelectorAll('.example'))if(!desk)ex.hidden=query.value.trim()===(ex.id==='secondCase'?project.examples[1]:sample()).trim()}
+ const compose=$('compose')
+ const examples=()=>{
+   if(!compose.isConnected||desk)return
+   for(const ex of compose.querySelectorAll('.example')){
+     const message=(ex.id==='secondCase'?project.examples[1]:sample()).trim()
+     ex.hidden=query.value.trim()===message||log.some(([kind,value])=>kind==='msg user'&&value===message)
+   }
+ }
+ compose.refreshExamples=examples
  query.addEventListener('input',examples);setTimeout(examples)
  renderChat(log);query.focus()
  const cache=desk&&modelFor(writer)!==models[0]&&online.length&&online.every(t=>t.value==='Paper search')?new Map():null
@@ -461,11 +561,14 @@ function run(target,view){
    // While an autonomous agent works, a written message is added to its task; with an empty box the button stops the run.
    if(busy&&steering&&$('query').value.trim())return steerTestRun()
    if(busy)return controller.abort()
+   const setup=await setupCheck
+   if(!query.isConnected||busy||$('modal').open)return
+   if(setup)return setup()
    const voice=(chatData.get(project.id)||[]).some(f=>attachmentKind(f.type)==='audio')
    const q=$('query').value.trim();if(!q&&!voice){$('query').focus();$('query').placeholder='Enter a message before sending';return}
    // The first time this workflow needs an optional service key, offer to add it or go without.
-   await askForServices(project)
-   if(busy)return
+   if(online.some(t=>t.value==='Web research'&&t.searchProvider!=='Public sources'))await askForServices(project)
+   if(busy||!query.isConnected)return
    if(names.length&&graph.offline)return toast('Local-only mode is on. Check Settings → Permissions.')
    if(cloud.length&&location.protocol==='file:')return toast('Run node server.js and open the local URL first.')
    if(localAuto)execute(levels,q,project,log,memory,cache,{names,online})
@@ -617,7 +720,8 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  for(const b of workspace.blocks||[])if(b.type==='skill'&&b.value==='Markdown instructions'&&b.guide?.trim()&&!skills.some(s=>s.name===b.name)&&skills.length<20)skills.push({name:b.name,description:b.description||'',guide:b.guide})
  const blocks=[...payload.blocks]
  for(const m of myTools().filter(m=>m.effects==='read'))if(!blocks.some(t=>t.plugin?.id===m.id)&&blocks.length<40)blocks.push({type:'tool',value:'Plugin',name:m.name,plugin:structuredClone(m)})
- const resume=resumesHere().get(n.id),resumes=resumesHere()
+ const key=testing?'':recoveryKey(n),resume=key?resumeRequests.get($('send')):undefined
+ if(key){resumeRequests.delete($('send'));$('compose')?.querySelector('.recoverTask')?.remove()}
  const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),signal,body:JSON.stringify({...request,...(resume?{resume}:{}),zone:Intl.DateTimeFormat().resolvedOptions().timeZone,key:keys.get(request.provider),serviceKeys:{Tavily:keys.get('Tavily')},task:payload.task,history:payload.history,extensions:payload.extensions,hasRules:payload.hasRules,instructions:payload.instructions,
    skills,blocks,documents:payload.documents,images:payload.images,files:testing?undefined:(chatData.get(graph.id)||[]).filter(f=>attachmentKind(f.type)!=='audio').map(f=>({name:f.name,data:f.data})),toolLimit:payload.toolLimit,approvals:payload.approvals,approvalRules:payload.approvalRules,planFirst:payload.planFirst,...(payload.helper?{helper:{...payload.helper,key:keys.get(payload.helper.provider)}}:{}),limit:payload.limit,temperature:payload.temperature,...(payload.share===false?{share:false}:{}),...(payload.draw?{draw:payload.draw,imageKey:keys.get(payload.draw.engine)}:{}),...(payload.film?{film:payload.film,filmKey:keys.get(payload.film.engine)}:{}),...(payload.steps?{turns:payload.steps}:{}),code:payload.code})})
  if(!(response.headers.get('content-type')||'').includes('ndjson')){
@@ -629,8 +733,6 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
  const names={spawn_agent:'Delegating',install_package:'Installing package',update_plan:'Planning',web_search:'Searching',fetch_url:'Opening',browser_open:'Opening in the browser',browser_view:'Reading the page',browser_click:'Clicking',browser_type:'Typing',browser_back:'Going back',browser_screenshot:'Looking at the page',run_python:'Running code',run_shell:'Running a command',shell_output:'Checking a command',shell_stop:'Stopping a command',read_pdf:'Reading a PDF',view_image:'Looking at an image',list_files:'Listing files',read_file:'Reading',write_file:'Writing',share_file:'Sharing',generate_image:'Creating an image',find_tools:'Finding tools',call_tool:'Using',load_skill:'Loading skill',propose_skill:'Proposing a skill'}
  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
  let buffer='',final,workspaceId=''
- // Stopping it yourself starts the next message afresh.
- signal.addEventListener('abort',()=>{if(workspaceId)resumes.delete(n.id)},{once:true})
  const calls=new Map(),jobs=new Map()
  let shell=null,browserAsk=null,questionAsk=null
  // A step like one allowed for this chat is allowed at once; the rest wait for Allow or Deny.
@@ -651,7 +753,8 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      // While the model writes, the chat shows Thinking with the tokens so far; anything it then does ends that line.
      if(e.type==='thinking'){thinking(e.tokens);continue}
      // Until it finishes, the task counts as stopped, so a crash or a lost connection can continue too.
-     if(e.type==='workspace'){workspaceId=e.id;if(!signal.aborted)resumes.set(n.id,e.id);continue}
+     if(e.type==='workspace'){workspaceId=e.id;continue}
+     if(e.type==='checkpoint'){if(e.id===workspaceId)rememberCheckpoint(key,e.id,model);continue}
      if(['tool','result','note','plan','file','specialist'].includes(e.type))thinking(null)
      // The run's id: messages the person writes while it works are added to this task.
      if(e.type==='run'){if(!testing){steering={run:e.id,say};sendLabel()}continue}
@@ -706,11 +809,11 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      else if(e.type==='plan')say('Plan · '+e.steps.map(s=>(s.status==='done'?'✓ ':s.status==='in_progress'?'→ ':'')+s.title).join(' · ').slice(0,300))
      else if(e.type==='specialist')say(e.name+' '+e.status+' - '+e.detail.slice(0,100))
      else if(e.type==='note')say(e.text.slice(0,160))
-     else if(e.type==='file')say('Shared · '+e.file.name)
+     else if(e.type==='file')activity(n,'Shared · '+e.file.name,e.branch?undefined:e.file.url)
    }
  }
  thinking(null)
- if(workspaceId&&final&&!final.error&&(!final.stopped||final.stopped==='repeats'))resumes.delete(n.id)
+ if(workspaceId&&final&&!final.error&&!final.stopped)rememberCheckpoint(key)
  if(!final||final.error)throw Error(final?.error||'The agent stopped early. Try again.')
  // Steps that failed and never worked, as Studio saw them, whatever the answer says.
  for(const f of final.failed||[])say('Not done · '+f.tool.replace(/_/g,' ')+' · '+f.error)
@@ -808,7 +911,7 @@ function drawActivity(){
  const boxes=activityBoxes()
  layer.innerHTML=boxes.map(({card,x,y,w},i)=>{
    if(card.idle)return '<button class="liveNode idle" data-card="'+i+'" style="left:'+x+'px;top:'+y+'px;width:'+w+'px" title="Change what this agent can use">'+
-     '<span class="liveTop">'+icon(card.glyph,17)+'<b>'+esc(card.title)+'</b></span><small>Available</small></button>'
+     '<span class="liveTop">'+icon(card.glyph,17)+'<b>'+esc(card.title)+'</b></span><small>'+(card.key==='code'&&agentSupport.code===false?'Not installed':card.key==='browser'&&agentSupport.browser===false?'Browser not found':'Available')+'</small></button>'
    if(card.specialist){
      const working=card.status==='Started',last=card.steps.at(-1)
      const summary=working?(last?(last.label.split('\n').find(l=>l.trim())||'').slice(0,80):'Starting…'):(card.status==='Completed'?'Done':card.status==='Limited'?'Stopped at its limit':'Problem')+' · '+card.steps.length+' step'+(card.steps.length===1?'':'s')
@@ -1039,6 +1142,8 @@ function confirmToolUse(names,signal){
  })
 }
 async function execute(levels,q,project,log,memory,cache,permission){
+ $('undoExample')?.remove()
+ let failedNode,failedRequest=false
  busy=true;controller=new AbortController()
  // The tool and skill choices made in the Test panel, as a person's choices on the chat page.
  const mine=chatChoices.get(graph.id)
@@ -1081,7 +1186,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
  }
  const counts={models:0,tools:0,tasks:0},spend=costMeter()
  const updateCounts=()=>{if(trace)trace.counts={...counts,cost:costLabel(spend)}}
- const activity=(n,detail)=>{if(trace){trace.feed.push({line:{name:n.name,text:detail}});refreshActivity()}}
+ const activity=(n,detail,url)=>{if(trace){trace.feed.push({line:{name:n.name,text:detail,...(url?{url}:{})}});refreshActivity()}}
  const toolCall=item=>{if(trace&&item)trace.feed.push({tool:item});refreshActivity()}
  const thinking=tokens=>{if(trace){trace.thinking=tokens;refreshActivity()}}
  const plan=steps=>{if(trace){trace.plan=steps;refreshActivity()}}
@@ -1153,6 +1258,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      })
    },
    finish(n,status){
+     if(status==='Failed')failedNode??=n.id
      running.delete(n.name)
      refreshActivity()
      const el=$('n'+n.id)
@@ -1219,7 +1325,12 @@ async function execute(levels,q,project,log,memory,cache,permission){
    if(project===graph){historyTurns=result.value.memory;deviceMemory(project,historyTurns,true)}
    if(result.value.facts){saveFacts(project,result.value.facts);const m=graph.nodes.find(n=>n.type==='memory'&&n.facts);if(project===graph&&m&&$('factsList'))showFacts(m)}
    for(const [key,pairs] of result.value.memory)memory.set(key,pairs)
- }catch(e){if(declined||!signal.aborted){$('query').value=q;$('query').dispatchEvent(new Event('input'))}log.push(['msg',declined?'Online tools declined. Your message is ready to edit.':signal.aborted?'Stopped.':e.message])}
+ }catch(e){
+   failedRequest=!signal.aborted&&!declined
+   if(e.nodeId)failedNode=e.nodeId
+   if(declined||!signal.aborted){$('query').value=q;$('query').dispatchEvent(new Event('input'))}
+   log.push(['msg',declined?'Online tools declined. Your message is ready to edit.':signal.aborted?'Stopped.':e.message])
+ }
  finally{
    if(cache)$('reusePapers').disabled=false
    if($('planSearches'))$('planSearches').disabled=!!reuse
@@ -1248,6 +1359,23 @@ async function execute(levels,q,project,log,memory,cache,permission){
      }
    }
    $('send').innerHTML=icon('Send',16)+'Send';renderChat(log);$('query').focus()
+   if(failedRequest&&!$('panel').classList.contains('researchDesk')){
+     const bad=node(failedNode)
+     const help=document.createElement('div')
+     help.className='runRepair'
+     help.innerHTML='<small>Check any actions that already ran before sending again.</small>'
+     const fix=document.createElement('button')
+     fix.className='outline';fix.textContent=bad?'Edit '+bad.name:'Check workflow'
+     fix.onclick=()=>{
+       if(!bad)return checkWorkflow()
+       if(folded(bad))expandGroup(folded(bad).first)
+       closeRun();show(bad.id);fit()
+     }
+     help.append(fix)
+     $('chat').append(help)
+     $('chat').scrollTop=$('chat').scrollHeight
+   }
+   offerRecovery()
    // A voice message gets a spoken answer when the Chat output reads answers aloud, as in the deployed chat page.
    if(heardVoice&&spoken&&speechSettings(graph)?.auto){const say=[...$('chat').querySelectorAll('button[data-speak]')].at(-1);if(say)readAloud(spoken,say)}
  }
@@ -1297,7 +1425,20 @@ function checkWorkflow(){
    if(graph.offline&&n.model&&cloudModel(n.model))issue('Local-only mode blocks '+n.name,'Choose an on-device model or local search.',()=>{reveal(n);setupModel(n)})
  }
  for(const n of graph.nodes.filter(config)){
-   if(!w.children(n).length)issue(n.name+' is unused','Connect its dot to an agent or delete it.',()=>reveal(n))
+   if(!w.children(n).length){
+     const candidates=byType('agent').filter(a=>n.value==='Markdown instructions'?a.behavior!=='Supervisor':['tool','skill','knowledge'].includes(n.type)||!attached(a.id).some(m=>m.type===n.type))
+     if(candidates.length===1){
+       const target=candidates[0]
+       issue('Connect '+n.name+' to '+target.name,'This resource is unused. Click to connect it. Undo is available.',()=>{connect(n.id,target.id);fit()})
+     }else issue(n.name+' is unused','Open settings to choose an agent for this resource.',()=>reveal(n))
+   }
+   else if(n.type==='skill'&&n.value==='Markdown instructions'&&!n.guide?.trim())issue(n.name+' needs instructions','Write instructions or import a skill file.',()=>{reveal(n);$('settings').querySelector('[data-key=guide]')?.focus()})
+   else if(n.type==='skill'&&n.value==='Markdown instructions'){
+     for(const a of w.children(n)){
+       if(a.behavior==='Supervisor')issue(n.name+' needs a writing agent','Open the supervisor and disconnect this skill before attaching it to a writer.',()=>reveal(a))
+       else if(modelFor(a)===models[0])issue('Choose a model for '+a.name,'Written skills need an AI model to follow the instructions.',()=>{reveal(a);modelLibrary(a)})
+     }
+   }
    else if(n.type==='knowledge'&&!n.value.trim())issue(n.name+' is empty','Paste notes or choose a document.',()=>reveal(n))
  }
  try{w.plan()}catch(e){
@@ -1332,31 +1473,76 @@ function inspectStage(level,results,paths,signal){
 initWorkspace()
 
 // Desktop: offer to connect a model before the first message, instead of failing after Send.
-async function connectNotice(p,agents){
- const missing=agents.find(n=>cloudModel(modelFor(n))&&!modelConnected(modelFor(n)))
- let target=missing,text,label
- if(missing){
-   const name=providerName(provider(modelFor(missing)))
-   text=missing.name+' uses '+name+', which isn’t connected on this computer yet.';label='Connect '+name
+// Bind the check to this composer. Switching projects reuses the panel element.
+async function connectNotice(p,agents,again){
+ const compose=$('compose'),send=$('send')
+ const current=()=>compose?.isConnected&&send?.isConnected
+ const target=agents.find(n=>cloudModel(modelFor(n))&&!modelConnected(modelFor(n)))
+ let missing=target,text
+ if(target){
+   text=target.name+' needs a connection to '+providerName(provider(modelFor(target)))+'.'
  }else{
-   const device=agents.find(n=>provider(modelFor(n))==='On device')
-   if(!device)return
-   let entry
-   try{
-     const data=await (await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status',model:modelId(device.model)})})).json()
-     entry=data.models?.find(m=>m.id===modelId(device.model))
-     if(!data.supported||!Array.isArray(data.models)||entry?.installed)return
-   }catch{return}
-   target=device;text=device.name+' uses '+modelId(device.model).split('/').pop()+', which runs on this computer but isn’t '+(entry?'installed':'added')+' yet.';label='Set up the model'
+   const devices=agents.filter(n=>provider(modelFor(n))==='On device')
+   if(devices.length){
+     try{
+       const res=await fetch('/device',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'status'}),signal:AbortSignal.timeout(10000)})
+       const data=await res.json()
+       if(!res.ok||!Array.isArray(data.models))throw Error()
+       missing=devices.find(n=>!data.models.some(m=>m.id===modelId(modelFor(n))&&m.installed))
+       if(missing)text=modelId(modelFor(missing)).split('/').pop()+' is not installed.'
+     }catch{
+       missing=devices[0]
+       text='Could not check the local model. Reopen model settings to check the connection or choose another model.'
+     }
+   }
  }
- if(!p.isConnected||!$('compose')||p.querySelector('.connectNotice'))return
- const box=document.createElement('div')
- box.className='section connectNotice';box.setAttribute('role','status')
- box.innerHTML='<p>'+esc(text)+'</p><button class="primary full">'+esc(label)+'</button>'
- box.querySelector('button').onclick=()=>{
-   if(busy)return
-   setupModel(target)
-   $('modal').addEventListener('close',()=>{if(!busy)run()},{once:true})
+ if(!current())return
+ if(missing){
+   const box=document.createElement('div')
+   box.className='section connectNotice';box.setAttribute('role','status')
+   box.textContent=text
+   p.querySelector('.section').after(box)
+   send.textContent='Set up model'
+   const setup=()=>{
+     if(busy||!current()||$('modal').open)return
+     setupModel(node(missing.id)||missing,again)
+   }
+   const cases=$('testCasesBox')
+   if(cases){
+     const notice=document.createElement('div')
+     notice.className='section connectNotice'
+     notice.textContent=text
+     const button=document.createElement('button')
+     button.className='outline full';button.textContent='Set up model';button.onclick=setup
+     notice.append(button);cases.prepend(notice)
+   }
+   return setup
  }
- p.querySelector('.section').after(box)
+ if(!agents.some(a=>a.toolMode==='Autonomous'&&a.code!==false))return
+ try{
+   const state=await sandboxRequest('status')
+   if(!current())return
+   agentSupport=state
+   drawActivity()
+   if(state.code||!state.supported)return
+   const box=document.createElement('div')
+   box.className='section connectNotice'
+   box.innerHTML='<p role="status">Optional for code and spreadsheets (150 MB).</p><button class="outline full">Install Python tools</button>'
+   p.querySelector('.section').after(box)
+   const install=box.querySelector('button')
+   install.onclick=async()=>{
+     install.disabled=true;install.textContent='Installing...'
+     try{
+       const result=await sandboxRequest('install')
+       if(!result.code)throw Error('The sandbox is not ready yet.')
+       agentSupport={...agentSupport,...result}
+       box.remove()
+       drawActivity()
+       if(current())toast('Python is ready.')
+     }catch(e){
+       box.querySelector('p').textContent=e.message
+       install.disabled=false;install.textContent='Retry installing'
+     }
+   }
+ }catch{} // Chat can still run when optional Python setup is unavailable.
 }

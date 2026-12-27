@@ -22,6 +22,6 @@ async function check(name){
  }
 }
 async function main(){
- for(const name of ['browser-smoke','customer-review','deployment-smoke','voice-smoke'])await check(name)
+ for(const name of ['first-run','first-result','builder-journey','draft-switching','layout-review','browser-smoke','customer-review','deployment-smoke','voice-smoke'])await check(name)
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

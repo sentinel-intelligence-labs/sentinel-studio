@@ -272,3 +272,16 @@ test('tool call inputs that are not strict JSON go back to the model as the JSON
  assert.deepEqual(JSON.parse(r.raw.tool_calls[0].function.arguments),r.calls[0].input)
  assert.equal(r.raw.tool_calls[1].function.arguments,'{}')
 })
+
+test('continuations only replay null assistant content alongside tool calls',()=>{
+ const {agentMessages}=require('../web/runtime/providers')
+ const raw={role:'assistant',content:null}
+ const history=agentMessages({instructions:'Respond',conversation:[
+   {role:'assistant',raw},{role:'user',content:'Continue'},{role:'assistant',text:''},
+   {role:'assistant',calls:[{id:'one',name:'read_file',input:{}}]}
+ ]})
+ assert.equal(history[1].content,'')
+ assert.equal(history[3].content,'')
+ assert.equal(history[4].tool_calls[0].id,'one')
+ assert.equal(raw.content,null)
+})

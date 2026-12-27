@@ -5,6 +5,10 @@ header{gap:12px}
 .eyebrow{font-size:11px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
 
 dialog:has(#projectList){width:560px}
+.projectTools{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.projectRow .cardField{flex:1;min-width:0;margin:0}
+.projectRow [data-rename],.projectRow [data-delete]{padding:9px}
+.projectRow[hidden]{display:none}
 #projectList{border-radius:12px;border:1px solid var(--line);background:white;overflow:auto;max-height:55vh}
 .projectActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .projectRow{display:flex;align-items:center;justify-content:space-between;padding:7px 10px}
@@ -42,6 +46,5 @@ dialog:has(#builder){width:535px}
  header #deploy span,header #run span{display:none}
  #blankStart{padding:14px}
  #blankStart h2{font-size:18px}
- #blankStart p{margin-bottom:12px}
 }
 .node:focus-visible{outline:3px solid #608aff;outline-offset:3px}

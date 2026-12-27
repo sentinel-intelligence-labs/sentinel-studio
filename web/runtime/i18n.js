@@ -30,7 +30,7 @@ function textTranslator(catalog){
   if(typeof value!=='string'||!value)return
   if(key.indexOf('{}')<0){exact.set(key,value);reverse.set(value,key);return}
   var parts=key.split('{}').map(function(p){return p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})
-  patterns.push({re:new RegExp('^'+parts.join('([\\s\\S]+?)')+'$'),value:value,literal:key.replace(/\{\}/g,'').length})
+  patterns.push({re:new RegExp('^'+parts.join('([\\s\\S]+?)')+'$'),value:value,line:key.indexOf(' · ')>=0,literal:key.replace(/\{\}/g,'').length})
  })
  // Longer fixed text first, so "Settings for {} tools" wins over "Settings for {}".
  patterns.sort(function(a,b){return b.literal-a.literal})
@@ -38,14 +38,30 @@ function textTranslator(catalog){
   var n=0
   return value.replace(/\{(\d*)\}/g,function(_,i){var part=found[i?Number(i)-1:n++];return part==null?'':(exact.get(part)||part)})
  }
+ // A changing part does not reach across " · " unless its text has one too, so "{} free" leaves "GPU · 8 GB free" alone.
+ function whole(core,any){
+  var hit=exact.get(core)
+  if(hit!=null)return hit
+  for(var i=0;i<patterns.length;i++){
+   var f=core.match(patterns[i].re)
+   if(f&&(any||patterns[i].line||!f.slice(1).some(function(p){return p.indexOf(' · ')>=0})))return fill(patterns[i].value,f.slice(1))
+  }
+  return null
+ }
  function translate(text){
   if(text==null)return null
   var s=String(text),m=s.match(/^(\s*)([\s\S]*?)(\s*)$/),core=m[2].replace(/\s+/g,' ')
   if(!core||!/[A-Za-z]/.test(core))return null
-  var hit=exact.get(core)
-  if(hit==null)for(var i=0;i<patterns.length;i++){var f=core.match(patterns[i].re);if(f){hit=fill(patterns[i].value,f.slice(1));break}}
+  var hit=whole(core)
+  // A line made of parts, such as "Best GPU · 8k context", is translated part by part.
+  if(hit==null&&core.indexOf(' · ')>0){
+   var parts=core.split(' · '),out=parts.map(function(p){var t=whole(p);return t==null?p:t}).join(' · ')
+   hit=out!==core?out:whole(core,true)
+  }
   return hit==null?null:m[1]+hit+m[3]
  }
+ // The translation of a whole text only, without trying its parts.
+ translate.whole=function(text){return whole(String(text).trim().replace(/\s+/g,' '))}
  translate.english=function(text){return reverse.get(String(text).trim())||String(text).trim()}
  return translate
 }

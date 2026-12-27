@@ -170,7 +170,11 @@ function agentMessages(r){
  const files=r.images?.length?attachmentParts(r.provider,r.images):null
  for(const m of r.conversation){
    if(m.role==='user')messages.push({role:'user',content:files&&m.attach?[{type:'text',text:String(m.content)},...files]:String(m.content)})
-   else if(m.role==='assistant')messages.push(m.raw&&!Array.isArray(m.raw)?m.raw:{role:'assistant',content:m.text||null,...(m.calls?.length?{tool_calls:m.calls.map(c=>({id:c.id,type:'function',function:{name:c.name,arguments:JSON.stringify(c.input||{})}}))}:{})})
+   else if(m.role==='assistant'){
+     const msg=m.raw&&!Array.isArray(m.raw)?m.raw:{role:'assistant',content:m.text||null,...(m.calls?.length?{tool_calls:m.calls.map(c=>({id:c.id,type:'function',function:{name:c.name,arguments:JSON.stringify(c.input||{})}}))}:{})}
+     // Empty replies can trigger another turn. Null content is only valid with tool calls.
+     messages.push(msg.content==null&&!msg.tool_calls?.length?{...msg,content:''}:msg)
+   }
    else if(m.role==='tool'){
      for(const x of m.results)messages.push({role:'tool',tool_call_id:x.id,content:String(x.content)})
      // Tool messages carry text only, so images the agent opened with view_image follow as a user message.

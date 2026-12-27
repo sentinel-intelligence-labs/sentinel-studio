@@ -135,9 +135,11 @@ test('paper writer drafts and reviews the original question with deduplicated, n
  const search=async(q,s,focus)=>({focus,topic:q,answer:'raw search output',sources:[{title:'A study',url:'https://doi.org/example',date:'2025',index:'Crossref',excerpt:'Measured change.'}]})
  const calls=[]
  const answer='The study found a change [1]. The available abstract does not establish whether this finding transfers to other settings.'
- const result=await start(g,{search,generate:async r=>{calls.push(r);return answer}}).next()
+ const result=await start(g,{search,generate:async r=>{calls.push(r);return calls.length===3?'[{"id":1,"supported":true,"quotes":{"1":"Measured change."}}]':answer}}).next()
  assert.equal(result.done,true)
- assert.equal(calls.length,2)
+ assert.equal(calls.length,3)
+ assert.match(calls[2].instructions,/Check each claim/)
+ assert.equal(JSON.parse(calls[2].input)[0].excerpts[1],'Measured change.')
  assert.match(calls[0].instructions,/evidence ledger/)
  assert.ok(calls[1].input.includes(answer))
  assert.match(calls[1].instructions,/original abstracts/)
@@ -168,7 +170,7 @@ test('optional planning uses a focused query then retries an empty search once w
  const g=JSON.parse(JSON.stringify(studio.paperDesk()))
  g.nodes.find(n=>n.behavior==='Report').model='device:Qwen/Qwen3.5-2B'
  const calls=[]
- const generate=async r=>r.instructions.includes('queries')?'{"queries":["focused query"]}':'This result comes from the supplied paper [1]. There is not enough information to draw a broader conclusion.'
+ const generate=async r=>r.instructions.startsWith('Check each claim')?'[{"id":1,"supported":true,"quotes":{"1":"Some findings."}}]':r.instructions.includes('queries')?'{"queries":["focused query"]}':'This result comes from the supplied paper [1]. There is not enough information to draw a broader conclusion.'
  const search=async(q,s,focus)=>{
    calls.push(q)
    const sources=q==='focused query'?[]:[{title:'Evidence',url:'https://doi.org/example',date:'2025',index:'OpenAlex',excerpt:'Some findings.'}]
@@ -285,13 +287,23 @@ test('a single-source draft cannot stand in for a multi-source synthesis',async(
 test('local research retries invalid citations once and honors model call limits',async()=>{
  const g=JSON.parse(JSON.stringify(studio.paperDesk()))
  g.nodes.find(n=>n.behavior==='Report').model='device:Qwen/Qwen3.5-2B'
- const search=async(q,s,focus)=>({focus,answer:'results',sources:[{title:focus,date:'2025',url:'https://doi.org/'+focus,index:'OpenAlex',excerpt:'Measured outcome.'}]})
+ const search=async(q,s,focus)=>({focus,answer:'results',sources:[{title:focus,date:'2025',url:'https://doi.org/'+focus,index:'OpenAlex',excerpt:'Measured outcome. Method '+focus+'.'}]})
  let calls=0
- const generate=async()=>++calls===3?'The two papers use different experimental methods [1, 2]. Their measurements cannot be compared without checking how the methods were implemented.':'Missing references'
+ const generate=async r=>{
+   calls++
+   if(r.instructions.startsWith('Check each claim'))return JSON.stringify([{id:1,supported:true,quotes:JSON.parse(r.input)[0].excerpts}])
+   return calls===3?'The two papers use different experimental methods [1, 2]. Their measurements cannot be compared without checking how the methods were implemented.':'Missing references'
+ }
  const result=await start(g,{search,generate}).next()
  assert.equal(createWorkflow.checkExpectation({match:'Cited synthesis'},result.value.answer),'Pass')
  assert.match(result.value.answer,/experimental methods \[1\] \[2\]/)
+ assert.equal(calls,4)
+ calls=0
+ g.budget={models:3}
+ const unchecked=await start(g,{search,generate}).next()
  assert.equal(calls,3)
+ assert.match(unchecked.value.answer,/Could not verify/)
+ assert.equal(createWorkflow.checkExpectation({match:'Cited synthesis'},unchecked.value.answer),'Fail')
  calls=0
  g.budget={models:2}
  const limited=await start(g,{search,generate}).next()

@@ -343,11 +343,17 @@ function connect(a,b){
  if(!(t.type==='agent'&&config(s)||flowType(t)&&(s.type==='input'||flowType(s))||flowType(s)&&t.type==='output'))return toast('Connect this component to an agent.')
  if(graph.edges.some(e=>e[0]===s.id&&e[1]===t.id))return
  if(config(s)&&!['knowledge','skill','tool'].includes(s.type)&&attached(t.id).some(n=>n.type===s.type))return toast('Disconnect the current '+types[s.type][0]+' first.')
- checkpoint();graph.edges.push([s.id,t.id]);show(t.id)
+ checkpoint();graph.edges.push([s.id,t.id])
+ const auto=s.type==='tool'&&preferAutomatic(t)
+ show(t.id)
+ if(auto)toast('With several tools, the model now chooses which to use.')
 }
 const textSkills=['Word count','Uppercase','Lowercase','Unique lines','Extract links','Format JSON','Markdown instructions']
 // Built-in tools come from the engine's registry, so a new tool appears here without other changes.
 const toolCatalog=createWorkflow({nodes:[],edges:[]}).toolCatalog
+function onlineTool(t){
+ return t.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool'].includes(t.value)&&!toolCatalog[t.value]?.offline&&!(t.value==='Plugin'&&['steps','code'].includes(t.plugin?.runs?.kind))
+}
 // Studio's own tools come from its plugin catalog, then the blocks that connect to other systems.
 const actions=[...textSkills,...createWorkflow({nodes:[],edges:[]}).firstPartyTools().map(m=>m.name),'MCP tool','HTTP API','Workflow']
 function add(type,p,source,action,definition){
@@ -357,8 +363,8 @@ function add(type,p,source,action,definition){
    if(type==='skill'||type==='tool'){
      const skill=type==='skill'
      const names=skill?textSkills.filter(v=>v!=='Markdown instructions'):actions.filter(v=>!textSkills.includes(v))
-     dialog(skill?'Skills':'Tools','<p>'+(skill?'Skills are instructions an agent follows when they fit the task.':'Tools give agents actions they can use during a run.')+'</p>'+(skill?'<button id="browseSkills" class="primary full">'+icon('Library',16)+'Skills in the library</button><div class="skillStarts"><button id="newBlock" class="outline">'+icon('Plus',16)+'Write a skill</button><button id="importSkillFile" class="outline">'+icon('Upload',16)+'Import SKILL.md…</button><button id="skillFromLink" class="outline">'+icon('ArrowUpRight',16)+'From a link…</button></div><input type="file" id="skillFile" accept=".md,.txt,text/markdown" hidden>'+
-       '<form id="skillLinkBox" hidden><label class="field">Link to a SKILL.md, a GitHub folder or a JSON list of skills<span class="flex"><input id="skillLink" type="url" maxlength="2000" placeholder="https://github.com/anthropics/skills"><button class="primary" id="getSkillLink">Get</button></span></label><p role="alert" class="danger" id="skillLinkIssue"></p><div id="skillLinkList" class="choiceGrid"></div></form><h3 class="toolHeading">Text steps</h3><p class="hint">Change the text before it reaches the model.</p>':toolSources())+'<div class="choiceGrid">'+names.map((name,i)=>'<button class="choice" data-tool="'+i+'">'+icon(skill?'BookOpen':'Wrench')+'<span>'+esc(name)+'</span></button>').join('')+'</div>')
+     dialog(skill?'Skills':'Tools',(skill?'<button id="browseSkills" class="outline full">'+icon('Library',16)+'Skills in the library</button><div class="skillStarts"><button id="newBlock" class="outline">'+icon('Plus',16)+'Write a skill</button><button id="importSkillFile" class="outline">'+icon('Upload',16)+'Import SKILL.md…</button><button id="skillFromLink" class="outline">'+icon('ArrowUpRight',16)+'From a link…</button></div><input type="file" id="skillFile" accept=".md,.txt,text/markdown" hidden>'+
+       '<form id="skillLinkBox" hidden><label class="field">Link to a SKILL.md, a GitHub folder or a JSON list of skills<span class="flex"><input id="skillLink" type="url" maxlength="2000" placeholder="https://github.com/anthropics/skills"><button class="primary" id="getSkillLink">Get</button></span></label><p role="alert" class="danger" id="skillLinkIssue"></p><div id="skillLinkList" class="choiceGrid"></div></form><h3 class="toolHeading">Text steps</h3>':toolSources())+'<div class="choiceGrid">'+names.map((name,i)=>'<button class="choice" data-tool="'+i+'">'+icon(skill?'BookOpen':'Wrench')+'<span>'+esc(name)+'</span></button>').join('')+'</div>')
      $('newBlock').onclick=()=>{
        $('modal').close()
        if(skill)add('skill',p,null,null,{type:'skill',value:'Markdown instructions',name:'New skill',guide:''})
@@ -394,7 +400,31 @@ function add(type,p,source,action,definition){
          }catch(err){toast(err.message)}
        }
      }
-     if(!skill)bindToolSources()
+     if(!skill){
+       bindToolSources()
+       const descriptions=new Map(createWorkflow({nodes:[],edges:[]}).firstPartyTools().map(t=>[t.name,t.description]))
+       const tools=[...$('modal').querySelectorAll('[data-tool]')]
+       const list=tools[0].parentElement
+       list.classList.add('studioChoices')
+       list.previousElementSibling.insertAdjacentHTML('beforebegin','<label class="field"><input id="toolFilter" type="search" aria-label="Find a built-in tool" placeholder="Search tools"></label><p hidden id="toolEmpty" role="status">No matching built-in tools. Try a different search or open the library above.</p>')
+       for(const b of tools){
+         const text=descriptions.get(names[+b.dataset.tool])
+         if(text){b.title=text;b.setAttribute('aria-description',text)}
+       }
+       const input=$('toolFilter')
+       const heading=list.previousElementSibling
+       heading.remove()
+       $('browseTools').after(input.parentElement,$('toolEmpty'),list)
+       input.oninput=()=>{
+         const terms=input.value.toLowerCase().trim().split(/\s+/)
+         tools.forEach(b=>b.hidden=!terms.every(term=>(b.textContent+' '+b.title).toLowerCase().includes(term)))
+         $('toolEmpty').hidden=tools.some(b=>!b.hidden)
+       }
+       input.onkeydown=e=>{
+         const matches=tools.filter(b=>!b.hidden)
+         if(e.key==='Enter'&&!e.isComposing&&matches.length===1){e.preventDefault();matches[0].click()}
+       }
+     }
      $('modal').querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{$('modal').close();add(type,p,null,names[+b.dataset.tool])})
      return
    }
@@ -566,7 +596,7 @@ function roleField(n){
    `<input id="detailRole" data-key="role" autocomplete="off" value="${esc(n.role)}" placeholder="Type a role, such as Tax adviser">`)+'</div>'
 }
 function agentFields(n){
- return roleField(n)+modelControl(n.model)+(modelFor(n)===models[0]?'<p class="modeHint">Choose an AI model so this agent can follow instructions and write answers.</p>':field('instructions','Instructions',n.instructions,null,4))
+ return roleField(n)+modelControl(n.model)+(modelFor(n)===models[0]?'':field('instructions','Instructions',n.instructions,null,4))
 }
 // Advanced settings of an agent, grouped. They render with the side panel and move into the Advanced settings
 // window while it is open, so every change saves and refreshes the same way.
@@ -709,10 +739,114 @@ function searchStatus(n){
  helperStatus({box:'searchStatus',route:'/search',body:{},name:'search by meaning',deploy:'LOCAL_EMBED_URL and LOCAL_RERANK_URL',quiet:true,unsupported:'Search by meaning is not available for this computer’s system.',
    model:s=>{meaningInstalled=!!s.installed;return {installed:s.installed,remaining:s.remaining}},current:()=>n.search==='meaning'})
 }
+// Keep a next action in view while the settings themselves scroll.
+function bindNextStep(n,p){
+ const resource=['knowledge','tool','skill','memory'].includes(n.type)
+ if(!resource&&n.type!=='agent')return
+ const footer=document.createElement('div')
+ footer.className='blockNext'
+ p.append(footer)
+ const agents=graph.nodes.filter(a=>a.type==='agent')
+ const owners=resource?agents.filter(a=>attached(a.id).includes(n)):[]
+ const tip=document.createElement('small')
+ tip.setAttribute('role','status')
+ footer.append(tip)
+ const button=(label,fn,primary=true)=>{
+   const b=document.createElement('button')
+   b.className=(primary?'primary':'outline')+' full'
+   b.textContent=label;b.onclick=()=>{if(!busy&&node(n.id)===n)fn()}
+   footer.append(b)
+   return b
+ }
+ if(!resource){
+   let broken=false
+   try{createWorkflow(graph).plan()}catch{broken=true}
+   const needsWriter=modelFor(n)===models[0]&&attached(n.id).some(m=>m.type==='skill'&&m.value==='Markdown instructions')
+   const missing=modelFor(n)===models[0]&&!attached(n.id).some(m=>['tool','knowledge','skill'].includes(m.type))&&n.behavior!=='Supervisor'&&!n.field&&!n.bindings?.length
+   const model=modelFor(n)
+   const setup=cloudModel(model)&&!modelConnected(model)||provider(model)==='On device'&&deviceAdvice?.models&&!deviceAdvice.models.includes(model)
+   if(setup||missing||needsWriter&&n.behavior!=='Supervisor'){
+     // The model row is the only setup action in agent settings.
+     footer.remove()
+     p.querySelector('#setModel')?.classList.add('modelNeeded')
+     if(needsWriter)p.querySelector('#setModel small').textContent='Written skills need an AI model to follow the instructions.'
+     return
+   }else if(broken){
+     tip.textContent='The workflow needs attention before testing.'
+     button('Check workflow',checkWorkflow)
+   }else{
+     button('Test workflow',()=>run(undefined,'chat'))
+   }
+   if(agents.length>1&&n.behavior!=='Supervisor')button('Test this agent only',()=>run(n,'chat'),false)
+   return
+ }
+ const guide=n.type==='skill'&&n.value==='Markdown instructions'
+ const needed=()=>guide&&!n.guide?.trim()?'guide':n.type==='knowledge'&&!n.value?.trim()?'value':n.value==='HTTP API'&&!n.url?.trim()?'url':''
+ const hints={guide:'Write instructions or import a skill file.',value:'Paste notes or add a document.',url:'Enter the web address this tool should call.'}
+ const focusMissing=()=>{
+   const field=p.querySelector('[data-key="'+needed()+'"]')
+   if(field){field.focus();field.scrollIntoView({block:'center'})}
+ }
+ const update=()=>{
+   const key=needed()
+   tip.textContent=key?hints[key]:owners.length?'':'Not connected'
+   if(owners.length)next.textContent=key?({guide:'Add instructions',value:'Add knowledge',url:'Enter address'})[key]:owners.length===1?(agents.length===1?'Back to agent':'Back to '+owners[0].name):'Open agent'
+ }
+ let next
+ if(owners.length){
+   let owner
+   if(owners.length>1){
+     owner=document.createElement('select')
+     owner.setAttribute('aria-label','Connected agent')
+     for(const a of owners)owner.add(new Option(a.name,a.id))
+     footer.append(owner)
+   }
+   next=button('',()=>{if(needed())return focusMissing();show(owner?.value||owners[0].id)})
+   if(n.type==='knowledge'&&owners.length===1&&agents.length===1){
+     const test=button('Test with these notes',()=>run(undefined,'chat'),false)
+     const refresh=()=>test.hidden=!!needed()
+     p.querySelector('.scroll').addEventListener('input',refresh)
+     refresh()
+   }
+ }else{
+   const eligible=agents.filter(a=>(!guide||a.behavior!=='Supervisor')&&(n.type!=='memory'||!attached(a.id).some(item=>item.type==='memory')))
+   let pick
+   if(eligible.length>1){
+     pick=document.createElement('select')
+     pick.setAttribute('aria-label','Connect to agent')
+     for(const a of eligible)pick.add(new Option(a.name,a.id))
+     footer.append(pick)
+   }
+   if(eligible.length)button(eligible.length===1?'Connect to '+eligible[0].name:'Connect to agent',()=>{
+     const a=pick?node(pick.value):eligible[0]
+     if(!a)return
+     connect(n.id,a.id)
+     if(needed()){show(n.id);focusMissing()}
+     fit()
+   })
+   else if(!agents.length||guide)button('Add an agent and connect',()=>{
+     add('agent')
+     const a=node(selected)
+     if(a?.type==='agent'){connect(n.id,a.id);if(needed()){show(n.id);focusMissing()}fit()}
+   })
+   else{button('Manage resources',()=>resourceBrowser());tip.textContent='Each agent already has memory. Disconnect one to replace it.';return}
+ }
+ update()
+ p.querySelector('.scroll').addEventListener('input',update)
+}
 function show(id,details=true){
  const previousWidth=rect().width
  const previous=mode==='edit'&&selected===id&&!$('settings').hidden&&$('settings').querySelector('.scroll')
  const scrollTop=previous?.scrollTop||0
+ // A settings change can rebuild the form. Keep keyboard navigation on the same control.
+ const focused=document.activeElement
+ const focusRoot=previous&&[previous,$('advancedHost')].find(root=>root?.contains(focused))
+ let restoreFocus
+ if(focusRoot&&focused.matches('select,input[type=checkbox]')){
+   const attr=['data-key','data-accept','data-return','data-draw-with','data-film-with','data-speak-with'].find(a=>focused.hasAttribute(a))
+   if(focused.id)restoreFocus='#'+CSS.escape(focused.id)
+   else if(attr)restoreFocus=focused.tagName+'['+attr+'="'+CSS.escape(focused.getAttribute(attr))+'"]'
+ }
  const expanded=previous?Array.from(previous.querySelectorAll('details[open]>summary'),s=>studioLanguage.english(s.textContent)):[]
  selected=id;mode='edit';link=null
  const n=node(id),agent=n?.type==='agent'
@@ -743,13 +877,17 @@ function show(id,details=true){
  else html+=field('value',k==='input'?'Placeholder':'Note',n.value,null,k==='note'?7:0)+(k==='input'?acceptFields(n):'')
  let others=k==='agent'?a:graph.edges.filter(e=>e.includes(id)).map(e=>node(e.find(x=>x!==id)))
  p.innerHTML=dockedHeading((k==='skill'?'Skill':k==='tool'?'Tool':types[k][0])+' settings')+'<div class="scroll"><div class="section">'+html+'</div>'+
- (agent||k==='note'||!others.length?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')}</div>`)+
+ (agent||k==='note'||!others.length||['tool','skill','knowledge','memory'].includes(k)&&others.every(m=>m.type==='agent')?'':`<div class="section"><h3>Connected components</h3>${others.map(m=>`<button class="linked" data-ref="${m.id}">${badge(m.type)}<span>${esc(m.name)}</span>${icon('ChevronRight',16)}</button>`).join('')}</div>`)+
  '</div>'
  p.querySelector('.close').onclick=()=>show()
+ bindNextStep(n,p)
  if(isRecipe(n))$('editRecipe').onclick=()=>recipeEditor(k,null,n)
  if($('openFlow'))$('openFlow').onclick=()=>{const i=workspace.projects.findIndex(p=>p.id===n.flow);if(i>=0){stash();activate(i)}}
  if($('sourceBox'))renderSources(n)
  if(k==='skill'&&n.value==='Markdown instructions'){
+   const guide=p.querySelector('[data-key="guide"]')
+   guide.placeholder='Example: When summarizing notes, start with the decision. Then list each action, owner and due date. Mark missing details as unknown.'
+   guide.rows=6
    const b=document.createElement('button')
    b.className='outline full';b.id='saveBlock';b.textContent='Save to My blocks'
    b.onclick=()=>saveBlock(n)
@@ -823,6 +961,10 @@ function show(id,details=true){
  }
  // While Advanced settings is open for this agent, it shows the settings just bound; another block closes it.
  if($('modal').dataset.agent){if($('modal').dataset.agent===id)moveAdvanced();else $('modal').close()}
+ if(restoreFocus){
+   const root=focusRoot===$('advancedHost')?focusRoot:p
+   root.querySelector(restoreFocus)?.focus({preventScroll:true})
+ }
  if($('listMcp'))$('listMcp').onclick=async()=>{
    const box=$('mcpOptions')
    if(graph.offline){box.textContent='Local-only mode is enabled.';return}
@@ -1011,7 +1153,7 @@ function actionFields(n){
 function workflowFields(n){
  if(n.type==='approval')return field('value','Instructions for the reviewer',n.value,null,3)+'<p>The chat user can edit, approve or decline. Declining stops this run.</p>'
  if(n.type==='tool'&&n.value==='Plugin')return pluginFields(n)
- if(n.type==='tool'||n.type==='skill')return field('value','Action',n.value,actions)+(n.value==='Markdown instructions'?'<p>Paste or import SKILL.md instructions. Scripts and linked files are not loaded.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Recent Google News headlines for a topic. No key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Uses Tavily if connected, otherwise DuckDuckGo. No key needed.</p><p>Without a Tavily key, searches are rate limited.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"><small>1 to 10.</small></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"><small>200 to 20,000.</small></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
+ if(n.type==='tool'||n.type==='skill')return field('value',n.type==='skill'?'Skill type':'Tool type',n.value,actions.filter(name=>name===n.value||textSkills.includes(name)===(n.type==='skill')))+(n.value==='Markdown instructions'?'<p>Describe when to use the skill and what to do. You can also import the instructions from a file.</p><label class="field">Import skill<input type="file" id="skillFile" accept=".md,.txt"></label>'+field('guide','Instructions',n.guide||'',null,10):n.type==='skill'?'<p>Transforms incoming text on this device before model processing.</p>':'')+(n.type==='skill'?'':(n.value==='Case check'?'<button id="records" class="primary full">Edit records</button><details class="advanced"><summary>Bulk edit</summary>'+field('table','Case records · one check per line',n.table,null,10)+'<p>Case ID | measure | actual | expected | source | action | optional follow-up. Use a single alphanumeric ID. Compare text or numbers with &lt;, &gt;, &lt;= or &gt;=.</p></details>':n.value==='News search'?'<p>Recent Google News headlines for a topic. No key needed.</p>':n.value==='Paper search'?field('focus','Research focus',n.focus||'Recent research',['Recent research','Surveys','Evaluations','Replication studies'])+'<p>Searches OpenAlex and Crossref. Internet required. No keys.</p>':n.value==='Workflow'?workflowToolFields(n):n.value==='Web research'?field('searchProvider','Search provider',n.searchProvider||'Automatic',['Automatic','Public sources','Tavily'])+'<p>Uses Tavily if connected, otherwise DuckDuckGo. No key needed.</p><p>Without a Tavily key, searches are rate limited.</p><details class="advanced"><summary>Search settings</summary><label class="field">Results per search<input type="number" min="1" max="10" data-key="results" placeholder="3" value="'+esc(n.results||'')+'"><small>1 to 10.</small></label><label class="field">Tavily search depth<select data-key="depth">'+['basic','advanced'].map(v=>'<option '+((n.depth||'basic')===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="field">Characters kept per page<input type="number" min="200" max="20000" data-key="excerpt" placeholder="1800" value="'+esc(n.excerpt||'')+'"><small>200 to 20,000.</small></label><p>Advanced depth costs more Tavily credits.</p></details>':n.value==='HTTP API'?'<p>Calls an API your administrator approved. Hosts and keys are set on the Studio server, never in the project.</p>'+
  '<label class="field">Method<select data-key="method">'+['GET','POST'].map(m=>'<option '+((n.method||'GET')===m?'selected':'')+'>'+m+'</option>').join('')+'</select></label>'+
  '<label class="field">Address<input data-key="url" maxlength="2000" placeholder="https://api.example.com/orders?q={{input}}" value="'+esc(n.url||'')+'"><small>{{input}} is replaced by the incoming text.</small></label>'+
  (n.method==='POST'?'<label class="field">JSON body<textarea data-key="body" rows="4" maxlength="4000" placeholder="{&quot;query&quot;:&quot;{{input}}&quot;}">'+esc(n.body||'')+'</textarea></label><p>POST can change data, so each call waits for the agent\'s Approvals setting.</p>':'')+
@@ -1472,7 +1614,7 @@ function resourcePanel(n){
  const canAct=modelFor(n)!==models[0]&&!['Supervisor','Report'].includes(n.behavior)&&n.output!=='JSON'
  const label={knowledge:'Knowledge',tool:'Tools',skill:'Skills',memory:'Memory'}
  return '<section class="agentResources"><div><h3>Resources</h3><button id="browseResources">All resources</button></div>'+
- (canAct||acting(n,links)?'<div class="autonomyBox">':'')+(canAct?'<label class="check autonomy"><input type="checkbox" id="autonomyToggle" '+(n.toolMode==='Autonomous'?'checked':'')+'><span><b>Work autonomously</b><small>Plans, searches the web, downloads data, runs code in a sandbox and creates files such as Excel reports.</small></span></label>':'')+autonomyExtras(n,links,canAct)+(canAct||acting(n,links)?'</div>':'')+
+ (canAct||acting(n,links)?'<div class="autonomyBox">':'')+(canAct?'<label class="check autonomy"><input type="checkbox" id="autonomyToggle" '+(n.toolMode==='Autonomous'?'checked':'')+'><span><b>Work autonomously</b><small>Let the agent plan and choose tools.</small></span></label>':'')+autonomyExtras(n,links,canAct)+(canAct||acting(n,links)?'</div>':'')+
  Object.entries(label).map(([type,name])=>{
    const items=links.filter(m=>m.type===type)
    return '<div class="resourceLine">'+badge(type)+'<b>'+name+'</b><span>'+items.length+'</span>'+

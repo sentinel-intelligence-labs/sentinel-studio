@@ -107,7 +107,8 @@ for(const id of ['#browseResources','#setModel'])await modal(id)
  assert.equal(await width('#panel'),original+164)
  // Test cases runs the test questions; Test settings holds them and the call caps.
  await c('.panelTabs button:text-is("Test cases")')
- assert.ok(await p.isVisible('#runTests'));assert.equal(await p.locator('#panel [data-cap=models]').count(),0)
+ assert.ok(await p.isVisible('#addHere'));assert.ok(await p.isVisible('#suggestHere'))
+ assert.equal(await p.locator('#configureTests,#runTests,#panel [data-cap=models]').count(),0)
  assert.equal(await p.isVisible('#query'),false)
  await c('.panelTabs button:text-is("Chat")')
  await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#deploySetup')
@@ -299,7 +300,9 @@ console.log('starter templates OK',count)
 await menu('File','Blank canvas');await p.evaluate(()=>{deviceAdvice={installed:'acme/tiny',models:['device:acme/tiny']}});await c('#startAgent')
 assert.equal(await p.evaluate(()=>graph.nodes.find(n=>n.type==='agent').model),'device:acme/tiny')
 await menu('File','Blank canvas');await p.evaluate(()=>{deviceAdvice=null;newestLive.clear();workspace.defaultModel=''});await c('#startAgent')
-await c('#run');await c('#back')
+await c('#run');await c('#back:has-text("Set up model")')
+await p.waitForSelector('#applyTo',{state:'attached'})
+await c('#cancel');await c('#panel .close');await c('.node.agent')
 await f('#detailRole','Customer success');await c('#openAdvanced');await c('#modal .close');await c('#setModel');await c('[data-mode="API"]')
 assert.deepEqual(await p.locator('.segments button').allTextContents(),['No AI','Local models','API'])
 assert.deepEqual(await p.locator('#apiProvider option').evaluateAll(options=>options.map(o=>o.value)),['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Custom'])
@@ -310,6 +313,16 @@ await p.selectOption('#apiProvider','OpenAI')
 await p.waitForFunction(()=>!/Loading/.test(document.querySelector('#availability')?.textContent||''),null,{timeout:30000})
 const newest=await p.locator('#modelPick option').first().getAttribute('value')
 assert.ok(newest);assert.equal(await p.inputValue('#modelName'),newest)
+const originalTarget=await p.inputValue('#applyTo')
+await f('#key','draft-only')
+for(const scope of ['', '*',originalTarget]){
+ await p.selectOption('#applyTo',scope)
+ assert.equal(await p.getAttribute('[data-mode="API"]','aria-pressed'),'true')
+ assert.equal(await p.inputValue('#apiProvider'),'OpenAI')
+ assert.equal(await p.inputValue('#key'),'draft-only')
+ assert.equal(await p.inputValue('#modelName'),newest)
+}
+await f('#key','')
 assert.equal(await p.inputValue('#modelPick'),newest);await c('#confirm')
 await c('#setModel')
 assert.equal(await p.inputValue('#apiProvider'),'OpenAI')
@@ -323,7 +336,7 @@ await c('#openAdvanced');await f('#modal [data-key="systemPrompt"]','Be concise.
 await f('#modal [data-key="temperature"]','0.3');assert.ok(await p.isHidden('#modal #namedFields'));await c('#modal #promptPreview')
 assert.ok((await txt('#modal #promptText')).includes('Mandatory rules for every reply:\nBe concise.'))
 await f('#modal [data-key="systemPrompt"]','Be brief.');assert.ok((await txt('#modal #promptText')).includes('Be brief.'));await c('#modal .close')
-await c('[data-create="knowledge"]');await f('[data-key="value"]','Refunds within 30 days.');assert.ok(await p.isVisible('#addFiles'));assert.equal(await p.locator('#ocrLanguage').count(),0);await f('#searchTerms','refunds');await p.press('#searchTerms','Enter');await p.waitForSelector('#searchHits .searchHit');assert.equal(await p.locator('#saveBlock').count(),0);await c('#settings .linked');await p.keyboard.press('Control+c');await p.keyboard.press('Control+v');assert.equal(await p.locator('.node.knowledge').count(),2)
+await c('[data-create="knowledge"]');await f('[data-key="value"]','Refunds within 30 days.');assert.ok(await p.isVisible('#addFiles'));assert.equal(await p.locator('#ocrLanguage').count(),0);await f('#searchTerms','refunds');await p.press('#searchTerms','Enter');await p.waitForSelector('#searchHits .searchHit',{timeout:30000});assert.equal(await p.locator('#saveBlock').count(),0);await c('.blockNext button:has-text("Back to agent")');await p.keyboard.press('Control+c');await p.keyboard.press('Control+v');assert.equal(await p.locator('.node.knowledge').count(),2)
 await c('#undo');assert.equal(await p.locator('.node.knowledge').count(),1)
 await f('#filter','Wikipedia');assert.ok(await p.isVisible('[data-type=tool]'));await f('#filter','')
 await p.locator('.tab.current button').first().dblclick();await p.fill('.tab.current input','Support');await p.keyboard.press('Enter')
@@ -336,7 +349,7 @@ assert.match(await txt('.runActivity>summary'),/step/)
 await c('.runActivity>summary');await c('.actStep>summary');await p.waitForSelector('.actStep .actBody pre')
 console.log('advanced and local run OK')
 await c('#panel .close')
-await c('#run');await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#releaseTarget')
+await c('#run');await c('.panelTabs button:has-text("Deploy")');await p.waitForSelector('#releaseTitle')
 // On this computer, schedules, triggers and chat apps are set in Deployments; Deploy has them for server packages.
 assert.equal(await p.isVisible('#runWays'),false);assert.equal(await p.locator('#panel .readiness').count(),0)
 await c('#fresh')
@@ -374,7 +387,7 @@ await c('#existing');await f('#deployUrl','http://invalid.example');await c('#de
 await c('#fresh')
 const packageEvent=p.waitForEvent('download');await c('#deployAction');assert.match((await packageEvent).suggestedFilename(),/-server.zip$/)
 // Publishing on this computer finishes cleanly: the link shows, the checklist goes and no error is left behind.
-await c('#thisComputer');await p.waitForSelector('#releaseTarget');await c('#deployAction')
+await c('#thisComputer');await p.waitForSelector('#releaseTitle');await c('#deployAction')
 await p.waitForSelector('#destination h3:has-text("is live")');assert.equal((await txt('#deployStatus')).trim(),'');assert.equal(await p.locator('#panel .readiness').count(),0)
 // The published agent's chat page answers, with the run's steps folded above the answer.
 {
@@ -427,7 +440,23 @@ for(const w of [1440,1024,800,390]){
  assert.deepEqual(issues,[],String(w)+' layout '+issues.join(','))
 }
 await p.setViewportSize({width:1280,height:800})
-await p.evaluate(()=>workspace.defaultModel='device:Qwen/Qwen3.5-9B')
+// These workflow tests simulate generation. Simulate the corresponding installed model too,
+// so an empty device inventory does not route Send to the setup dialog (covered by first-run).
+await p.route('**/device',route=>{
+ const request=route.request()
+ if(request.method()!=='POST'||request.postDataJSON()?.action!=='status')return route.fallback()
+ return route.fulfill({json:{models:[{id:'Qwen/Qwen3.5-9B',installed:true}]}})
+})
+await p.evaluate(()=>{workspace.defaultModel='device:Qwen/Qwen3.5-9B';deviceAdvice={installed:'Qwen/Qwen3.5-9B',models:[workspace.defaultModel]}})
+await menu('File','Create an agent')
+await c('#confirm')
+assert.equal(await p.evaluate(()=>document.activeElement.id),'goal')
+await f('#goal','Prepare a team announcement')
+await p.route('**/generate',route=>route.fulfill({status:503,json:{error:'No connection'}}),{times:1})
+await c('#confirm')
+await c('#quickFallback')
+assert.ok(await p.isVisible('#modal[open]'))
+await c('#modal .close')
 let designs=0
 await p.route('**/generate',route=>{
  const req=route.request().postDataJSON()
@@ -460,11 +489,27 @@ await c('#modal .close')
 await menu('File','Blank canvas')
 await c('[data-type=tool]');await c('#apiWizard')
 const specDoc={openapi:'3.1.0',servers:[{url:'https://example.com'}],paths:{'/products/{code}':{get:{summary:'Catalog',parameters:[{name:'code',in:'path',schema:{type:'string'}}]}}}}
+specDoc.paths['/categories']={get:{summary:'Categories'}}
 await p.setInputFiles('#apiSpec',{name:'catalog.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(specDoc))})
 await p.waitForSelector('#apiPreview')
 assert.match(await txt('#apiPreview'),/products\/\{\{code\}\}/)
+await f('#apiDescription','Look up a product')
+await p.selectOption('#apiOp','1')
+assert.notEqual(await p.inputValue('#apiDescription'),'Look up a product')
+await p.selectOption('#apiOp','0')
+assert.equal(await p.inputValue('#apiDescription'),'Look up a product')
 await p.uncheck('#placeApi');await c('#confirm')
 await menu('File','Templates');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
+await p.selectOption('#accessPreset','files')
+for(const id of ['useShell','useComputer','useBrowser','useWeb','delegateTasks'])assert.equal(await p.isChecked('#'+id),false)
+await c('#confirm')
+assert.match(await p.inputValue('#query'),/squares/)
+assert.deepEqual(await p.evaluate(()=>[servicesFor(graph),graph.nodes.find(n=>n.type==='agent').extensions.web,graph.testCases[0].input===graph.sample]),[[],false,true])
+await menu('File','Templates');await p.locator('[data-ready]',{hasText:'General assistant'}).first().click()
+await p.selectOption('#accessPreset','files')
+await p.check('#useWeb')
+assert.equal(await p.inputValue('#accessPreset'),'custom')
+await p.selectOption('#accessPreset','standard')
 // New autonomous agents start with commands on (each one still asks for approval) and delegation on.
 assert.equal(await p.isChecked('#useShell'),true)
 assert.ok(await p.isVisible('#specialistLimit'));await p.uncheck('#delegateTasks');assert.ok(await p.isHidden('#specialistLimit'));await p.check('#delegateTasks')
@@ -507,21 +552,22 @@ await p.route('**/agent',async route=>{
  const lines=[{event:{type:'model'}},{event:{type:'plan',steps:[{title:'Make the file',status:'in_progress'}]}},{event:{type:'tool',name:'run_python',input:{code:'import csv\nprint(1)'}}},
    {event:{type:'result',name:'run_python',error:false,text:'Finished'}},
    ...(r.task==='Make a CSV of squares'?[{event:{type:'tool',name:'call_tool',input:{name:'Calculator',input:{expression:'2*3'}}}},{event:{type:'result',name:'call_tool',error:false,text:'6'}}]:[]),
+   {event:{type:'file',file:{name:'out/squares.csv',url:'/agent-files/'+'a'.repeat(32)+'/out/squares.csv'}}},
    {done:true,answer:'Made the file.',files:[{name:'out/squares.csv',size:20,description:'Squares',url:'/agent-files/'+'a'.repeat(32)+'/out/squares.csv'}],proposals:[{name:'Squares table',description:'Make a squares CSV',instructions:'# Squares\nUse csv.'}],plan:[],turns:3}]
  if(r.task==='Make a CSV of squares')await new Promise(resolve=>setTimeout(resolve,1500))
  return route.fulfill({contentType:'application/x-ndjson',body:lines.map(l=>JSON.stringify(l)).join('\n')+'\n'})
 })
 await f('#query','Make a CSV of squares');await c('#send')
-// The first run asks for the optional search key, and going without is remembered.
-await p.waitForSelector('#serviceAsk');assert.match(await txt('#modal'),/Tavily.*rate limited/s)
-await c('#confirm');assert.match(await txt('#serviceIssue'),/Continue without/)
-await c('#cancel')
+// A general assistant can use keyless search without a separate setup interruption.
+await p.waitForSelector('#modal[open]')
+assert.equal(await p.locator('#serviceAsk').count(),0)
 await p.waitForFunction(()=>document.querySelector('#modal[open]')?.textContent.includes('works autonomously'));await c('#confirm')
 // While it runs, the canvas stays open for panning and zooming; editing waits.
 await p.waitForFunction(()=>document.body.classList.contains('running')&&!document.querySelector('#canvas').inert&&document.querySelector('header').inert)
 const before=await p.evaluate(()=>view.z);await p.mouse.move(700,400);await p.mouse.wheel(0,-300)
 assert.ok(await p.evaluate(z=>view.z>z,before),'zooming works during a run')
 await p.waitForSelector('#chat a.download')
+assert.equal(await p.getAttribute('#chat .sharedFile[download]','href'),'/agent-files/'+'a'.repeat(32)+'/out/squares.csv')
 // The code it ran appears on the canvas, outside the saved workflow.
 assert.match(await txt('#activityNodes .liveNode:has-text("Python code")'),/Python code.*1 run/s)
 // What it may use but did not use this run stays on the canvas, faded.
@@ -549,6 +595,11 @@ assert.match(await txt('#testStatus'),/1 passed/)
 assert.match(await txt('#testResults'),/1 model call · 1 tool call/)
 assert.equal(await p.locator('#agreeTests').count(),0)
 await c('#panel .close')
+// Explicit Web research still offers optional setup and remembers the decision.
+await p.evaluate(()=>{void askForServices({nodes:[{type:'tool',value:'Web research'}]})})
+await p.waitForSelector('#serviceAsk');assert.match(await txt('#modal'),/Tavily.*rate limited/s)
+await c('#confirm');assert.match(await txt('#serviceIssue'),/Continue without/)
+await c('#cancel')
 assert.ok(await p.evaluate(()=>workspace.withoutKeys.includes('Tavily')))
 await p.evaluate(()=>connections(null,'services'))
 assert.match(await txt('#serviceList'),/Tavily.*you chose to go without/s)

@@ -98,6 +98,14 @@ test('a short calculation without files or errors answers without the review tur
 
 test('autonomous agent plans, downloads, runs code, shares a file and proposes a skill',async()=>{
  const files=memoryFiles(),events=[]
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-book-')),file=path.join(tmp,'book.xlsx')
+ require('../scripts/package.cjs').writeZip(file,[
+   {name:'xl/workbook.xml',data:Buffer.from('<workbook><sheets><sheet r:id="s1"/></sheets></workbook>')},
+   {name:'xl/_rels/workbook.xml.rels',data:Buffer.from('<Relationships><Relationship Id="s1" Target="worksheets/sheet1.xml"/></Relationships>')},
+   {name:'xl/worksheets/sheet1.xml',data:Buffer.from('<worksheet><sheetData/></worksheet>')}
+ ])
+ const book=fs.readFileSync(file)
+ fs.unlinkSync(file);fs.rmdirSync(tmp)
  const {turn,seen}=scripted([
    {text:'I will plan.',calls:[call('update_plan',{steps:[{title:'Get prices',status:'in_progress'},{title:'Build report',status:'pending'}]})]},
    {text:'',calls:[call('fetch_url',{url:'https://data.example/a.csv',save_as:'data/a.csv'})]},
@@ -112,13 +120,13 @@ test('autonomous agent plans, downloads, runs code, shares a file and proposes a
    download:async url=>({url,type:'text/csv',data:Buffer.from('Date,Close\n2026-01-02,10\n'),truncated:false}),
    readPage:async()=>({answer:'page'}),
    files,
-   runPython:async code=>{files.write('out/report.xlsx',Buffer.from([80,75,3,4,0,0]));return {ok:true,exit:0,stdout:'corr 0.9\n',stderr:'',files:[{name:'out/report.xlsx',size:6}],seconds:0.4}},
+   runPython:async code=>{files.write('out/report.xlsx',book);return {ok:true,exit:0,stdout:'corr 0.9\n',stderr:'',files:[{name:'out/report.xlsx',size:book.length}],seconds:0.4}},
    fileUrl:name=>'/agent-files/x/'+name
  }
  const result=await runAutonomous({task:'Correlate five stocks into Excel',turn,caps,emit:e=>events.push(e)})
  // The check found nothing to change, so the draft stays the answer instead of the checklist.
  assert.equal(result.answer,'The report is attached.')
- assert.deepEqual(result.files,[{name:'out/report.xlsx',size:6,description:'Correlation report',url:'/agent-files/x/out/report.xlsx'}])
+ assert.deepEqual(result.files,[{name:'out/report.xlsx',size:book.length,description:'Correlation report',url:'/agent-files/x/out/report.xlsx'}])
  assert.equal(result.proposals[0].name,'Correlation report')
  assert.equal(result.plan.length,2)
  assert.equal(result.turns,8)
@@ -592,6 +600,7 @@ test('code can use Studio\'s tools by name, counted like other tool calls',async
   const events=[];let described=''
   await agentTask({task:'x',extensions:{web:false},model:'m',provider:'OpenAI'},{workspaces:ws,emit:e=>events.push(e),turn:async r=>{described||=r.tools.find(t=>t.name==='run_python').description;return steps.shift()}})
   assert.match(replies[0].text,/42/)
+  assert.doesNotMatch(replies[1],/Weather|News search|Wikipedia/)
   assert.match(replies[1],/No tool named "Nope"\. Tools: Calculator/)
   assert.match(replies[2],/Unknown call search/)
   assert.match(described,/studio\.tool\(name, \{inputs\}\)/)
@@ -692,4 +701,138 @@ test('a reply stuck repeating itself is stopped as it streams, and the model is 
  assert.equal(result.answer,'28')
  assert.match(String(seen[2].at(-1).results.at(-1).content),/repeated the same text over and over[\s\S]*without repeating/)
  assert.ok(notes.some(t=>/repeating itself/.test(t)))
+})
+
+test('review corrections survive even without a new tool call',async()=>{
+ const {turn}=scripted([{calls:[call('list_files',{})]},{text:'First answer'},{text:'Corrected answer'}])
+ const result=await runAutonomous({task:'check',turn,caps:{files:memoryFiles()},checkDeliverables:true})
+ assert.equal(result.answer,'Corrected answer')
+})
+test('invalid artifacts cannot be shared and input files are not automatically published',async()=>{
+ const files=memoryFiles()
+ files.write('data/in.csv','input')
+ files.write('out.xlsx','not a workbook')
+ const {turn}=scripted([{calls:[call('share_file',{path:'out.xlsx'})]},{text:'See data/in.csv and out.xlsx.'},{text:'No report.'}])
+ const result=await runAutonomous({task:'check',turn,caps:{files},limits:{review:false}})
+ assert.equal(result.files.length,0)
+ assert.ok(result.failed.length)
+})
+
+test('review effort respects settings and limited budgets',async()=>{
+ for(const [review,remaining,want] of [['always',5,'Revised'],['off',5,'Initial'],['always',1,'Stopped']]){
+   const {turn}=scripted([{text:remaining===1?'Stopped':'Initial'},{text:'Revised'}])
+   const r=await runAutonomous({task:'check',turn,caps:{},review,checkDeliverables:true,remaining:()=>remaining})
+   assert.equal(r.answer,want)
+ }
+})
+
+test('a saved round survives a workspace restart and a failed subsequent write',()=>{
+ const {agentWorkspaces}=require('../web/runtime/workspace')
+ const folder=fs.mkdtempSync(path.join(os.tmpdir(),'studio-recovery-'))
+ try{
+   const ws=agentWorkspaces(folder),id=ws.create()
+   const state={taskAt:0,conversation:[{role:'user',content:'original'}]}
+   assert.equal(ws.saveState(id,state),true)
+   const invalid={};invalid.self=invalid
+   assert.equal(ws.saveState(id,invalid),false)
+   assert.deepEqual(agentWorkspaces(folder).loadState(id),state)
+ }finally{fs.rmSync(folder,{recursive:true,force:true})}
+})
+test('a rate limited request can be stopped while waiting to retry',async()=>{
+ const controller=new AbortController()
+ let calls=0
+ const done=runAutonomous({task:'check',caps:{},signal:controller.signal,turn:async()=>{calls++;throw Object.assign(Error('limited'),{status:429})},
+   emit:e=>{if(e.type==='note'&&e.text.includes('sent again'))controller.abort()}})
+ await assert.rejects(done,/abort/i)
+ assert.equal(calls,1)
+})
+
+test('strict JSON retains its contents while Markdown examples keep their fences',async()=>{
+ const data='{"text":"![alt](image.png)"}',block='\x60\x60\x60json\n'+data+'\n\x60\x60\x60'
+ const run=async(task,text)=>{const {turn}=scripted([{text,calls:[]}]);return (await runAutonomous({task,turn,caps:{}})).answer}
+ assert.equal(await run('Only JSON',block),data)
+ assert.equal(await run('Return a JSON object.',block),data)
+ assert.equal(await run('Illustrate a JSON object using Markdown',block.replace(data,'{}')),block.replace(data,'{}'))
+ assert.equal(await run('Show valid JSON in Markdown',block.replace(data,'{}')),block.replace(data,'{}'))
+ assert.equal(await run('Only JSON','before\n'+block.replace(data,'{}')),'before\n'+block.replace(data,'{}'))
+})
+
+test('the model can inspect actual saved labels and numbers after sharing a table',async()=>{
+ const files=memoryFiles()
+ files.write('result.csv','Group,Amount\nWest,31')
+ const {turn,seen}=scripted([{text:'',calls:[call('share_file',{path:'result.csv'})]},{text:'Here is your file.',calls:[]}])
+ await runAutonomous({task:'Report',caps:{files},turn})
+ assert.match(JSON.stringify(seen[1].conversation),/Actual file preview.*Group,Amount.*West,31/)
+})
+
+test('review compares the latest shared table with the requested fields',async()=>{
+ const files=memoryFiles()
+ files.write('result.csv','Group,Amount\nWest,31')
+ const {turn,seen}=scripted([{text:'',calls:[call('share_file',{path:'result.csv'})]},{text:'Here is your file.',calls:[]},{text:'VERIFIED',calls:[]}])
+ await runAutonomous({task:'Report',request:'Group and amount',caps:{files},turn,review:'always'})
+ const review=seen[2].conversation.at(-1).content
+ assert.match(review,/West,31/)
+ assert.match(review,/Group and amount/)
+})
+
+test('a trusted Stop check requests a single correction and sees the corrected output',async()=>{
+ const {turn,seen}=scripted([{text:'Incomplete'},{text:'Corrected'}])
+ const calls=[]
+ const result=await runAutonomous({task:'check',turn,caps:{},beforeStop:async e=>{
+   calls.push([e.answer,e.stop_hook_active])
+   if(e.answer!=='Corrected')return {decision:'block',reason:'Missing required field'}
+ }})
+ assert.deepEqual(calls,[['Incomplete',false],['Corrected',true]])
+ assert.match(seen[1].conversation.at(-1).content,/Missing required field/)
+ assert.equal(result.answer,'Corrected')
+ assert.ok(!result.failed)
+})
+
+test('an unsatisfied Stop check cannot loop or silently pass when the budget is spent',async()=>{
+ for(const remaining of [2,10]){
+   const {turn,seen}=scripted([{text:'First'},{text:'Second'}])
+   const result=await runAutonomous({task:'check',turn,caps:{},remaining:()=>remaining,beforeStop:()=>({decision:'block',reason:'Invalid output'})})
+   assert.equal(seen.length,remaining===2?1:2)
+   assert.equal(result.failed[0].error,'Invalid output')
+   assert.match(result.answer,/Not done/)
+ }
+})
+
+test('local multiline review respects off and leaves concise replies alone',async()=>{
+ for(const [text,review,count] of [['one','auto',1],['one\ntwo','off',1],['one\ntwo','auto',2]]){
+   const {turn,seen}=scripted([{text},{text:'Revised'}])
+   await runAutonomous({task:'check',turn,caps:{},review,checkDirect:true})
+   assert.equal(seen.length,count)
+ }
+})
+
+test('a direct local number can be verified with a tool within the existing budget',async()=>{
+ const {turn,seen}=scripted([{text:'8'},{calls:[call('run_python',{code:'print(3+4)'})]},{text:'7'}])
+ const result=await runAutonomous({task:'Calculate',turn,caps:{files:memoryFiles(),runPython:async()=>({ok:true,exit:0,stdout:'7',stderr:'',files:[],seconds:0.1})},checkDirect:true})
+ assert.match(seen[1].conversation.at(-1).content,/run_python/)
+ assert.ok(seen[2].conversation.at(-1).results.every(r=>!r.error))
+ assert.equal(result.answer,'7')
+})
+
+test('reopen Office contents before sharing and again at delivery',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-doc-'))
+ try{
+   for(const name of ['report.docx','book.xlsx','deck.pptx']){
+     const file=path.join(dir,name),files=memoryFiles()
+     const entries=name.endsWith('docx')?[['word/document.xml','<w:document><w:body><w:p/></w:body></w:document>']]:
+       name.endsWith('xlsx')?[['xl/workbook.xml','<workbook><sheets/></workbook>']]:
+       [['ppt/presentation.xml','<p:presentation><p:sldId r:id="r1"/></p:presentation>'],['ppt/_rels/presentation.xml.rels','<Relationships><Relationship Id="r1" Target="slides/slide1.xml"/></Relationships>']]
+     const write=()=>{require('../scripts/package.cjs').writeZip(file,entries.map(([name,xml])=>({name,data:Buffer.from(xml)})));files.write(name,fs.readFileSync(file))}
+     write()
+     const {turn}=scripted([{calls:[call('share_file',{path:name})]},()=>{
+       if(name.endsWith('docx')){entries[0][1]='<w:document></w:document>';write()}
+       return {text:'Here.'}
+     },{text:'Failed.'}])
+     const result=await runAutonomous({task:'Create',turn,caps:{files},limits:{review:false}})
+     assert.equal(result.files.length,0)
+     assert.ok(result.failed.some(f=>f.error.includes('Office')))
+     if(name.endsWith('docx'))assert.ok(result.failed.some(f=>f.tool==='file '+name))
+     fs.unlinkSync(file)
+   }
+ }finally{fs.rmdirSync(dir)}
 })

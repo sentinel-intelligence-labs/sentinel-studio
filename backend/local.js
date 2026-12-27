@@ -59,7 +59,20 @@ function visionPath(m){
  if(m.vision?.url)return present(m.vision)?filePath(m.vision):null
  if(!m.path)return null
  const dir=path.dirname(m.path)
- try{const found=fs.readdirSync(dir).filter(n=>/mmproj.*\.gguf$/i.test(n)).sort((a,b)=>visionRank(a)-visionRank(b))[0];return found?path.join(dir,found):null}catch{return null}
+ try{
+   // Do not load another model's projector just because it shares a downloads folder.
+   const files=fs.readdirSync(dir).filter(n=>/\.gguf$/i.test(n))
+   const stem=n=>n.toLowerCase().replace(/\.gguf$/,'').replace(/-\d{5}-of-\d{5}$/,'')
+     .split(/[-_ ]+/).filter(t=>t!=='mmproj').join('-')
+     .replace(/(^|-)(?:bf16|f16|f32|i?q[0-9]+(?:-[a-z0-9]+)*)$/,'')
+   const model=stem(path.basename(m.path))
+   const candidates=files.filter(n=>/mmproj/i.test(n))
+   const named=candidates.filter(n=>model&&stem(n)===model)
+   const alone=files.every(n=>/mmproj/i.test(n)||stem(n)===model)
+   const matches=named.length?named:alone?candidates.filter(n=>!stem(n)):[]
+   const found=matches.sort((a,b)=>visionRank(a)-visionRank(b))[0]
+   return found?path.join(dir,found):null
+ }catch{return null}
 }
 // Of several vision files, F16 first: BF16 is slower on some graphics cards and F32 twice the size.
 const visionRank=n=>/f16/i.test(n)&&!/bf16/i.test(n)?0:/bf16/i.test(n)?1:/q8/i.test(n)?2:/f32/i.test(n)?4:3
@@ -265,18 +278,23 @@ function serverArgs(m,setup,device){
 // The strongest catalog model whose default setup fits the graphics card, with the same estimate as the setup dialog:
 // weights, the KV cache for the context, and working buffers, within 90% of the card's memory. Without a known card,
 // the small model that runs well on a processor.
+const recommendationMemory=list=>pickDevice(list)?.total||Number(gpu.match(/(\d+)\s*MiB/)?.[1]||0)*1048576
 function recommend(list,installedOnly){
- const memory=pickDevice(list)?.total||Number(gpu.match(/(\d+)\s*MiB/)?.[1]||0)*1048576
+ const memory=recommendationMemory(list)
  const fits=m=>{const context=m.context||4096;return modelBytes(m)+(modelFacts(m)?.kvPerToken||0)*context+400e6+context*3000<=memory*0.9}
  const ranked=catalog.filter(m=>m.rank&&(!installedOnly||hasFiles(m))).sort((a,b)=>b.rank-a.rank)
- return (memory?ranked.find(fits):ranked.find(m=>m.id==='Qwen/Qwen3.5-2B'))?.id||null
+ const choice=memory?ranked.find(fits):ranked.find(m=>m.id==='Qwen/Qwen3.5-2B')
+ if(choice||!installedOnly)return choice?.id||null
+ // Prefer an existing local setup to requiring a second download. Do not select auxiliary embedding models.
+ const candidates=[...ranked,...load_store().models.filter(hasFiles)]
+ return candidates.sort((a,b)=>modelBytes(a)-modelBytes(b))[0]?.id||null
 }
 async function status(){
  const disk=fs.statfsSync(__dirname),s=load_store(),runtimeReady=fs.existsSync(binary)
  const list=await devices()
  return {supported,gpu,free:disk.bavail*disk.bsize,folder:root,active:worker?.ready?worker.id:null,activeSetup:worker?.ready?worker.setup:null,
    device:worker?.device,layers:worker?.ready?worker.layers:'',smallKv:!!worker?.ready&&worker.smallKv,speeds:Object.fromEntries(speeds),job:!!job,...state,devices:list.map(({name,total,free})=>({name,total,free})),auto:pickDevice(list)?.name,
-   setups:s.setups,use:s.use,recommended:recommend(list),bestInstalled:runtimeReady?recommend(list,true):null,
+   setups:s.setups,use:s.use,recommended:recommend(list),gpuEstimate:!!recommendationMemory(list),bestInstalled:runtimeReady?recommend(list,true):null,
    models:models().map(m=>({id:m.id,label:m.label||'',custom:!catalog.includes(m),reasons:!!m.thinks||!catalog.includes(m),source:m.source||'catalog',path:m.path,
      installed:hasFiles(m)&&runtimeReady,vision:vision(m),visionBytes:visionDownload(m)[0]?.size||0,bytes:modelBytes(m),context:m.context||4096,facts:modelFacts(m),
      remaining:[engine,...modelFiles(m)].filter(Boolean).reduce((sum,f)=>sum+(present(f)?0:f.size),0)}))}

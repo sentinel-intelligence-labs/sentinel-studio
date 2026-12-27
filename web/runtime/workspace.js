@@ -205,7 +205,7 @@ function dataEnginePins(){
  }
 }
 // One file out of a zip archive, so installing needs no unzip tool. Stored or deflated entries.
-function unzipEntry(zip,name){
+function unzipEntry(zip,name,maxBytes){
  const zlib=require('node:zlib')
  let end=zip.length-22
  while(end>=0&&zip.readUInt32LE(end)!==0x06054b50)end--
@@ -217,6 +217,13 @@ function unzipEntry(zip,name){
    if(zip.toString('utf8',at+46,at+46+nameLength)===name){
      if(zip.readUInt32LE(local)!==0x04034b50)throw Error('Damaged zip archive.')
      const start=local+30+zip.readUInt16LE(local+26)+zip.readUInt16LE(local+28),data=zip.subarray(start,start+size)
+     if(maxBytes!==undefined){
+       const length=zip.readUInt32LE(at+24)
+       if(length>maxBytes||data.length!==size||method!==0&&method!==8)throw Error('Invalid or oversized zip entry.')
+       const bytes=method===0?data:zlib.inflateRawSync(data,{maxOutputLength:Math.max(1,length)})
+       if(bytes.length!==length||zlib.crc32(bytes)!==zip.readUInt32LE(at+16))throw Error('Damaged zip entry.')
+       return bytes
+     }
      if(method===0)return Buffer.from(data)
      if(method===8)return zlib.inflateRawSync(data)
      throw Error('Unsupported zip compression.')
@@ -278,7 +285,7 @@ const dataImports=new RegExp('^[ \\t]*(?:import[ \\t]+[^\\n#]*\\b(?:'+dataModule
 // The larger libraries a program imports (dataEnginePins().extras), downloaded once into the engine's folder and
 // checked. Returns the pure-Python wheels to put on the path and the imports to load for them first.
 const verifiedExtras=new Set()
-async function dataExtras(engine,code){
+async function dataExtras(engine,code,allowDownload=true){
  const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
  const pins=dataEnginePins(),tops=new Set()
  for(const m of String(code).matchAll(/^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)|import[ \t]+([^\n#]+))/gm))
@@ -290,6 +297,7 @@ async function dataExtras(engine,code){
    if(verifiedExtras.has(target))continue
    if(!(fs.existsSync(target)&&hash(fs.readFileSync(target))===pin.sha)){
      const library=Object.keys(pins.extras).find(t=>tops.has(t)&&pins.extras[t].includes(name))
+     if(!allowDownload)throw Error(library+' is not installed and downloads are disabled. Use installed libraries such as NumPy or pandas.')
      let body
      try{
        const response=await fetch(pin.url,{signal:AbortSignal.timeout(600000)})
@@ -640,7 +648,7 @@ function agentWorkspaces(folder,runtime){
    return 'Installed '+top.name+' '+top.version+(deps.length?' with its dependencies '+deps.map(d=>d.name+' '+d.version).join(', '):'')+'. Import it in Python to check.'
  }
  let jobs=0
- async function runPython(id,code,signal,seconds=limits.seconds,bridge){
+ async function runPython(id,code,signal,seconds=limits.seconds,bridge,allowDownload=true){
    if(typeof code!=='string'||!code.trim()||code.length>100000)throw Error('Write Python code of up to 100,000 characters.')
    if(!ready())throw Error('The code sandbox is not installed yet.')
    if(jobs>=2)throw Error('Two programs are already running. Try again when one finishes.')
@@ -660,7 +668,7 @@ function agentWorkspaces(folder,runtime){
    // Programs that use NumPy, pandas, matplotlib or the larger libraries run in the data engine when it is installed.
    if(dataReady()&&dataImports.test(code)){
      // Larger libraries come down the first time a program imports them.
-     const extra=await dataExtras(runtime.data,code)
+     const extra=await dataExtras(runtime.data,code,allowDownload)
      fs.writeFileSync(path.join(dir,'tmp','preload.py'),extra.preload)
      for(const file of extra.pure){fs.copyFileSync(path.join(runtime.data.pyodide,file),path.join(pkgs,file));wheels.push(file)}
      return runData(id,before,signal,seconds,bridge)
@@ -806,7 +814,16 @@ function agentWorkspaces(folder,runtime){
  function remove(id){stopEngine(id);try{fs.rmSync(folderOf(id),{recursive:true,force:true,maxRetries:10,retryDelay:100})}catch{}}
  // A task's checkpoint, saved after each round beside its files (not in work/, so the agent does not see it): a run
  // that stopped can continue from it while the workspace lasts.
- function saveState(id,state){try{fs.writeFileSync(path.join(folderOf(id),'tmp','checkpoint.json'),JSON.stringify(state))}catch{}}
+ function saveState(id,state){
+   try{
+     const dir=folderOf(id),file=path.join(dir,'tmp','checkpoint.json')
+     fs.writeFileSync(file+'.new',JSON.stringify(state))
+     fs.renameSync(file+'.new',file)
+     const now=new Date()
+     fs.utimesSync(dir,now,now)
+     return true
+   }catch{return false}
+ }
  function loadState(id){try{return JSON.parse(fs.readFileSync(path.join(folderOf(id),'tmp','checkpoint.json'),'utf8'))}catch{return null}}
  return {ready,dataReady,create,list,read,write,resolve,installPackage,runPython,remove,validId,saveState,loadState,get packageNote(){return packageNote()},limits}
 }

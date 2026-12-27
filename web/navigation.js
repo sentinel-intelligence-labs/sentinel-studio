@@ -22,7 +22,14 @@ function duplicateProject(){
 function refreshCanvasActions(){
  const empty=!graph.nodes.length
  $('blankStart').hidden=!empty
- for(const id of ['layout','fit','findBlock','inspect','compactView','run'])$(id).disabled=empty
+ for(const id of ['layout','fit','findBlock','inspect','compactView'])$(id).disabled=empty
+ const runButton=$('run')
+ if(runButton.dataset.blank!==String(empty)){
+   runButton.dataset.blank=String(empty)
+   runButton.title=empty?'Describe a task':'Test the workflow, inspect runs and deploy it'
+   runButton.innerHTML=icon(empty?'Plus':'Play',16)+'<span>'+(empty?'Create agent':'Test & deploy')+'</span>'
+   runButton.onclick=()=>empty?describeBuild():run(undefined,'chat')
+ }
  $('improveDesign').disabled=!graph.nodes.some(n=>n.type==='agent'&&n.model&&n.model!==models[0])
  $('improveDesign').hidden=$('improveDesign').disabled
  $('inspect').hidden=empty||!$('settings').hidden

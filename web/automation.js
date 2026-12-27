@@ -161,6 +161,7 @@ function apiWizard(){
  })
  const upload=$('apiSpec'),root=$('operation'),issue=$('apiIssue'),confirm=$('confirm')
  let list=[]
+ const forms=new Map()
  confirm.disabled=true
  function build(){
    return apiManifest(list[+$('apiOp').value],{name:$('apiName').value,description:$('apiDescription').value,base:$('apiBase').value,credential:$('apiCredential').value,pick:$('apiPick').value,optional:Array.from(root.querySelectorAll('[data-param]:checked'),b=>+b.dataset.param)})
@@ -173,15 +174,21 @@ function apiWizard(){
    }catch(e){$('apiPreview').textContent='';issue.textContent=e.message;confirm.disabled=true}
  }
  function render(){
-   const entry=list[+$('apiOp').value]
+   const entry=list[+$('apiOp').value],fields=$('apiFields')
+   if(forms.has(entry)){
+     fields.replaceChildren(...forms.get(entry))
+     update()
+     return
+   }
    $('apiFields').innerHTML='<label class="field">Server address<input id="apiBase" value="'+esc(entry.base)+'"></label><label class="field">Tool name<input id="apiName" maxlength="60" value="'+esc(entry.name)+'"></label><label class="field">When should an agent use it?<textarea id="apiDescription" rows="2">'+esc(entry.description)+'</textarea></label>'+
     '<h3>Inputs</h3><p>Selected inputs will be required when the tool runs.</p>'+entry.fields.map((p,i)=>'<label class="check"><input data-param="'+i+'" type="checkbox" '+(p.required?'checked disabled':'')+'> '+esc(p.name)+' ('+esc(p.where)+')</label>').join('')+
     '<label class="field">Credential name from Connections (optional)<input id="apiCredential" placeholder="Name only, never a secret"></label><label class="field">Response field (optional)<input id="apiPick" placeholder="e.g. data.title"></label><pre class="previewText" id="apiPreview"></pre><p>Approve the API host in Connections before use. '+(entry.method==='POST'?'POST can change data. Add human approval and use fixed selection.':'Open the tool settings to try a request.')+'</p><label class="check"><input type="checkbox" id="placeApi" '+(entry.method==='GET'?'checked':'')+'>Add to canvas now</label>'
-   $('apiFields').oninput=update
+   forms.set(entry,[...fields.childNodes])
+   fields.oninput=update
    update()
  }
  upload.onchange=async()=>{
-   confirm.disabled=true;root.replaceChildren();issue.textContent=''
+   forms.clear();confirm.disabled=true;root.replaceChildren();issue.textContent=''
    const file=upload.files[0]
    if(!file)return
    try{
@@ -203,15 +210,15 @@ let agentSupport={}
 if(typeof setTimeout==='function'&&typeof fetch==='function')setTimeout(()=>fetch('/agent',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'})}).then(r=>r.ok?r.json():{}).then(s=>{agentSupport=s||{}}).catch(()=>{}))
 // The capabilities a new autonomous agent starts with. Each action still follows the agent's Approvals setting.
 function autonomousDefaults(){return {specialists:3,depth:1,packages:'',shell:true,...(agentSupport.browser?{browser:true}:{})}}
-async function sandboxSettings(box){
- const ask=async action=>{
+async function sandboxRequest(action){
    const response=await fetch('/agent',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})})
    const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
    if(!response.ok)throw Error(data.error)
    return data
- }
+}
+async function sandboxSettings(box){
  try{
-   const s=await ask('status')
+   const s=await sandboxRequest('status')
    if(!box.isConnected)return
    if(!s.supported){box.innerHTML='<p>Runs code only in Studio on Windows x64, macOS or Linux.</p>';return}
    if(s.code&&s.data){box.innerHTML='<p>'+icon('Check',14)+' Ready, with NumPy, pandas and matplotlib.</p>';return}
@@ -219,7 +226,7 @@ async function sandboxSettings(box){
      :'<p>Not installed yet.</p><button class="outline" id="installSandbox">Install the sandbox · about 150 MB</button>'
    $('installSandbox').onclick=async e=>{
      e.target.disabled=true;e.target.textContent='Installing…'
-     try{await ask('install');sandboxSettings(box)}
+     try{await sandboxRequest('install');sandboxSettings(box)}
      catch(err){e.target.disabled=false;e.target.textContent='Retry installing';toast(err.message)}
    }
  }catch{if(box.isConnected)box.innerHTML='<p>Start the latest Studio server to check the code sandbox.</p>'}
