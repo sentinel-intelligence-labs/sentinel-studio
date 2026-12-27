@@ -25,7 +25,7 @@ Ports, folders and time limits are in [backend/config.js](../backend/config.js).
 | `updates` | `STUDIO_UPDATES` | `auto`: download signed updates and ask to restart; `notify`; `off` |
 | `updateSource` | `STUDIO_UPDATE_URL` | empty: Sentinel's GitHub releases; or an `https://` folder ending in `/` that serves the same files |
 
-Studio refuses to start with an unknown setting or an out-of-range value, and says which one. Provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `HF_TOKEN`, `TAVILY_API_KEY`) and deployment settings (`STUDIO_*`, listed in the [user guide](Studio-guide.md#deploy-on-a-server-you-control)) stay environment variables, because they are secrets or belong to a server.
+Studio refuses to start with an unknown setting or an out-of-range value, and says which one. Provider keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `HF_TOKEN`, `TAVILY_API_KEY`) and deployment settings (`STUDIO_*`, listed in [Settings for agent servers](#settings-for-agent-servers)) stay environment variables, because they are secrets or belong to a server.
 
 ## Layout
 
@@ -173,7 +173,85 @@ Then list the module in [tools/index.js](../web/runtime/tools/index.js) and add 
 
 Test the tool with `createWorkflow(graph).tryTool(...)`, as [tests/builtin-tools.test.js](../tests/builtin-tools.test.js) does.
 
-Tools that call other services usually do not need code. A tool plugin file (HTTP or MCP) is described in [Tool plugins](Studio-guide.md#tool-plugins).
+Tools that call other services usually do not need code. A tool plugin file (HTTP or MCP) is described in [The tool file format](#the-tool-file-format).
+
+## Settings for agent servers
+
+A server package (**Test & deploy → Deploy → New server**) runs one workflow on Node.js 22 or newer, or with Docker. SETUP.md in the package explains how to start it and lists what the workflow needs. In short:
+
+- **Spending limits.** DAILY_BUDGET_USD caps the server's model spend per day, and CLIENT_DAILY_BUDGET_USD caps each app, signed-in person or the public chat. Spoken answers need SPEECH_PRICE, in dollars per million characters. They need MODEL_PRICES for each model, as input/output or input/output/cached input; Studio writes the prices you set. Each server process reserves the maximum output and a conservative estimate of input tokens before a call. It counts the reserved amount when usage is missing from a successful response. Actual billing can differ. Set provider limits for a hard ceiling across servers.
+- **Schedules and webhooks.** Schedules run in the server's time zone (set TZ). TRIGGER_KEY turns on webhooks at `POST /hook/<TRIGGER_KEY>`.
+- **Triggers.** On a server, a folder trigger watches WATCH_<NAME>_FOLDER, such as WATCH_NEW_INVOICE_FOLDER for a trigger named New invoice, or else `inbox/new_invoice` in the data folder. WATCH_SECONDS sets how often folders are checked (10 by default). Email triggers need the account's settings, which Studio lists with the others.
+- **Fallback model.** FALLBACK_MODEL, such as claude:claude-haiku-5-5, answers when the main provider is down or overloaded.
+- **Single sign-on.** OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, PUBLIC_URL and OIDC_ALLOWED_DOMAINS let people sign in with Microsoft Entra ID, Google Workspace, Okta or another OpenID Connect provider instead of sharing a token.
+- **Tracing.** OTEL_EXPORTER_OTLP_ENDPOINT sends a trace per chat with model, tokens, cost and errors (no message text) to any OpenTelemetry collector. GET /metrics also reports tokens, cost, today's spend and fallbacks.
+- **Sandbox.** An agent that runs code needs `sandbox-install.cjs` run once; the Docker image does it during the build. The browser needs Chrome or Chromium, or BROWSER_PATH.
+- **Speech, images and search by meaning without a cloud key.** LOCAL_TRANSCRIBE_URL points at a whisper.cpp server, LOCAL_IMAGE_URL at a stable-diffusion.cpp server, and LOCAL_EMBED_URL and LOCAL_RERANK_URL at llama.cpp servers. STUDIO_VECTOR_URL, a PostgreSQL database with pgvector, keeps passage vectors across restarts.
+- **Chat apps.** TELEGRAM_BOT_TOKEN, SLACK_BOT_TOKEN and SLACK_APP_TOKEN. WhatsApp and Teams need a public HTTPS address; see SETUP.md.
+- **Other apps.** Every agent server is also an MCP server at `/mcp`, with `Authorization: Bearer <key>` using AGENT_TOKEN or a key from ACCESS_KEYS.
+
+### Tools, databases and accounts on a server
+
+Servers read MCP servers from their settings, where NAME is the server name in the tool. A server on the web is STUDIO_MCP_SERVER_NAME_URL (Streamable HTTP) and, optionally, STUDIO_MCP_SERVER_NAME_TOKEN. For a server you signed in to, **Copy server settings** in Keys & connections gives the lines to add: STUDIO_MCP_SERVER_NAME_REFRESH_TOKEN and _CLIENT_ID (and _CLIENT_SECRET when the service gave one), with which the server renews the sign-in itself. Treat the refresh token like a password. A server that runs as a program (stdio) is STUDIO_MCP_SERVER_NAME_COMMAND, such as `npx -y @modelcontextprotocol/server-filesystem /data` or `uvx mcp-server-git`, and, optionally, STUDIO_MCP_SERVER_NAME_ENV with its variables as `KEY=value` lines (or separated by `;`, or a JSON object). The program starts on first use, keeps running for later calls and stops after ten idle minutes. It gets the variables in _ENV and a minimal environment (paths, temp and profile folders, proxy settings), not the server's own keys. `node`, `npm` and `npx` use the Node that runs Studio or the agent; where it has no npm (Studio's desktop app), Studio downloads npm from the npm registry once and checks its checksum. Other programs, such as uvx or docker, must be installed and on the PATH. STUDIO_MCP_SERVER_NAME_TOOLS, a comma-separated list, limits which of its tools are offered. The server set with STUDIO_MCP_URL is available as DEFAULT. On the team server, prefix these settings with TEAM_AGENT_ for published agents. Deploy lists the settings a project's plugins need, and publishing on this computer uses the servers in Keys & connections.
+
+Databases are STUDIO_DB_NAME_URL, the connection string, and STUDIO_DB_NAME_WRITE=1 to let tools that change data run. A server package lists the drivers its databases need in package.json: Docker builds install them, and with Node run `npm install --omit=dev` once in the package folder.
+
+Account tools read these settings: Google is STUDIO_GOOGLE_CLIENT_ID, STUDIO_GOOGLE_CLIENT_SECRET and STUDIO_GOOGLE_REFRESH_TOKEN; Microsoft 365 is STUDIO_MICROSOFT_CLIENT_ID, STUDIO_MICROSOFT_REFRESH_TOKEN and optionally STUDIO_MICROSOFT_TENANT; Notion is STUDIO_NOTION_TOKEN; Jira and Confluence are STUDIO_ATLASSIAN_URL, STUDIO_ATLASSIAN_EMAIL and STUDIO_ATLASSIAN_TOKEN; GitHub is GITHUB_TOKEN. Copy server settings in Keys & connections gives the Google and Microsoft lines after you sign in. A deployed agent keeps the refresh token Microsoft renews in data/connector-tokens.json, until you set a new STUDIO_MICROSOFT_REFRESH_TOKEN.
+
+**HTTP API tools.** STUDIO_HTTP_HOSTS is a comma-separated list of approved host names; `*.example.com` includes subdomains. Addresses must use HTTPS, except loopback. For a credential named CRM, set STUDIO_HTTP_KEY_CRM; Studio sends it as a Bearer token, or in the header named by STUDIO_HTTP_HEADER_CRM. An Action's destination is a credential too, such as STUDIO_HTTP_KEY_SUPPORT_SLACK.
+
+### Use an agent from code and in CI
+
+The ZIP also contains runtime.cjs and test.cjs. Developers can run the same workflow inside their own Node.js program with `require('./runtime.cjs').createAgent(workflow, process.env)` and call `chat(message)`. Tick **Include test cases** before downloading to add tests.json. `node test.cjs` then runs every case, prints a line each and exits with 1 on a failure, so a CI job can block a bad change. SETUP.md in the package has the details.
+
+API clients that send `"stream": true` receive each step as it happens. They can switch off tools and add written skills with `"choices": {"off": ["<tool or skill id>"], "skills": [{"name": "…", "guide": "…"}]}`.
+
+**File → Export…** writes a stable layout: keys in a fixed order, one connection per line and rounded canvas positions, so git diffs show real changes. **File → Compare with file…** lists what changed between a saved file and the open project, for example blocks added, prompts edited or connections removed.
+
+From a checkout, `node scripts/studio-cli.cjs` offers the same for CI:
+
+- `test project.json` runs the project's test cases with the model keys in the environment and exits with 1 on failures. AI judge cases need STUDIO_JUDGE_MODEL, such as claude:claude-sonnet-5-5.
+- `diff old.json new.json` prints the change list.
+- `format project.json` rewrites a file in the stable layout. Add `--check` to fail a CI job when a file was not exported by Studio.
+
+Actions are never sent during these tests.
+
+## The tool file format
+
+    {
+      "sentinelTool": 1,
+      "id": "acme.order-lookup",
+      "name": "Order lookup",
+      "version": "1.2",
+      "description": "Finds a customer's orders by customer ID. Use it when the user asks about an order.",
+      "inputs": {
+        "type": "object",
+        "properties": {
+          "customer": { "type": "string", "description": "Customer ID such as C-7" },
+          "limit": { "type": "integer", "description": "Most orders to return" }
+        },
+        "required": ["customer"]
+      },
+      "fields": ["count"],
+      "effects": "read",
+      "runs": { "kind": "mcp", "server": "SHOP", "tool": "find_orders" }
+    }
+
+- **id** is unique and lower case, such as yourcompany.tool-name. Ids starting with sentinel. are reserved.
+- **description** is what agents read to decide when to use the tool. Say what it does and when to use it.
+- **inputs** is a JSON Schema object with up to 16 inputs. Each is text, a number, a whole number, yes/no or a list of these, optionally with a list of allowed values (enum).
+- **effects** is read or write. POST requests are always write.
+- **runs** is one of:
+  - `{"kind":"mcp","server":"SHOP","tool":"find_orders"}` runs a tool on a named MCP server.
+  - `{"kind":"http","method":"GET","url":"https://api.example.com/orders?c={{customer}}","credential":"CRM","pick":"data.status"}` calls an approved API host. Use {{input}} names in the address, or in a JSON body for POST. The credential is a secret saved in Keys & connections.
+  - `{"kind":"steps","steps":[{"op":"Multiply","a":"1.2"}]}` runs Studio code steps on this device.
+  - `{"kind":"code","language":"Python","source":"import json\nargs = json.loads(text)\nprint(args['city'].upper())"}` runs your own Python or JavaScript, up to 4,000 characters, in Studio's sandbox on this computer: no internet, no files, 64 MB of memory and a few seconds. The inputs arrive as a JSON object in `text`; what the code prints is the answer, and a printed JSON object fills the tool's **fields**. Code tools only read, work in Local-only mode, and need the function runtimes (**Install runtimes** in a code step's editor). A team server has no sandbox.
+  - `{"kind":"connector","service":"github","operation":"github_search"}` uses a connected account. Add account tools writes these files; the operation, not the file, decides whether the tool changes data.
+  - `{"kind":"sql","connection":"SALES","query":"SELECT … WHERE id = :id"}` runs a fixed query on a database in Keys & connections, with `:name` for each input. Without `query` the tool takes the SQL itself in an input named `sql`; `"schema": true` lists tables and columns instead. A query that is not a read (INSERT, UPDATE, DELETE and so on) makes the tool one that changes data.
+
+A tool pack is `{"sentinelToolPack": 1, "tools": [ ... ]}` with up to 100 tools, and optionally a `name`, `description` and `author` for the catalog.
+
+[examples/Tool-pack-example.json](../examples/Tool-pack-example.json) has one tool that runs on this computer and one that calls a public API.
 
 ## Autonomous agents
 

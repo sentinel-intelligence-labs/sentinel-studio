@@ -55,7 +55,7 @@ Optional: `category`, `description`, `icon` (a name from `web/vendor/icons.js`),
 
 ## Tools, skills and connectors
 
-- **Tool files** follow the tool file format in the [Studio guide](../docs/Studio-guide.md#the-tool-file-format). A pack is `{"sentinelToolPack": 1, "name": "…", "description": "…", "author": "…", "tools": [ … ]}`. Code tools run in Studio's sandbox, without internet or access to files.
+- **Tool files** follow the tool file format in the [developer guide](../docs/Developer-guide.md#the-tool-file-format). A pack is `{"sentinelToolPack": 1, "name": "…", "description": "…", "author": "…", "tools": [ … ]}`. Code tools run in Studio's sandbox, without internet or access to files.
 - **Skills** are SKILL.md files: front matter with `name` and `description`, then the instructions.
 - **Connectors** are `server.json` files in the [MCP Registry](https://github.com/modelcontextprotocol/registry) format with `name`, `title`, `description`, `websiteUrl` and one `streamable-http` remote at an `https://` address. A category goes in `_meta` → `ai.sentinel-intelligence/studio` → `category`. List servers that sign in with OAuth (Studio registers itself and signs in in the browser) or need no sign-in.
 
