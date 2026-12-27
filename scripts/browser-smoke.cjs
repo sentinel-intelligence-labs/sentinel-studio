@@ -18,7 +18,7 @@ async function checkStudio(){
  await p.goto('http://127.0.0.1:'+(process.env.PORT||4180))
  const modal=async(id)=>{await c(id);await p.waitForSelector('#modal[open]');await c('#modal .close')}
 const menu=async(name,item)=>{await c('#menus button:has-text("'+name+'")');await c('#popup button:has-text("'+item+'")')}
-// Runs the tests in Test → Test cases, allowing online services when Studio asks.
+// Runs the tests in Test cases, allowing online services when Studio asks.
 const runTests=async()=>{await c('#runTests');await p.waitForSelector('#testStatus:not(:has-text("Starting")), #modal[open]');if(await p.locator('#modal[open]:has-text("Run tests online?")').count())await c('#confirm');await p.waitForFunction(()=>!document.querySelector('#runTests')?.textContent.includes('Stop'))}
 const testSettings=async()=>{await c('#menus button:has-text("Settings")');await c('#popup button:has-text("Test settings")')}
 if(await p.isVisible('[data-setup="API"]')){

@@ -7,7 +7,7 @@ async function run(p){
  p.on('pageerror',e=>errors.push(e.message))
  p.setDefaultTimeout(6000)
  const c=s=>p.click(s),f=(s,t)=>p.fill(s,t),txt=s=>p.innerText(s)
- // Runs the tests in Test → Test cases, allowing online services when Studio asks.
+ // Runs the tests in Test cases, allowing online services when Studio asks.
  const runTests=async()=>{await c('#runTests');await p.waitForSelector('#testStatus:not(:has-text("Starting")), #modal[open]');if(await p.locator('#modal[open]:has-text("Run tests online?")').count())await c('#confirm');await p.waitForFunction(()=>!document.querySelector('#runTests')?.textContent.includes('Stop'))}
  // Create and try sends the sample when the model is ready; these checks stop that run and go on.
  const stopAutoRun=async()=>{await p.waitForTimeout(100);if(await p.evaluate(()=>busy)){await c('#send');await p.waitForFunction(()=>!busy)}}

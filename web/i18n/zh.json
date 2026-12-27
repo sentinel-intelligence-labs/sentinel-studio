@@ -1805,9 +1805,8 @@
   "Triggers": "触发器",
   "Chat apps": "聊天应用",
   "Off": "关闭",
-  "add more realistic ones under Test → Test cases": "在“测试 → 测试用例”中添加更贴近实际的问题",
-  "Add test questions under Test → Test cases (optional)": "在“测试 → 测试用例”中添加测试问题（可选）",
-  "Cap model calls per chat under Test → Test cases to control cost": "在“测试 → 测试用例”中限制每次对话的模型调用次数以控制费用",
+  "add more realistic ones under Test cases": "在“测试用例”中添加更贴近实际的问题",
+  "Cap model calls per chat under Test cases to control cost": "在“测试用例”中限制每次对话的模型调用次数以控制费用",
   "Test settings": "测试设置",
   "Test settings · {}": "测试设置 · {}",
   "Run tests online?": "在线运行测试？",
@@ -2060,6 +2059,9 @@
   "Search only": "仅搜索",
   "Local · {}": "本地 · {}",
   "Answer questions from my notes, then let me approve the answer.": "根据我的笔记回答问题，并在给出答案前让我审批。",
-  "Ask about something in the notes": "询问笔记中的内容"
+  "Ask about something in the notes": "询问笔记中的内容",
+  "{} test questions · add more realistic ones under Test cases": "{} 个测试问题 · 可在“测试用例”中添加更多真实问题",
+  "{} test question · add more realistic ones under Test cases": "{} 个测试问题 · 可在“测试用例”中添加更多真实问题",
+  "Add test questions under Test cases (optional)": "在“测试用例”中添加测试问题（可选）"
  }
 }

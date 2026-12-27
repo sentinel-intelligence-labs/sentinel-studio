@@ -1174,9 +1174,9 @@ function launchChecklist(project,test,current){
  const cloudProviders=[...new Set(ai.map(n=>provider(modelFor(n))).filter(p=>!['On device','Local'].includes(p)))]
  if(!teamSession)for(const p of cloudProviders)add(hasKey(p),hasKey(p)?esc(p)+' key ready on this computer':'Add your '+esc(p)+' key in Models, or set it on the server you deploy to')
  const cases=(graph.testCases||[]).filter(c=>c.input?.trim()).length
- add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones under Test → Test cases':'Add test questions under Test → Test cases (optional)',true)
+ add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones under Test cases':'Add test questions under Test cases (optional)',true)
  add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version (optional)':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass',!current)
- if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat under Test → Test cases to control cost')
+ if(ai.length)add(graph.budget?.models!=null,graph.budget?.models!=null?'Model calls capped at '+graph.budget.models+' per chat':'Cap model calls per chat under Test cases to control cost')
  const autonomous=project.nodes.filter(n=>n.type==='agent'&&n.toolMode==='Autonomous')
  if(autonomous.length)add(true,(autonomous.some(n=>n.extensions?.web!==false)?'Autonomous agents can search and download from the computer or server they run on':'Built-in web search and downloads are off')+(autonomous.some(n=>n.code!==false)?'; a server package installs their code sandbox as SETUP.md explains':''))
  const shell=project.nodes.filter(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.shell===true)

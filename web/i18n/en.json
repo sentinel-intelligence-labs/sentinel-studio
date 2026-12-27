@@ -1805,9 +1805,8 @@
   "Triggers": "Triggers",
   "Chat apps": "Chat apps",
   "Off": "Off",
-  "add more realistic ones under Test → Test cases": "add more realistic ones under Test → Test cases",
-  "Add test questions under Test → Test cases (optional)": "Add test questions under Test → Test cases (optional)",
-  "Cap model calls per chat under Test → Test cases to control cost": "Cap model calls per chat under Test → Test cases to control cost",
+  "add more realistic ones under Test cases": "add more realistic ones under Test cases",
+  "Cap model calls per chat under Test cases to control cost": "Cap model calls per chat under Test cases to control cost",
   "Test settings": "Test settings",
   "Test settings · {}": "Test settings · {}",
   "Run tests online?": "Run tests online?",
@@ -2060,6 +2059,9 @@
   "Search only": "Search only",
   "Local · {}": "Local · {}",
   "Answer questions from my notes, then let me approve the answer.": "Answer questions from my notes, then let me approve the answer.",
-  "Ask about something in the notes": "Ask about something in the notes"
+  "Ask about something in the notes": "Ask about something in the notes",
+  "{} test questions · add more realistic ones under Test cases": "{} test questions · add more realistic ones under Test cases",
+  "{} test question · add more realistic ones under Test cases": "{} test question · add more realistic ones under Test cases",
+  "Add test questions under Test cases (optional)": "Add test questions under Test cases (optional)"
  }
 }
