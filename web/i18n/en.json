@@ -2074,6 +2074,7 @@
   "1 project restored.": "1 project restored.",
   "{} projects restored.": "{} projects restored.",
   "These projects are already here.": "These projects are already here.",
+  "Approvals are set to Ask for approval, as this file may come from someone else.": "Approvals are set to Ask for approval, as this file may come from someone else.",
   "Some files were not restored": "Some files were not restored",
   "Studio could not read these files:": "Studio could not read these files:",
   "Add to Start menu": "Add to Start menu",

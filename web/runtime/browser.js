@@ -37,7 +37,9 @@ function browserProcess(profile){
  if(!program)throw Error('No Chrome, Chromium or Edge was found on the computer this agent runs on. Install one, or set BROWSER_PATH to its program file.')
  fs.mkdirSync(profile,{recursive:true,mode:0o700})
  const args=['--headless=new','--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-extensions','--disable-sync',
-   '--disable-background-networking','--disable-component-update','--disable-default-apps','--disable-features=Translate,MediaRouter','--mute-audio','--window-size=1280,900',
+   '--disable-background-networking','--disable-component-update','--disable-default-apps','--disable-features=Translate,MediaRouter',
+   // Chrome's own check of the address a connection really reaches, web sockets included, besides guard below.
+   '--enable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,LocalNetworkAccessChecksWebRTC','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--mute-audio','--window-size=1280,900',
    // Chrome refuses to start as root (a container's default user) unless its own sandbox is off.
    // In a container, the container isolates it (BROWSER_NO_SANDBOX=1, set by the package's Dockerfile).
    ...(process.getuid?.()===0||process.env.BROWSER_NO_SANDBOX==='1'?['--no-sandbox']:[]),'about:blank']
@@ -86,7 +88,29 @@ function browserProcess(profile){
    setTimeout(()=>{if(child.exitCode===null)child.kill()},3000).unref?.()
    fail(Error('The browser closed.'))
  }
- b.ready=b.send('Browser.getVersion').then(()=>b.send('Browser.setDownloadBehavior',{behavior:'deny'})).catch(e=>{b.close();throw Error(/closed/.test(e.message)?'The browser could not start. Check that no other program uses its profile folder.':e.message)})
+ // Every request is checked: pages, frames, new tabs, workers and calls to this computer or a private network are
+ // refused, also after redirects and clicks. Each of these is a target of its own in Chrome, which waits until its
+ // requests are watched (guard), so none starts unwatched.
+ b.hosts=new Map()
+ const guard=sessionId=>{
+   const send=(method,params)=>b.send(method,params,sessionId).catch(()=>{})
+   b.listen(sessionId,async(method,params)=>{
+     if(method==='Target.attachedToTarget')return guard(params.sessionId)
+     if(method==='Target.detachedFromTarget')return b.listeners.delete(params.sessionId)
+     if(method!=='Fetch.requestPaused')return
+     let blocked=true
+     try{const url=new URL(params.request.url);blocked=!['http:','https:','data:','blob:'].includes(url.protocol)||(url.protocol.startsWith('http')&&await privateHost(url.hostname,b.hosts))}catch{}
+     send(blocked?'Fetch.failRequest':'Fetch.continueRequest',blocked?{requestId:params.requestId,errorReason:'BlockedByClient'}:{requestId:params.requestId})
+   })
+   send('Fetch.enable',{patterns:[{urlPattern:'*'}]})
+   send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true})
+   send('Runtime.runIfWaitingForDebugger')
+ }
+ b.listen('',(method,params)=>{
+   if(method==='Target.attachedToTarget'&&params.waitingForDebugger)guard(params.sessionId)
+   if(method==='Target.detachedFromTarget')b.listeners.delete(params.sessionId)
+ })
+ b.ready=b.send('Browser.getVersion').then(()=>b.send('Target.setAutoAttach',{autoAttach:true,waitForDebuggerOnStart:true,flatten:true})).then(()=>b.send('Browser.setDownloadBehavior',{behavior:'deny'})).catch(e=>{b.close();throw Error(/closed/.test(e.message)?'The browser could not start. Check that no other program uses its profile folder.':e.message)})
  all.set(profile,b)
  process.once('exit',()=>{if(child.exitCode===null)child.kill()})
  return b
@@ -184,23 +208,17 @@ function createBrowser({profile,approve,note=()=>{},signal,localPages=false}){
    // A browser that is still closing (the last run, or a Studio that just stopped) holds the profile for a moment.
    try{await browser.ready}catch{await wait(2500);browser=browserProcess(profile);await browser.ready}
    browser.tabs++
+   if(localPages)browser.hosts.set('127.0.0.1',false)
    const {targetId}=await browser.send('Target.createTarget',{url:'about:blank'})
    const {sessionId}=await browser.send('Target.attachToTarget',{targetId,flatten:true})
    const send=(method,params)=>browser.send(method,params,sessionId)
    tab={browser,targetId,sessionId,send,dialog:null}
-   // Every request is checked: pages, frames, scripts and calls to this computer or a private network are refused,
-   // also after redirects and clicks.
    tab.stop=browser.listen(sessionId,async(method,params)=>{
      if(method==='closed'){tab=null;return}
-     if(method==='Fetch.requestPaused'){
-       let blocked=true
-       try{const url=new URL(params.request.url);blocked=!['http:','https:','data:','blob:'].includes(url.protocol)||(url.protocol.startsWith('http')&&await privateHost(url.hostname,hosts))}catch{}
-       send(blocked?'Fetch.failRequest':'Fetch.continueRequest',blocked?{requestId:params.requestId,errorReason:'BlockedByClient'}:{requestId:params.requestId}).catch(()=>{})
-     }
      // Alerts and confirmations would stop the page: they are dismissed and reported with the next view.
      if(method==='Page.javascriptDialogOpening'){tab.dialog=String(params.message||'').slice(0,300);send('Page.handleJavaScriptDialog',{accept:params.type==='alert'}).catch(()=>{})}
    })
-   await Promise.all([send('Page.enable'),send('Runtime.enable'),send('Fetch.enable',{patterns:[{urlPattern:'*'}]}),send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false})])
+   await Promise.all([send('Page.enable'),send('Runtime.enable'),send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false})])
    return tab
  }
  async function evaluate(expression){

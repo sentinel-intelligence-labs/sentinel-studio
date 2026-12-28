@@ -76,6 +76,7 @@ test('an email trigger runs for each new Gmail or Outlook email with its words',
   assert.match(mail.message,/^File it\.\n\nFrom: Anna <anna@example\.com>\nTo: desk@example\.com\nDate: .+\nSubject: Invoice 7\n\nPlease pay invoice 7\.$/)
   assert.match(runs.find(r=>r.source.startsWith('Work')).message,/^A new email arrived\. Work on it\.\n\nFrom: Bo <bo@example\.com>[\s\S]*Invoice 9 is due\.$/)
   assert.equal(runs.length,2,'the lunch email lacks the word, and nothing runs twice')
+  assert.ok(runs.every(r=>r.mail===true),'the run knows that a sender wrote part of the message')
   assert.equal(state.get('email:Mail').since,3000)
   assert.ok(asked.some(u=>u.includes('after%3A1')&&u.includes('in%3Ainbox')))
 })

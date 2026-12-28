@@ -2250,6 +2250,8 @@ createWorkflow.toolArgs=function(inputs,values,name='The tool'){
 //   Approve for me    a reviewer model allows what the person's request clearly asks for; the person decides the rest
 //   Full access       everything runs without asking
 // ask(request) asks the person; review(request) gives {allow, reason}; note(request, reason) records a reviewer's yes.
+// mail: an email started the run, so the reviewer is left out for commands and browser steps: it would take the
+// sender's words for the person's request.
 // Seconds before a failed step is tried again grow with each try: 1, 2, 3 by default.
 createWorkflow.retryDelay=1000
 // Above this many tools, an agent with Automatic tool use sees the best matches and finds the rest with Find tools.
@@ -2283,6 +2285,20 @@ createWorkflow.approvalRules=function(rules){
  const list=k=>[...new Set((Array.isArray(rules?.[k])?rules[k]:[]).map(p=>String(p).replace(/\s+/g,' ').trim()).filter(Boolean))].slice(0,50).map(p=>p.slice(0,200))
  return {allow:list('allow'),deny:list('deny')}
 }
+// A project from a file, a backup or a template may come from someone else: its agents ask before they act, until the
+// person here chooses otherwise. Rules that block stay. Returns whether anything changed.
+createWorkflow.askFirst=function(g){
+ let changed=false
+ for(const n of [g,...Object.values(g?.library||{})].flatMap(p=>Array.isArray(p?.nodes)?p.nodes:[])){
+   if(n?.approvals&&n.approvals!=='Ask for approval'){delete n.approvals;changed=true}
+   if(n?.approvalRules){
+     const rules=createWorkflow.approvalRules(n.approvalRules)
+     if(rules.allow.length)changed=true
+     if(rules.deny.length)n.approvalRules={allow:[],deny:rules.deny};else delete n.approvalRules
+   }
+ }
+ return changed
+}
 createWorkflow.ruleMatches=function(rules,request){
  const line=String(request?.command||'').split('\n')[0].replace(/\s+/g,' ').trim().toLowerCase()
  return rules.some(p=>{p=p.toLowerCase();return line===p||line.startsWith(p+' ')})
@@ -2296,14 +2312,14 @@ createWorkflow.approvalKey=function(request){
  const words=line.split(' ')
  return (words[1]&&/^[a-z][\w-]*$/i.test(words[1])?words.slice(0,2):words.slice(0,1)).join(' ').slice(0,200)
 }
-createWorkflow.actionApproval=function({mode,ask,review,note,rules}){
+createWorkflow.actionApproval=function({mode,ask,review,note,rules,mail}){
  const {allow,deny}=createWorkflow.approvalRules(rules)
  return async request=>{
    if(deny.length&&createWorkflow.ruleMatches(deny,request))return false
    if(mode==='Full access')return true
    if(allow.length&&request.shell!=='computer'&&createWorkflow.ruleMatches(allow,request))return true
    // Using the computer's screen and mouse is open-ended, so a reviewer model never allows it: the person does.
-   if(mode==='Approve for me'&&review&&request.shell!=='computer'){
+   if(mode==='Approve for me'&&review&&request.shell!=='computer'&&!(mail&&request.shell!=='tool')){
      const verdict=await review(request).catch(()=>null)
      if(verdict?.allow===true){note?.(request,verdict.reason);return true}
    }

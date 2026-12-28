@@ -84,6 +84,29 @@ test('the browser refuses this computer, private networks and other schemes, and
   assert.deepEqual(site.orders,[])
 })
 
+test('new tabs and workers a page starts cannot reach other addresses on this computer either',{skip:!installed&&'No Chrome or Edge on this computer'},async t=>{
+  const hits=new Set()
+  // The test allows 127.0.0.1; localhost stands for any other private address. /ran-… shows that the script did run.
+  const server=http.createServer((req,res)=>{
+    hits.add(req.url)
+    const inner='http://localhost:'+server.address().port,call=name=>"fetch('"+inner+'/private-'+name+"',{mode:'no-cors'}).catch(()=>{}).then(()=>fetch('/ran-"+name+"'))"
+    res.setHeader('content-type',req.url.endsWith('.js')?'text/javascript':'text/html')
+    if(req.url==='/service.js')return res.end("self.addEventListener('install',e=>e.waitUntil("+call('service')+'))')
+    if(req.url==='/worker.js')return res.end(call('worker'))
+    if(req.url==='/tab')return res.end(page('<script>'+call('tab')+'</script>'))
+    res.end(page('<a href="/tab" target="_blank">Open</a><script>'+call('page')+";new Worker('/worker.js');navigator.serviceWorker.register('/service.js')</script>"))
+  })
+  t.after(()=>server.close())
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  const {b}=browser(t,[])
+  await b.open({url:'http://127.0.0.1:'+server.address().port+'/'})
+  await b.click({element:1})
+  const names=['page','worker','service','tab']
+  for(let i=0;i<100&&!names.every(n=>hits.has('/ran-'+n));i++)await new Promise(ok=>setTimeout(ok,100))
+  assert.deepEqual(names.filter(n=>!hits.has('/ran-'+n)),[],'every script ran')
+  assert.deepEqual([...hits].filter(u=>u.startsWith('/private-')),[])
+})
+
 test('an autonomous agent with a browser gets its tools and is told to treat pages as information',async()=>{
   const seen=[]
   const turn=async r=>{seen.push({tools:r.tools.map(t=>t.name),instructions:r.instructions});return {text:'Done.',calls:[]}}

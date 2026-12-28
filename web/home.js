@@ -53,12 +53,13 @@ function backupProjects(){
 // that differs from the project here is added beside it, so restoring never overwrites newer work.
 async function restoreProjects(file){
  const files=await unzipFiles(file,name=>/\.json$/i.test(name)&&!/(^|\/)(__MACOSX\/|\.)/.test(name)),failed=[]
- let added=0,same=0
+ let added=0,same=0,reset=false
  for(const [name,text] of Object.entries(files)){
    let g
    try{g=JSON.parse(text);checkProjectShape(g);delete g.placeholder;inlineSettings(g)}catch{failed.push(name.split('/').pop());continue}
    const all=[...workspace.projects,...workspace.closed],here=all.find(p=>p.id===g.id)
    if(here&&JSON.stringify(here)===JSON.stringify(g)){same++;continue}
+   if(createWorkflow.askFirst(g))reset=true
    if(here||typeof g.id!=='string'||!/^[\da-f-]{36}$/i.test(g.id))g.id=crypto.randomUUID()
    if(all.some(p=>p.name===g.name))g.name=uniqueProjectName(g.name)
    workspace.closed.unshift(g);added++
@@ -69,6 +70,7 @@ async function restoreProjects(file){
  const note=added?added===1?'1 project restored.':added+' projects restored.':'These projects are already here.'
  if(failed.length)dialog('Some files were not restored','<p>'+esc(note)+'</p><p>Studio could not read these files:</p><p translate="no">'+failed.slice(0,10).map(esc).join('<br>')+'</p>')
  else toast(note)
+ if(reset)toast('Approvals are set to Ask for approval, as this file may come from someone else.')
 }
 function saveProblem(reason,retry=false){
  dirty=true

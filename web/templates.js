@@ -87,6 +87,7 @@ async function importTemplate(file){
  try{
    const t=JSON.parse(await file.text())
    checkTemplate(t)
+   if(t.project)createWorkflow.askFirst(t.project)
    await userTemplates('save',{template:t})
    toast('Added '+t.name+' to your templates.')
    templates()

@@ -41,7 +41,7 @@ const triggerTypes={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',jpeg:
  csv:'text/csv',tsv:'text/tab-separated-values',txt:'text/plain',md:'text/markdown',json:'application/json',xml:'application/xml',html:'text/html',htm:'text/html',
  xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
  pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',ogg:'audio/ogg',webm:'audio/webm'}
-// Starts the triggers; run({message, attachments, source}) does the work and runs finish one at a time per trigger.
+// Starts the triggers; run({message, attachments, source, mail}) does the work (mail: an email's sender wrote part of it) and runs finish one at a time per trigger.
 // options: state {get(key), set(key, value)} remembers handled files and emails across restarts; env and store give
 // the account sign-in; folderFor(trigger) is the folder to watch; seconds sets how often folders (10) and inboxes (60)
 // are checked; report(trigger, error) hears problems; accepts lists what the agent takes besides text (images, pdf,
@@ -102,7 +102,7 @@ function startTriggers(list,run,{state,env={},store,folderFor=t=>t.folder,second
        state?.set(key,saved)
        const text=m.text.toLowerCase()
        if(words.length&&!words.every(w=>text.includes(w)))continue
-       await run({message:t.message+'\n\n'+m.text,source:t.name+' · '+(m.subject||'(no subject)').slice(0,80)})
+       await run({mail:true,message:t.message+'\n\n'+m.text,source:t.name+' · '+(m.subject||'(no subject)').slice(0,80)})
      }
    }
    // Any mailbox over IMAP, from WATCH_<NAME>_IMAP. Mail stays unread; the last UID read is remembered.
@@ -126,7 +126,7 @@ function startTriggers(list,run,{state,env={},store,folderFor=t=>t.folder,second
        const sent=[],skipped=[]
        for(const a of typed)(accepts.includes(kind(a.type))&&sent.length<10&&sent.reduce((n,x)=>n+x.data.length,0)+a.data.length<=25e6?sent:skipped).push(a)
        const note=skipped.length?'\n\nAlso attached, not sent to the agent: '+skipped.map(a=>a.name).join(', '):''
-       await run({message:t.message+'\n\n'+text+note,...(sent.length?{attachments:sent.map(a=>({name:a.name,type:a.type,data:a.data.toString('base64')}))}:{}),source:t.name+' · '+(mail.subject||'(no subject)').slice(0,80)})
+       await run({mail:true,message:t.message+'\n\n'+text+note,...(sent.length?{attachments:sent.map(a=>({name:a.name,type:a.type,data:a.data.toString('base64')}))}:{}),source:t.name+' · '+(mail.subject||'(no subject)').slice(0,80)})
      }
    }
    const every=(t.kind==='folder'?seconds.folder:seconds.email)*1000

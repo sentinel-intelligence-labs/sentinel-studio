@@ -301,7 +301,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
          workspaces:spec.workspaces,beforeTool:run.lookupStarted,tavily:env.TAVILY_API_KEY,hooks:state.hooks,signal:state.hooks.signal,fileUrl:spec.fileUrl,generateImage:(request,how,signal)=>generateImage(request,how,env,signal),generateVideo:(request,how,signal)=>generateVideo(request,how,env,signal),emit,limits:spec.autonomyLimits,
          // Whoever is chatting is asked (ask); a run with nobody to ask (schedule, webhook, app) gets 'unattended'. The
          // agent's Approvals setting decides when to ask, through the approve it gives the shell and the browser.
-         ask:request=>state.live?.approve?state.live.approve(n,request):'unattended',
+         ask:request=>state.live?.approve?state.live.approve(n,request):'unattended',mail:state.live?.mail,
          // What the person adds in the chat while the agent works.
          inbox:()=>state.live?.inbox?.()||[],
          shell:({cwd,emit,signal,approve})=>(typeof createShell==='function'?createShell:require('./shell').createShell)({cwd,emit,signal,approve:approve||(request=>state.live?.approve?state.live.approve(n,request):'unattended')}),
@@ -346,7 +346,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
    }
    state.hooks.generate=r=>generate(r,signal)
    state.hooks.lookupStarted=lookupStarted
-   state.live={activity,step:overrides?.step,begin:overrides?.begin,finish:overrides?.finish,thinking:overrides?.thinking,code:overrides?.code,plan:overrides?.plan,changes:overrides?.changes,approve:overrides?.approve,inbox:overrides?.inbox}
+   state.live={activity,step:overrides?.step,begin:overrides?.begin,finish:overrides?.finish,thinking:overrides?.thinking,code:overrides?.code,plan:overrides?.plan,changes:overrides?.changes,approve:overrides?.approve,mail:overrides?.mail,inbox:overrides?.inbox}
    state.hooks.signal=signal
    const {done,value}=await state.iterator.next(decision)
    if(!done){
@@ -753,8 +753,8 @@ function createAgentServer(env,folder){
  const background=(message,who)=>converse({message},who,undefined,quiet,false,undefined,()=>{}).then(([code,reply])=>{if(code!==200)console.error('The '+who+' run stopped: '+(reply?.error||code))})
  let stopSchedules=startSchedules(active.project.schedules,s=>background(s.message,'schedule'))
  // Triggers watch WATCH_<NAME>_FOLDER, or inbox/<name> in the data folder, and the connected Gmail or Outlook inbox.
- const triggerRun=({message,attachments,source,error})=>error?(console.error('Trigger '+source+': '+error),Promise.resolve()):
-   converse({message,...(attachments?{attachments}:{})},'trigger',undefined,quiet,false,undefined,()=>{}).then(([code,reply])=>{if(code!==200)console.error('The trigger run '+source+' stopped: '+(reply?.error||code))})
+ const triggerRun=({message,attachments,source,error,mail})=>error?(console.error('Trigger '+source+': '+error),Promise.resolve()):
+   converse({message,...(attachments?{attachments}:{})},'trigger',undefined,quiet,false,undefined,()=>{},mail?{mail}:undefined).then(([code,reply])=>{if(code!==200)console.error('The trigger run '+source+' stopped: '+(reply?.error||code))})
  const watchSeconds=env.WATCH_SECONDS?Number(env.WATCH_SECONDS):10
  if(!Number.isInteger(watchSeconds)||watchSeconds<1||watchSeconds>3600)throw Error('Set WATCH_SECONDS to a whole number of seconds from 1 to 3600.')
  const watch=()=>startTriggers(active.project.triggers,triggerRun,{state:triggerState(path.join(folder,'triggers.json')),env,store:agentConnectorStore,seconds:{folder:watchSeconds,email:Math.max(60,watchSeconds)},accepts:acceptedInputs(active.project),
@@ -952,9 +952,9 @@ function createAgentServer(env,folder){
    return json(202,{accepted:true})
  }
  // Public visitors may send PUBLIC_RATE messages a minute each. Behind a reverse proxy set TRUST_PROXY=1 so limits
- // apply to the visitor, not the proxy.
+ // apply to the visitor, not the proxy. The last address is the one the proxy added; a visitor can make up the others.
  function withinRate(req){
-   const ip=(env.TRUST_PROXY==='1'&&String(req.headers['x-forwarded-for']||'').split(',')[0].trim())||req.socket?.remoteAddress||'unknown'
+   const ip=(env.TRUST_PROXY==='1'&&String(req.headers['x-forwarded-for']||'').split(',').pop().trim())||req.socket?.remoteAddress||'unknown'
    const times=(visitors.get(ip)||[]).filter(t=>Date.now()-t<60000)
    if(times.length>=rate)return false
    visitors.set(ip,[...times,Date.now()])

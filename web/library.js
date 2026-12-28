@@ -90,7 +90,7 @@ async function libraryDetails(e){
  if(e.builtin){
    effects=[['Opens as a new project. Nothing runs until you press Send.']]
  }else if(e.item){
-   try{({content}=await requestCatalog('get',{id:e.item.id}));effects=catalogEffects(e.item,content)}catch(err){return toast(err.message)}
+   try{({content}=await requestCatalog('get',{id:e.item.id}));if(e.kind==='template'&&content.project)createWorkflow.askFirst(content.project);effects=catalogEffects(e.item,content)}catch(err){return toast(err.message)}
  }else if(block){
    if(block.value==='Markdown instructions')effects=catalogEffects({kind:'skill'})
  }else try{effects=catalogEffects({kind:e.kind},content)}catch(err){return toast(err.message)}

@@ -87,6 +87,16 @@ test('public mode serves listed websites without a token, with limits and a widg
   assert.doesNotThrow(()=>new Function(code))
 })
 
+test('behind a proxy, a visitor cannot get around the limit with a made-up address',async t=>{
+  const dir=folder()
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const site='https://www.example.com'
+  const {call}=await start(t,dir,{PUBLIC_ORIGINS:site,PUBLIC_RATE:'2',TRUST_PROXY:'1'})
+  const visit=forwarded=>call('/chat',{message:'museum'},{Origin:site,'X-Forwarded-For':forwarded}).then(r=>r.status)
+  assert.deepEqual([await visit('1.1.1.1, 203.0.113.9'),await visit('2.2.2.2, 203.0.113.9'),await visit('3.3.3.3, 203.0.113.9')],[200,200,429])
+  assert.equal(await visit('203.0.113.10'),200)
+})
+
 test('public mode refuses approval steps and malformed origins',t=>{
   const project=memoryProject()
   project.nodes.push({id:'r',type:'approval',name:'Review'})

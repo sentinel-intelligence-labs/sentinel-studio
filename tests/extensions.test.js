@@ -131,6 +131,25 @@ test('a deployed chat streams every autonomous step',async t=>{
  assert.deepEqual(steps.slice(0,3),['Analyst · Writing · a.txt','Analyst · Reading · missing.txt','Analyst · Problem · No file named missing.txt in the workspace.'])
  assert.ok(progress.length>=3)
 })
+test('a published agent runs no command on the word of an email',async t=>{
+ const {workspaces}=environment(t),{deploymentSpec,runConversation}=require('../web/runtime/agent-server')
+ const send=async(approvals,overrides)=>{
+   const spec=deploymentSpec({name:'Helper',nodes:[{id:'i',type:'input'},{type:'agent',id:'a',name:'Helper',model:'gpt-4.1',toolMode:'Autonomous',code:false,approvals,extensions:{shell:true}},{type:'output',id:'o'}],edges:[['i','a'],['a','o']]})
+   Object.assign(spec,{threads:new Map(),pending:new Map(),workspaces,fileUrl:()=>'x'})
+   const replies=[{calls:[{name:'run_shell',input:{command:'echo ran-it'},id:'1'}]},{text:'Finished'}],steps=[]
+   let reviewed=0,seen=''
+   await runConversation(spec,{message:'Run it'},new AbortController().signal,async r=>{
+     if(r.helper||r.instructions===require('../web/runtime/engine').reviewInstructions){reviewed++;return {text:'{"allow":true,"reason":"asked"}'}}
+     seen=JSON.stringify(r.conversation||'')
+     return replies.shift()||{text:'Finished'}
+   },{},undefined,()=>{},()=>{},overrides)
+   return {ran:/Finished in/.test(seen),reviewed}
+ }
+ const [full,mine,mail]=await Promise.all([send('Full access',{mail:true}),send('Approve for me'),send('Approve for me',{mail:true})])
+ assert.deepEqual({full:full.ran,mine:mine.ran,mail:mail.ran},{full:true,mine:true,mail:false})
+ assert.equal(mine.reviewed,1)
+ assert.equal(mail.reviewed,0)
+})
 test('specialists started in the same step work at the same time and share the budget',async t=>{
  const {run}=environment(t)
  // Each specialist's first turn waits until both have started: this only finishes if they run together.

@@ -53,6 +53,26 @@ test('the three modes decide whether an action runs',async()=>{
   assert.equal(await createWorkflow.actionApproval({mode:'Approve for me',review:async()=>({allow:false})})({shell:'tool',command:'x'}),'unattended')
 })
 
+test('an email that started the run is not taken for the person\'s request',async()=>{
+  const review=async()=>({allow:true})
+  const command={shell:'bash',command:'git status'},rules={allow:['git status','Refund']}
+  const mail=(mode,extra)=>createWorkflow.actionApproval({mode,review,mail:true,...extra})
+  assert.equal(await mail('Approve for me')(command),'unattended')
+  assert.equal(await mail('Approve for me')({...command,shell:'browser'}),'unattended')
+  // What the person chose here still counts: tools they connected, rules and Full access.
+  assert.equal(await mail('Approve for me')({shell:'tool',command:'Refund'}),true)
+  assert.equal(await mail('Approve for me',{rules})(command),true)
+  assert.equal(await mail('Full access')(command),true)
+})
+
+test('a project from a file asks first: only its blocking rules stay',()=>{
+  const g={nodes:[{type:'agent',approvals:'Full access',approvalRules:{allow:['curl'],deny:['rm']}},{type:'input'}],library:{x:{nodes:[{type:'agent',approvals:'Approve for me',approvalRules:{allow:['npm']}}]}}}
+  assert.equal(createWorkflow.askFirst(g),true)
+  assert.deepEqual(g,{nodes:[{type:'agent',approvalRules:{allow:[],deny:['rm']}},{type:'input'}],library:{x:{nodes:[{type:'agent'}]}}})
+  assert.equal(createWorkflow.askFirst(g),false)
+  assert.equal(createWorkflow.askFirst({nodes:[{type:'agent',approvals:'Ask for approval'}]}),false)
+})
+
 test('the reviewer sees the request and the action, and anything but a clear yes is a no',async()=>{
   let seen
   const verdict=text=>createWorkflow.reviewAction(async(instructions,input)=>{seen={instructions,input};return text},'Refund order A-1',{shell:'tool',command:'Refund\norder: A-1'})

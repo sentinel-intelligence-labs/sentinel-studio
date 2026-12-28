@@ -962,7 +962,7 @@ async function agentTask(job,o){
    // Commands, browser steps that submit and tools that change data, as the agent's Approvals setting says: o.ask asks
    // whoever is chatting; Approve for me first asks a reviewer model, which sees only the person's request and the action.
    const security=(typeof studioSecurity==='function'?studioSecurity:require('./security').studioSecurity)()
-   const approve=engine.actionApproval({mode:job.approvals,rules:job.approvalRules,ask:o.ask||null,
+   const approve=engine.actionApproval({mode:job.approvals,rules:job.approvalRules,mail:o.mail,ask:o.ask||null,
      review:request=>engine.reviewAction(async(instructions,text)=>(await turn({conversation:[{role:'user',content:text}],tools:[],instructions,helper:true})).text,job.task,request),
      note:(request,reason)=>emit({type:'note',text:'Approved for you · '+String(request.command||'').split('\n')[0].slice(0,120)+(reason?' · '+reason:'')})})
    // An agent set to work only on its own files gets no web tools.

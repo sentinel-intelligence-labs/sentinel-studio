@@ -1091,7 +1091,9 @@ $('importFile').onchange=async e=>{
  else g=JSON.parse(text)
  checkProjectShape(g)
  delete g.placeholder
+ const reset=createWorkflow.askFirst(g)
  newProject(inlineSettings(g))
+ if(reset)toast('Approvals are set to Ask for approval, as this file may come from someone else.')
  }catch(err){dialog('Cannot open file','<p>Choose a project file exported from Studio, as JSON or YAML, or a ZIP from Export projects.</p>'+(err?.message&&!/JSON|Unexpected/.test(err.message)?'<p>'+esc(err.message)+'</p>':''))}
 }
 function toggleLibrary(){let l=$('library');l.hidden=!l.hidden;$('openLibrary').hidden=!l.hidden;if(mobile()&&!l.hidden)show();fit()}

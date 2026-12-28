@@ -163,7 +163,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(project.schedules?.length)stops.push(startSchedules(project.schedules,s=>background(id,s.message,'Schedule · '+s.name)))
    if(project.triggers?.length)Promise.resolve(env?env():{}).then(settings=>{
      if(ended)return
-     stops.push(startTriggers(project.triggers,({message,attachments,source,error})=>background(id,message,source,attachments,error),
+     stops.push(startTriggers(project.triggers,({message,attachments,source,error,mail})=>background(id,message,source,attachments,error,mail?{mail}:undefined),
        {state:triggerState(path.join(root,id+'.triggers')),env:settings,accepts:acceptedInputs(project),store:settings.connectorStore,report:(t,e)=>record(id,{date:new Date().toISOString(),source:t.name,error:e.message})}))
    }).catch(e=>record(id,{date:new Date().toISOString(),source:'Triggers',error:e.message}))
    // Chat apps that connect out from this computer: Telegram and Slack.
@@ -193,7 +193,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    fs.writeFileSync(runsFile(id)+'.tmp',JSON.stringify([...readRuns(id),entry].slice(-20)),{mode:0o600})
    replaceFile(runsFile(id)+'.tmp',runsFile(id))
  }
- async function background(id,message,source,attachments,error){
+ async function background(id,message,source,attachments,error,overrides){
    const r=read(id)
    if(r?.status!=='Live')return
    const entry={date:new Date().toISOString(),source}
@@ -204,7 +204,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      try{
        if(!running.has(id))running.set(id,await compile(live(r),id))
        const settings=await runSettings()
-       const reply=await runConversation(running.get(id),{message,...(attachments?{attachments}:{})},new AbortController().signal,(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run)
+       const reply=await runConversation(running.get(id),{message,...(attachments?{attachments}:{})},new AbortController().signal,(q,s)=>generate(q,s,settings),settings,require('./functions.cjs').run,undefined,undefined,overrides)
        if(reply.error)entry.error=reply.error
        else if(typeof reply.answer==='string'&&!reply.review)entry.answer=reply.answer.slice(0,20000)
        else entry.error='The run stopped for a review, which needs a person.'
