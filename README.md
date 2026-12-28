@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="web/icons/studio.png" alt="" width="44" align="top"> Sentinel Studio</h1>
+<h1><img src="web/icons/studio.png" alt="" width="56" align="absmiddle"> Sentinel Studio</h1>
 
 **Build an AI agent, prove it works, then let other people use it. All on your own computer.**
 

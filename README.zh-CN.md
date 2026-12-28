@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="web/icons/studio.png" alt="" width="44" align="top"> Sentinel Studio</h1>
+<h1><img src="web/icons/studio.png" alt="" width="56" align="absmiddle"> Sentinel Studio</h1>
 
 **搭建一个 AI 智能体，证明它有效，再让其他人使用。全部在您自己的电脑上完成。**
 
