@@ -2,6 +2,8 @@
 // Slack, Teams, email and webhook actions.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
+if(typeof withoutSecrets!=='function')var withoutSecrets=require('./security').withoutSecrets
+if(typeof rememberSecrets!=='function')var rememberSecrets=require('./security').rememberSecrets
 // Signed-in MCP servers (mcp-auth.js): loaded only on the server, where a named server may need a renewed token.
 const mcpTokenSource=()=>typeof mcpAccessToken==='function'?mcpAccessToken:require('./mcp-auth').mcpAccessToken
 // Server-side only. MCP servers and their tokens come from server settings, never from the project.
@@ -48,7 +50,8 @@ async function mcpSession(name,input,allowed,connection,signal){
  }
  return mcpNamed(name,input,allowed,send,'program on this server')
 }
-async function mcpRequest(env,name,input,signal){
+function mcpRequest(env,name,input,signal){return withoutSecrets(env,()=>mcpCall(env,name,input,signal))}
+async function mcpCall(env,name,input,signal){
  const named=name&&typeof name==='object'
  let address,token,allowed,command
  if(named){
@@ -81,7 +84,8 @@ async function mcpRequest(env,name,input,signal){
  const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'}
  // A server signed in with OAuth renews its access token from the refresh token in the settings, once per 401.
  const server=named?String(name.server).toUpperCase():'',renewable=named&&!!env['STUDIO_MCP_SERVER_'+server+'_REFRESH_TOKEN']
- if(renewable)token=await mcpTokenSource()(env,server,timeout)
+ const renewedToken=async again=>{const access=await mcpTokenSource()(env,server,timeout,again);rememberSecrets({ACCESS_TOKEN:access});return access}
+ if(renewable)token=await renewedToken()
  if(token)headers.Authorization='Bearer '+token
  let id=0,renewed=false
  async function send(method,params,notify=false,tolerant=false){
@@ -90,7 +94,7 @@ async function mcpRequest(env,name,input,signal){
    const res=await fetch(url,{headers,method:'POST',redirect:'error',signal:timeout,body:JSON.stringify(request)})
    if(res.status===401&&renewable&&!renewed){
      await res.body?.cancel();renewed=true
-     headers.Authorization='Bearer '+await mcpTokenSource()(env,server,timeout,true)
+     headers.Authorization='Bearer '+await renewedToken(true)
      return send(method,params,notify,tolerant)
    }
    if(res.status===401)throw Error((named?server:'The MCP server')+' asks to sign in. '+(named?'Sign in to '+server+' in Keys & connections → MCP servers, or set its token.':'Check STUDIO_MCP_TOKEN.'))
@@ -169,7 +173,8 @@ async function mcpRequest(env,name,input,signal){
 }
 // Calls an administrator-approved HTTP endpoint. Approved hosts and credentials come only from server settings,
 // never from the project. Upstream error text is not passed on.
-async function httpTool(env,tool,input,signal){
+function httpTool(env,tool,input,signal){return withoutSecrets(env,()=>httpCall(env,tool,input,signal))}
+async function httpCall(env,tool,input,signal){
  const name=String(tool?.name||'HTTP API')
  const rules=securityRules(),hosts=rules.hostList(env.STUDIO_HTTP_HOSTS)
  if(!hosts.length)throw Error('Set STUDIO_HTTP_HOSTS on the Studio server to approve API hosts, then restart it.')
@@ -410,7 +415,8 @@ async function webResearch(query,key,signal,options={}){
 }
 // Sends an action's text to its saved destination. The secret is a webhook URL, or an SMTP URL for email,
 // stored as STUDIO_HTTP_KEY_<NAME> (Connections on the desktop, environment variables on a server).
-async function sendAction(env,n,text,signal){
+function sendAction(env,n,text,signal){return withoutSecrets(env,()=>actionCall(env,n,text,signal))}
+async function actionCall(env,n,text,signal){
  const name=String(n.credential||'').toUpperCase()
  if(!/^[A-Z0-9_]{1,40}$/.test(name))throw Error('Choose the connection '+n.name+' uses.')
  const secret=env['STUDIO_HTTP_KEY_'+name]
@@ -492,6 +498,8 @@ async function smtpSend(secret,{to,subject,text},signal){
    if(u.protocol==='smtp:'&&!loopback){
      if(!/STARTTLS/i.test(features))throw Error('The mail server does not offer encryption. Use smtps:// or port 587 with STARTTLS.')
      await send('STARTTLS',[220])
+     // Anything that arrived before encryption could come from someone on the network, so it is dropped.
+     buffer=''
      socket.removeAllListeners('data');socket.removeAllListeners('error');socket.removeAllListeners('close')
      socket=tls.connect({socket,servername:host})
      attach(socket)

@@ -35,13 +35,13 @@ function browserProcess(profile){
  const fs=require('node:fs'),{spawn}=require('node:child_process')
  const program=findBrowser()
  if(!program)throw Error('No Chrome, Chromium or Edge was found on the computer this agent runs on. Install one, or set BROWSER_PATH to its program file.')
- fs.mkdirSync(profile,{recursive:true})
+ fs.mkdirSync(profile,{recursive:true,mode:0o700})
  const args=['--headless=new','--remote-debugging-pipe','--user-data-dir='+profile,'--no-first-run','--no-default-browser-check','--disable-extensions','--disable-sync',
    '--disable-background-networking','--disable-component-update','--disable-default-apps','--disable-features=Translate,MediaRouter','--mute-audio','--window-size=1280,900',
    // Chrome refuses to start as root (a container's default user) unless its own sandbox is off.
    // In a container, the container isolates it (BROWSER_NO_SANDBOX=1, set by the package's Dockerfile).
    ...(process.getuid?.()===0||process.env.BROWSER_NO_SANDBOX==='1'?['--no-sandbox']:[]),'about:blank']
- const child=spawn(program,args,{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true})
+ const child=spawn(program,args,{env:(typeof shellEnv==='function'?shellEnv:require('./shell').shellEnv)(),stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true})
  const b={child,closed:false,next:0,calls:new Map(),listeners:new Map(),tabs:0}
  const fail=error=>{
    if(b.closed)return

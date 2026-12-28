@@ -77,7 +77,7 @@ while($null -ne ($line=[Console]::In.ReadLine())){
  // One helper process at a time, each with its own answers, so a closed one never touches the next.
  let helper=null
  function start(){
-   const proc=spawn(exe,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],{windowsHide:true,stdio:['pipe','pipe','pipe']})
+   const proc=spawn(exe,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(code,'utf16le').toString('base64')],{env:(typeof shellEnv==='function'?shellEnv:require('./shell').shellEnv)(),windowsHide:true,stdio:['pipe','pipe','pipe']})
    const me={proc,buffer:'',waiting:[]}
    proc.stdout.setEncoding('utf8')
    proc.stdout.on('data',d=>{me.buffer+=d;let at;while((at=me.buffer.indexOf('\n'))>=0){const line=me.buffer.slice(0,at).trim();me.buffer=me.buffer.slice(at+1);if(line.startsWith('{'))me.waiting.shift()?.(line)}})

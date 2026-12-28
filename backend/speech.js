@@ -2,6 +2,8 @@
 // The runtime and the models are pinned in local-models.json. The server starts with the model a project asks for.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const {spawn}=require('node:child_process')
+// The programs get system settings and folders, not Studio's keys.
+const {shellEnv}=require('../web/runtime/shell')
 const {root,filePath,present,remaining,install,installer,helperServer}=require('./helpers')
 const {pinFor,platformName,systemProgram}=require('./platform')
 const {speech}=require('./local-models.json')
@@ -20,7 +22,7 @@ const server=helperServer({
  start(port,id){
    const threads=Math.max(2,Math.min(8,Math.floor(os.cpus().length/2)))
    const child=spawn(programPath(),['-m',filePath(model(id).file),'--host','127.0.0.1','--port',String(port),'-l','auto','-t',String(threads)],{windowsHide:true,stdio:'ignore',cwd:runtime||root,
-     env:{...process.env,...(process.platform==='linux'&&runtime?{LD_LIBRARY_PATH:[runtime,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}:{})}})
+     env:{...shellEnv(),...(process.platform==='linux'&&runtime?{LD_LIBRARY_PATH:[runtime,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}:{})}})
    return {child,url:'http://127.0.0.1:'+port+'/inference',health:'http://127.0.0.1:'+port+'/health'}
  }
 })

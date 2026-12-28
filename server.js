@@ -43,6 +43,7 @@ let agentSandboxes
 const sandbox=()=>agentSandboxes??=require('./backend/sandbox').sandboxes(config.localFolder)
 // Access checks, served files and page headers: backend/security.js.
 const security=require('./backend/security')
+const {rememberSecrets,hideSecrets}=require('./web/runtime/security')
 const webRoot=require('node:path').join(__dirname,'web')
 // Public availability only. Never include a user's token in a catalog request.
 let catalog,refresh
@@ -154,7 +155,9 @@ function stopOnClose(res){
 async function serviceEnv(teamOrigin){
  if(!desktop||teamOrigin)return process.env
  await desktop.keys.ready
- return desktop.connections.env()
+ const env=desktop.connections.env()
+ rememberSecrets(env)
+ return env
 }
 // The provider and model a chat or agent run names.
 function modelProblem(provider,model){
@@ -400,7 +403,7 @@ async function runAgent(c){
    line({done:true,answer:result.answer,files:result.files,sources:result.sources,proposals:result.proposals,plan:result.plan,steps:result.steps,turns:result.turns,stopped:result.stopped,failed:result.failed,...(tokens?{usage:tokens}:{})})
  }catch(e){
    // The on-device engine runs on this computer, so its own reason is shown; provider text is filtered.
-   line({error:e.status&&!device?failure(provider,model,e.status,e.data):signal.aborted?'Stopped.':String(e.message||'The agent stopped unexpectedly.')})
+   line({error:e.status&&!device?failure(provider,model,e.status,e.data):signal.aborted?'Stopped.':hideSecrets(String(e.message||'The agent stopped unexpectedly.'),[token])})
  }finally{agentInboxes.delete(run)}
  return res.end()
 }
@@ -694,7 +697,9 @@ async function handle(req,res,teamOrigin){
  if(!teamOrigin&&!security.localOnly(req,port||req.socket.localPort))return json(403,{error:'Local access only'})
  if(!teamOrigin&&containerAccess&&!containerAccess.allowed(req,res))return
  if(!teamOrigin&&releases&&(req.url==='/releases'||req.url.startsWith('/apps/')))return releases(req,res)
+ if(!teamOrigin&&security.fromAnotherSite(req))return json(403,{error:'Local access only'})
  if(req.method==='GET'){
+   res.setHeader(...security.sameOriginOnly)
    if(Object.hasOwn(pageRoutes,req.url))return pageRoutes[req.url](c)
    if(req.url.startsWith('/agent-files/'))return agentFile(c)
    if(req.url.startsWith('/i18n/'))return languageScript(c)
@@ -732,7 +737,7 @@ async function handle(req,res,teamOrigin){
    return await routes[req.url](c)
  }catch(e){
    // The cause goes to Studio's window for diagnosis; the page gets a short message without details such as keys.
-   console.error('Studio request '+req.url.split('?')[0]+' failed: '+(e?.stack||e))
+   console.error('Studio request '+req.url.split('?')[0]+' failed: '+hideSecrets(String(e?.stack||e),[c.key]))
    if(res.headersSent)res.end();else json(502,{error:'Model request failed. Check the connection and try again.'})
  }
 }
@@ -740,7 +745,7 @@ async function handle(req,res,teamOrigin){
 // Studio, and every agent it runs. It is logged and the request gets a 500 instead.
 function safeHandle(req,res,...rest){
  return Promise.resolve().then(()=>handle(req,res,...rest)).catch(e=>{
-   console.error('Studio request '+req.url.split('?')[0]+' failed: '+(e?.stack||e))
+   console.error('Studio request '+req.url.split('?')[0]+' failed: '+hideSecrets(String(e?.stack||e)))
    try{if(res.headersSent)res.end();else{res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Studio could not finish this request.'}))}}catch{}
  })
 }
@@ -752,7 +757,7 @@ module.exports=safeHandle
 // Studio and every agent it runs. Called by the launcher and when server.js runs directly.
 function keepRunning(){
  if(keepRunning.on)return;keepRunning.on=true
- process.on('unhandledRejection',e=>console.error('Studio kept running after an unhandled error: '+(e?.stack||e)))
+ process.on('unhandledRejection',e=>console.error('Studio kept running after an unhandled error: '+hideSecrets(String(e?.stack||e))))
 }
 module.exports.keepRunning=keepRunning
 if(require.main===module){

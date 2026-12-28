@@ -509,10 +509,11 @@ function agentWorkspaces(folder,runtime){
    }catch{}
  }
  function create(){
-   fs.mkdirSync(folder,{recursive:true})
+   // Only this account may open the folder: it holds what people attached and what agents made.
+   fs.mkdirSync(folder,{recursive:true,mode:0o700})
    sweep()
    const id=crypto.randomBytes(16).toString('hex')
-   for(const sub of ['work','tmp','pkgs'])fs.mkdirSync(path.join(folder,id,sub),{recursive:true})
+   for(const sub of ['work','tmp','pkgs'])fs.mkdirSync(path.join(folder,id,sub),{recursive:true,mode:0o700})
    return id
  }
  function folderOf(id){

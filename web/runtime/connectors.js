@@ -441,12 +441,14 @@ async function github(op,args,access,signal){
 
 // Runs one operation of a connected service and returns its answer as text. store, optional, keeps renewed
 // refresh tokens: {get(service), save(service, token)}.
-async function connectorRequest(env,{service,operation},args,signal,store){
+function connectorRequest(env,request,args,signal,store){return (typeof withoutSecrets==='function'?withoutSecrets:require('./security').withoutSecrets)(env,()=>connectorCall(env,request,args,signal,store))}
+async function connectorCall(env,{service,operation},args,signal,store){
  const s=connectorServices[service]
  if(!s||!Object.hasOwn(s.operations,operation))throw oops('Unknown connected service operation.')
  const timeout=AbortSignal.timeout(60000),both=signal?AbortSignal.any([signal,timeout]):timeout
  try{
    const access=await connectorAccess(env,service,both,store)
+   ;(typeof rememberSecrets==='function'?rememberSecrets:require('./security').rememberSecrets)({ACCESS_TOKEN:String(access.headers.Authorization||'').replace(/^\w+ /,'')})
    const run={google,microsoft,notion,atlassian,github}[service]
    return {answer:await run(operation,args||{},access,both)}
  }catch(e){

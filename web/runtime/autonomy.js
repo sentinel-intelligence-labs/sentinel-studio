@@ -803,6 +803,8 @@ function runAutonomous(options){
            if(signal.aborted||/^Harness (tool|model) call limit/.test(e.message))throw e
            content='Error: '+String(e?.message||e).slice(0,2000);error=true
          }
+         // Saved keys never reach the model, the chat or the transcript, whichever tool returned them.
+         content=(typeof hideSecrets==='function'?hideSecrets:require('./security').hideSecrets)(content)
        }
        if(!error&&call.name==='share_file'){
          const path=call.input?.path

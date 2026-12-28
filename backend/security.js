@@ -12,6 +12,12 @@ const localOnly=(req,port)=>['localhost:'+port,'127.0.0.1:'+port].includes(req.h
 // website cannot send those, so it cannot use your keys, workspace or tools.
 const sameOrigin=(req,origin)=>req.method==='POST'&&req.headers.origin===origin&&req.headers['content-type']==='application/json'
 
+// Requests for a script, picture or data that a page on another website makes. /session.js carries the person's projects,
+// and any website may load a script from this computer, so these are refused; following a link to Studio still works.
+// sameOriginOnly says the same to browsers that do not send Sec-Fetch-Site.
+const fromAnotherSite=req=>['cross-site','same-site'].includes(req.headers['sec-fetch-site'])&&req.headers['sec-fetch-mode']!=='navigate'
+const sameOriginOnly=['Cross-Origin-Resource-Policy','same-origin']
+
 // Studio's pages, scripts and styles: any file in web/ with one of these types, so a new module needs no
 // change here. Names are checked before the file system sees them, so ../ and encoded paths cannot leave web/.
 const webTypes={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json'}
@@ -27,4 +33,4 @@ function webFile(root,url){
 // and no other site may frame it.
 const pagePolicy="default-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'"
 
-module.exports={...shared,localOnly,sameOrigin,webFile,webTypes,pagePolicy}
+module.exports={...shared,localOnly,sameOrigin,fromAnotherSite,sameOriginOnly,webFile,webTypes,pagePolicy}

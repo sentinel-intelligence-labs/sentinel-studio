@@ -53,7 +53,7 @@ function startTriggers(list,run,{state,env={},store,folderFor=t=>t.folder,second
  for(const t of list||[]){
    const key=t.kind+':'+t.name
    let busy=false,lastError=''
-   const problem=e=>{if(e.message!==lastError){lastError=e.message;report(t,e)}}
+   const problem=e=>{if(e.message!==lastError){lastError=e.message;report(t,Error((typeof hideSecrets==='function'?hideSecrets:require('./security').hideSecrets)(String(e.message))))}}
    const tick=async()=>{
      if(busy||stopped)return
      busy=true

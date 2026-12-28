@@ -3,6 +3,8 @@
 // language model can keep the graphics card.
 const fs=require('node:fs'),path=require('node:path')
 const {spawn,execFile}=require('node:child_process')
+// The programs get system settings and folders, not Studio's keys.
+const {shellEnv}=require('../web/runtime/shell')
 const {promisify}=require('node:util')
 const exec=promisify(execFile)
 const {root,filePath,present,remaining,install,installer,helperServer}=require('./helpers')
@@ -26,7 +28,7 @@ async function device(){
  // A Mac draws with Metal, which the build picks itself.
  if(process.platform==='darwin')return null
  try{
-   const {stdout}=await exec(cli,['--list-devices'],{windowsHide:true,timeout:30000,env:{...process.env,...(process.platform==='linux'?{LD_LIBRARY_PATH:[runtime,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}:{})}})
+   const {stdout}=await exec(cli,['--list-devices'],{windowsHide:true,timeout:30000,env:{...shellEnv(),...(process.platform==='linux'?{LD_LIBRARY_PATH:[runtime,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}:{})}})
    const list=[...stdout.matchAll(/^((?:Vulkan|CUDA)\d+)\t(.+)$/gm)].map(m=>({id:m[1],name:m[2].trim()}))
    const pick=list.find(d=>/NVIDIA|Radeon RX|Radeon Pro|Arc\b/i.test(d.name))||list.find(d=>!/Intel|UHD|Iris|Graphics Controller/i.test(d.name))
    return pick?pick.id.toLowerCase():'cpu'
@@ -40,7 +42,7 @@ const server=helperServer({
    const child=spawn(binary,['--listen-ip','127.0.0.1','--listen-port',String(port),'--model-dir',runtime,'--output-dir',out,'--no-media-view',
      '--diffusion-model',filePath(model.files.diffusion),'--llm',filePath(model.files.llm),'--vae',filePath(model.files.vae),
      ...(backend?['--backend',backend]:[]),'--offload-to-cpu','--steps','8','--cfg-scale','1.0'],{windowsHide:true,stdio:'ignore',cwd:runtime,
-     env:{...process.env,...(process.platform==='linux'?{LD_LIBRARY_PATH:[runtime,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}:{})}})
+     env:{...shellEnv(),...(process.platform==='linux'?{LD_LIBRARY_PATH:[runtime,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}:{})}})
    const url='http://127.0.0.1:'+port
    return {child,url,health:url+'/v1/models'}
  }

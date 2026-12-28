@@ -397,7 +397,7 @@ function teamsBot(env,{fetch=globalThis.fetch,report}={}){
    const key=crypto.createPublicKey({key:{kty:jwk.kty,n:jwk.n,e:jwk.e},format:'jwk'})
    if(!crypto.verify('sha256',Buffer.from(h+'.'+p),key,Buffer.from(s,'base64url')))return false
    const now=Date.now()/1000,url=claims.serviceurl||claims.serviceUrl
-   return claims.iss==='https://api.botframework.com'&&claims.aud===env.TEAMS_APP_ID&&claims.exp>now-300&&!(claims.nbf>now+300)&&(!url||url===serviceUrl)
+   return claims.iss==='https://api.botframework.com'&&claims.aud===env.TEAMS_APP_ID&&claims.exp>now-300&&!(claims.nbf>now+300)&&url===serviceUrl
  }
  async function botToken(){
    if(token.until>Date.now()+60000)return token.value
@@ -454,7 +454,7 @@ function securityEqual(a,b){
 // Errors go to report(title, error); the same error is reported once until another one happens.
 function startChannels(list,ask,{env={},state,files,base,greeting,report=()=>{},fetch=globalThis.fetch,WebSocket=globalThis.WebSocket,webhooks=true}={}){
  let last=''
- const tell=(title,err)=>{const text=title+': '+(err?.message||err);if(text===last)return;last=text;report(title,err instanceof Error?err:Error(String(err)))}
+ const tell=(title,err)=>{const text=title+': '+(err?.message||err);if(text===last)return;last=text;report(title,Error((typeof hideSecrets==='function'?hideSecrets:require('./security').hideSecrets)(String(err?.message||err))))}
  const stops=[],hooks={}
  for(const c of checkChannels(list)||[]){
    const missing=channelKinds[c.kind].settings.filter(k=>!env[k])

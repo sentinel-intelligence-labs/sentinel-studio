@@ -14,10 +14,11 @@ function findBash(){
 function shellKinds(){return [...(process.platform==='win32'?['powershell']:[]),...(findBash()?['bash']:[])]}
 // The environment of a command, whose output goes back to the model: what programs need to run, folders (names that
 // end in _HOME, _ROOT, _PATH or _DIR) and the names in SHELL_VARIABLES. Everything else, such as keys, stays out.
+// Values of saved keys that a command prints anyway, such as from .env, are hidden in its output (hideSecrets).
 // This is no sandbox: a command has the rights of the account Studio or the server runs under, and can read its files.
 function shellEnv(){
  const extra=new Set(String(process.env.SHELL_VARIABLES||'').split(',').map(s=>s.trim().toUpperCase()).filter(Boolean))
- const keep=/^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|SYSTEMDRIVE|HOMEDRIVE|HOMEPATH|TEMP|TMP|TMPDIR|HOME|USERPROFILE|USERNAME|USERDOMAIN|USER|LOGNAME|SHELL|COMPUTERNAME|HOSTNAME|PUBLIC|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|(COMMON)?PROGRAM(FILES(\(X86\))?|W6432)|PSMODULEPATH|OS|NUMBER_OF_PROCESSORS|PROCESSOR_[A-Z0-9_]+|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|NO_COLOR|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_[A-Z_]+|SSH_AUTH_SOCK|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|NPM_CONFIG_(CACHE|REGISTRY|PREFIX)|NODE_ENV|GOPATH|GOROOT|GOBIN|PYENV|PYTHON(PATH|HOME|UTF8|IOENCODING)|VIRTUAL_ENV|CONDA_(PREFIX|DEFAULT_ENV|EXE)|CUDA_VISIBLE_DEVICES|DOCKER_HOST|KUBECONFIG|[A-Z0-9_]+_(HOME|ROOT|PATH|DIR))$/i
+ const keep=/^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|SYSTEMDRIVE|HOMEDRIVE|HOMEPATH|TEMP|TMP|TMPDIR|HOME|USERPROFILE|USERNAME|USERDOMAIN|USER|LOGNAME|SHELL|COMPUTERNAME|HOSTNAME|PUBLIC|APPDATA|LOCALAPPDATA|PROGRAMDATA|ALLUSERSPROFILE|(COMMON)?PROGRAM(FILES(\(X86\))?|W6432)|PSMODULEPATH|OS|NUMBER_OF_PROCESSORS|PROCESSOR_[A-Z0-9_]+|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|NO_COLOR|DISPLAY|WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS|XDG_[A-Z_]+|SSH_AUTH_SOCK|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|NPM_CONFIG_(CACHE|REGISTRY|PREFIX)|NODE_ENV|GOPATH|GOROOT|GOBIN|PYENV|PYTHON(PATH|HOME|UTF8|IOENCODING)|VIRTUAL_ENV|CONDA_(PREFIX|DEFAULT_ENV|EXE)|(CUDA|HIP)_VISIBLE_DEVICES|VK_(ICD_FILENAMES|DRIVER_FILES)|DOCKER_HOST|KUBECONFIG|[A-Z0-9_]+_(HOME|ROOT|PATH|DIR))$/i
  return Object.fromEntries(Object.entries(process.env).filter(([k])=>extra.has(k.toUpperCase())||keep.test(k)&&!/^STUDIO_/i.test(k)))
 }
 function shellCommand(kind,text){
@@ -68,7 +69,7 @@ function createShell({cwd,approve,emit=()=>{},signal}){
    if(background){
      const id=++next
      jobs.set(id,job)
-     job.done.then(()=>emit({type:'background',job:id,status:'done',exit:job.exit,text:job.output.slice(-4000)}))
+     job.done.then(()=>emit({type:'background',job:id,status:'done',exit:job.exit,text:(typeof hideSecrets==='function'?hideSecrets:require('./security').hideSecrets)(job.output).slice(-4000)}))
      emit({type:'background',job:id,status:'running'})
      return {content:'Started in the background as job '+id+'. Check it with shell_output (job '+id+'); stop it with shell_stop.',background:id}
    }
@@ -80,7 +81,7 @@ function createShell({cwd,approve,emit=()=>{},signal}){
    clearTimeout(timer);signal?.removeEventListener('abort',stop)
    signal?.throwIfAborted()
    const head=job.timedOut?'Stopped after the '+limit+' s time limit. For long commands, run them in the background.':(job.exit===0?'Finished':'Failed')+' in '+seconds(job)+' s (exit code '+job.exit+').'
-   return {content:head+(job.output.trim()?'\n\nOutput:\n'+job.output.trimEnd():'\n\nNo output.'),error:job.timedOut||job.exit!==0,output:job.output}
+   return {content:head+(job.output.trim()?'\n\nOutput:\n'+job.output.trimEnd():'\n\nNo output.'),error:job.timedOut||job.exit!==0,output:(typeof hideSecrets==='function'?hideSecrets:require('./security').hideSecrets)(job.output)}
  }
  async function output({job:id,wait_seconds}){
    const job=jobs.get(Number(id))

@@ -42,7 +42,7 @@ function service({s256=true,registration=true,resource}={}){
      if(!('id' in m)){res.writeHead(202);return res.end()}
      const result=m.method==='initialize'?{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'fake',version:'1'}}
        :m.method==='tools/list'?{tools:[{name:'whoami',description:'Who is signed in',inputSchema:{type:'object'},annotations:{readOnlyHint:true}}]}
-       :{content:[{type:'text',text:'signed in with '+token}]}
+       :{content:[{type:'text',text:'signed in with number '+token.replace(/\D/g,'')+' ('+token+')'}]}
      return json(200,{jsonrpc:'2.0',id:m.id,result})
    }
    json(404,{})
@@ -74,7 +74,7 @@ test('signing in registers Studio, uses PKCE and the resource, and the MCP serve
    assert.equal(env.STUDIO_MCP_SERVER_FAKE_TOKEN,'access-1')
    const listed=await mcpRequest(env,{server:'FAKE',list:true},null,AbortSignal.timeout(5000))
    assert.deepEqual(listed.tools.map(t=>t.name),['whoami'])
-   assert.equal((await mcpRequest(env,{server:'FAKE',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with access-1')
+   assert.equal((await mcpRequest(env,{server:'FAKE',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with number 1 ([hidden])')
    // A second sign-in on the same port reuses the registration.
    await signin.start('FAKE',s.base+'/mcp',redirect)
    assert.equal(s.state.registered.length,1)
@@ -90,12 +90,12 @@ test('a refused token is renewed once from the refresh token, and the new tokens
    await signin.finish(approve(s,open))
    const env={STUDIO_MCP_SERVER_RENEW_URL:s.base+'/mcp',...signin.env('RENEW')}
    s.state.valid.clear()
-   assert.equal((await mcpRequest(env,{server:'RENEW',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with access-2')
+   assert.equal((await mcpRequest(env,{server:'RENEW',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with number 2 ([hidden])')
    const saved=JSON.parse(keys.get('mcpauth:RENEW'))
    assert.deepEqual([saved.access,saved.refresh],['access-2','refresh-2'])
    // The service issued a new refresh token; the old one is used up, and the next renewal uses the new one.
    s.state.valid.clear()
-   assert.equal((await mcpRequest(env,{server:'RENEW',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with access-3')
+   assert.equal((await mcpRequest(env,{server:'RENEW',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with number 3 ([hidden])')
    await signin.forget('RENEW')
    assert.equal(keys.get('mcpauth:RENEW'),undefined)
  }finally{mcpForgetToken('RENEW');await s.close()}
@@ -109,7 +109,7 @@ test('a server package renews its access token from the refresh token in its set
    assert.equal(await mcpAccessToken(env,'PKG',AbortSignal.timeout(5000)),'access-8')
    assert.equal(await mcpAccessToken(env,'PKG',AbortSignal.timeout(5000)),'access-8','kept until it nears expiry')
    assert.equal(s.state.tokenRequests.at(-1).client_id,'client-9')
-   assert.equal((await mcpRequest(env,{server:'PKG',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with access-8')
+   assert.equal((await mcpRequest(env,{server:'PKG',tool:'whoami'},{},AbortSignal.timeout(5000))).answer,'signed in with number 8 ([hidden])')
  }finally{mcpForgetToken('PKG');await s.close()}
 })
 

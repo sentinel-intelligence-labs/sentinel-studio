@@ -8,6 +8,8 @@
 const databaseDriverPins={pg:'8.23.1',mysql2:'3.27.0',tedious:'20.6.0'}
 const databaseEngines={postgres:'pg',mysql:'mysql2',sqlserver:'tedious',sqlite:null}
 const databaseRowLimit=200
+if(typeof withoutSecrets!=='function')var withoutSecrets=require('./security').withoutSecrets
+if(typeof hideSecrets!=='function')var hideSecrets=require('./security').hideSecrets
 // Studio's own messages, which are passed on as they are rather than as the database's answer.
 const studioError=message=>Object.assign(Error(message),{studio:true})
 let databaseLoader=null
@@ -230,7 +232,8 @@ async function databaseRun(target,{text,values},{write,limit,signal}){
 }
 // req: {connection, schema} lists tables and columns; {connection, query} runs a fixed query with the tool's inputs;
 // {connection} runs the SQL in args.sql. write must be set for statements that change data.
-async function databaseRequest(env,req,args,signal){
+function databaseRequest(env,req,args,signal){return withoutSecrets(env,()=>databaseCall(env,req,args,signal))}
+async function databaseCall(env,req,args,signal){
  const name=String(req?.connection||'').toUpperCase()
  if(!/^[A-Z0-9_]{1,40}$/.test(name))throw Error('Choose a database connection.')
  const url=env['STUDIO_DB_'+name+'_URL']
@@ -303,7 +306,7 @@ function vectorDatabase(url,space){
      const r=await client.query({text:'SELECT hash, embedding::text AS embedding FROM studio_passage_vectors WHERE space = $1',values:[space]})
      for(const row of r.rows)map.set(row.hash,Float32Array.from(JSON.parse(row.embedding)))
    }catch(e){
-     console.error('Could not keep search vectors in the database at STUDIO_VECTOR_URL: '+e.message.replace(url,'…')+'. Vectors are kept in memory.')
+     console.error('Could not keep search vectors in the database at STUDIO_VECTOR_URL: '+hideSecrets(e.message,[url])+'. Vectors are kept in memory.')
      client?.end().catch(()=>{})
      client=null
    }
@@ -322,7 +325,7 @@ function vectorDatabase(url,space){
          const rows=part.map(([k,v],i)=>{values.push(k,'['+Array.from(v).join(',')+']');return '($1, $'+(2*i+2)+', $'+(2*i+3)+'::vector)'})
          await client.query({text:'INSERT INTO studio_passage_vectors (space, hash, embedding) VALUES '+rows.join(', ')+' ON CONFLICT (space, hash) DO NOTHING',values})
        }
-     }).catch(e=>console.error('Could not save search vectors in the database: '+e.message))
+     }).catch(e=>console.error('Could not save search vectors in the database: '+hideSecrets(e.message,[url])))
      return writing
    },
    async close(){await writing;await client?.end().catch(()=>{})}

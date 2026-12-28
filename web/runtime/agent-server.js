@@ -2,6 +2,8 @@
 // page, API, MCP endpoint, webhooks, single sign-on and trace export.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
+if(typeof rememberSecrets!=='function')var rememberSecrets=require('./security').rememberSecrets
+if(typeof hideSecrets!=='function')var hideSecrets=require('./security').hideSecrets
 if(typeof hasAudio!=='function')var {hasAudio,acceptedInputs,imageMaker,generateImage,videoMaker,generateVideo,attachmentKind,transcriber,transcribeAudio,attachedFileText,withFileText,withTranscripts,checkAttachments,speechSettings,synthesizeSpeech}=require('./attachments')
 if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,chatCompletion,agentTurn,usageTokens,usageCost}=require('./providers')
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
@@ -386,6 +388,7 @@ function agentRunSpace(spec,env,folder,fileUrl,sandboxDir){
 // chat returns {answer,session} or, at a review step, {review,draft,name,prompt}; pass the review ID to review().
 // test(cases) runs Studio test cases without sending actions and grades them the way Studio does.
 function createAgent(project,env=process.env){
+ rememberSecrets(env)
  const spec=deploymentSpec(project)
  const missing=spec.requirements.filter(k=>!settingPresent(env,k))
  if(missing.length)throw Error('Missing settings: '+missing.join(', '))
@@ -695,6 +698,7 @@ async function readBody(req,most){
 }
 
 function createAgentServer(env,folder){
+ rememberSecrets(env)
  const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
  const file=path.join(folder,'workflow.json')
  const {auth,admin,origins,rate,clients,trigger,timeout,modelTimeout,capacity,budget,clientBudget,prices,speechPrice,fallback}=serverSettings(env)
@@ -736,7 +740,7 @@ function createAgentServer(env,folder){
    if(spec.requirements.includes('LOCAL_EMBED_URL')){
      spec.meaning=meaningModels(env,vectors)
      spec.meaning.embed(knowledgePassages([...spec.project.nodes,...Object.values(spec.project.library||{}).flatMap(p=>p.nodes)]).map(p=>p.text))
-       .catch(e=>console.error('Could not read the documents for search by meaning: '+e.message))
+       .catch(e=>console.error('Could not read the documents for search by meaning: '+hideSecrets(e.message)))
    }
    spec.version=digest(JSON.stringify(spec.project)).toString('hex')
    spec.threads=log.loadThreads(spec.version)

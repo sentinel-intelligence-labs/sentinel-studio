@@ -37,7 +37,7 @@ async function generateImage({prompt,shape='square'},draw,env,signal){
  let res,data
  if(draw.engine==='Gemini'){
    if(!env.GEMINI_API_KEY)throw Error('Add a Gemini key to create images, or choose another engine in the Chat output settings.')
-   res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(draw.model)+':generateContent',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
+   res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(draw.model)+':generateContent',{method:'POST',redirect:'error',signal,headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},
      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio:ratio}}})})
    data=await res.json().catch(()=>({}))
    const part=data?.candidates?.[0]?.content?.parts?.find(p=>p.inlineData?.data)
@@ -80,7 +80,7 @@ async function newestVideoModel(engine,env,signal){
  if(newestVideo.has(engine+key))return newestVideo.get(engine+key)
  let ids=[]
  if(engine==='Gemini'){
-   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':key},signal})
+   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':key},redirect:'error',signal})
    const data=await r.json().catch(()=>({}))
    if(!r.ok)throw Error('Could not list the Gemini video models (HTTP '+r.status+').')
    ids=(data.models||[]).filter(m=>/veo/i.test(m.name)&&(m.supportedGenerationMethods||[]).includes('predictLongRunning')).map(m=>({id:m.name.replace(/^models\//,''),rank:m.name}))
@@ -128,7 +128,7 @@ async function generateVideo({prompt,shape='landscape',seconds=8},film,env,signa
  const fail=(res,data)=>{const reason=data?.error?.message||data?.error;throw Error('Video creation failed'+(typeof reason==='string'?': '+reason.slice(0,300):' (HTTP '+res.status+')')+'.')}
  if(film.engine==='Gemini'){
    const head={'Content-Type':'application/json','x-goog-api-key':key}
-   let res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':predictLongRunning',{method:'POST',signal,headers:head,
+   let res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':predictLongRunning',{method:'POST',redirect:'error',signal,headers:head,
      // Veo makes 4, 6 or 8 seconds; a longer request gets its longest.
      body:JSON.stringify({instances:[{prompt}],parameters:{aspectRatio:portrait?'9:16':'16:9',durationSeconds:Math.min(8,length)}})})
    let op=await res.json().catch(()=>({}))
@@ -136,14 +136,22 @@ async function generateVideo({prompt,shape='landscape',seconds=8},film,env,signa
    while(!op.done){
      if(Date.now()>until)throw Error('The video was not ready after ten minutes.')
      await pause();progress('Making the video')
-     res=await fetch('https://generativelanguage.googleapis.com/v1beta/'+op.name,{headers:head,signal})
+     res=await fetch('https://generativelanguage.googleapis.com/v1beta/'+op.name,{headers:head,redirect:'error',signal})
      op=await res.json().catch(()=>({}))
      if(!res.ok)fail(res,op)
    }
    if(op.error)fail(res,op)
    const uri=op.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri
    if(!/^https:\/\/generativelanguage\.googleapis\.com\//.test(uri||''))throw Error('Video creation failed: Gemini returned no video. The prompt may have been declined.')
-   const file=await fetch(uri,{headers:{'x-goog-api-key':key},signal})
+   // The key goes along only while the download stays at Google: fetch would send this header to any address it is sent to.
+   let file,at=new URL(uri)
+   for(let hop=0;hop<6;hop++){
+     file=await fetch(at.href,{headers:at.protocol==='https:'&&at.hostname.endsWith('.googleapis.com')?{'x-goog-api-key':key}:{},redirect:'manual',signal})
+     const next=file.status>=300&&file.status<400&&file.headers.get('location')
+     if(!next)break
+     await file.body?.cancel();at=new URL(next,at)
+     if(at.protocol!=='https:')throw Error('The video could not be downloaded.')
+   }
    if(!file.ok)throw Error('The video could not be downloaded (HTTP '+file.status+').')
    return {data:Buffer.from(await file.arrayBuffer()),type:'video/mp4',model}
  }
