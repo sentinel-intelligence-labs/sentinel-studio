@@ -2,6 +2,7 @@
 // Slack, Teams, email and webhook actions.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
 if(typeof securityRules!=='function')var securityRules=require('./security').securityRules
+if(typeof markupTools!=='function')var markupTools=require('./security').markupTools
 if(typeof withoutSecrets!=='function')var withoutSecrets=require('./security').withoutSecrets
 if(typeof rememberSecrets!=='function')var rememberSecrets=require('./security').rememberSecrets
 // Signed-in MCP servers (mcp-auth.js): loaded only on the server, where a named server may need a renewed token.
@@ -528,15 +529,15 @@ function pageText(html){
    if(e[0]==='#'){const code=e[1].toLowerCase()==='x'?parseInt(e.slice(2),16):Number(e.slice(1));return code>0&&code<0x110000?String.fromCodePoint(code):m}
    return named[e.toLowerCase()]??m
  })
- let s=String(html).replace(/<!--[\s\S]*?-->/g,'')
- const title=decode((s.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'').replace(/\s+/g,' ').trim())
- s=s.replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?<\/\1>/gi,'')
- const main=s.match(/<main\b[\s\S]*?<\/main>/i)?.[0]||s.match(/<article\b[\s\S]*?<\/article>/i)?.[0]
- if(main)s=main
- s=s.replace(/<(nav|footer|aside|form)\b[\s\S]*?<\/\1>/gi,'')
- s=s.replace(/<br\s*\/?>/gi,'\n').replace(/<li\b[^>]*>/gi,'\n\n- ').replace(/<(h[1-6])\b[^>]*>/gi,'\n\n').replace(/<\/(p|div|section|article|h[1-6]|ul|ol|table|tr|blockquote|pre|dl|dd|dt|header|main)>/gi,'\n\n').replace(/<\/t[dh]>/gi,' | ').replace(/<\/(a|button|label)>/gi,'$& ')
+ const {withoutComments,firstBlock,inside,withoutBlocks,replaceTags,withoutTags}=markupTools()
+ let s=withoutComments(String(html))
+ const title=decode(inside(firstBlock(s,'title')).replace(/\s+/g,' ').trim())
+ s=withoutBlocks(s,['script','style','noscript','svg','template','iframe','head'])
+ s=firstBlock(s,'main')||firstBlock(s,'article')||s
+ s=withoutBlocks(s,['nav','footer','aside','form'])
+ s=replaceTags(replaceTags(s.replace(/<br\s*\/?>/gi,'\n'),['li'],'\n\n- '),['h[1-6]'],'\n\n').replace(/<\/(p|div|section|article|h[1-6]|ul|ol|table|tr|blockquote|pre|dl|dd|dt|header|main)>/gi,'\n\n').replace(/<\/t[dh]>/gi,' | ').replace(/<\/(a|button|label)>/gi,'$& ')
  // Attribute values may hold ">" (Wikipedia keeps JSON in data-mw), so quoted values are skipped whole.
- s=decode(s.replace(/<\/?[a-z][^\s>\/]*(?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?\/?>/gi,'').replace(/<[^>]+>/g,''))
+ s=decode(withoutTags(s,'',true))
  s=s.split('\n').map(l=>l.replace(/[ \t\u00a0]+/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim()
  return {title,text:s}
 }
@@ -631,9 +632,11 @@ function htmlTables(html,base='',limits={tables:40,rows:2000,columns:60}){
    if(e[0]==='#'){const code=e[1].toLowerCase()==='x'?parseInt(e.slice(2),16):Number(e.slice(1));return code>0&&code<0x110000?String.fromCodePoint(code):m}
    return named[e.toLowerCase()]??m
  })
- const text=part=>decode(part.replace(/<(script|style)\b[^]*?<\/\1\s*>/gi,' ').replace(/<sup\b[^>]*class="[^"]*reference[^"]*"[^]*?<\/sup>/gi,'').replace(/<br\s*\/?>/gi,' ').replace(/<\/?[a-z][^\s>\/]*(?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?\/?>/gi,' ')).replace(/\s+/g,' ').trim().slice(0,500)
+ const {withoutBlocks,openTags,anyTags,withoutTags}=markupTools()
+ const text=part=>decode(withoutTags(withoutBlocks(withoutBlocks(part,['script','style'],' '),['sup'],'',tag=>/class="[^"]*reference/i.test(tag)).replace(/<br\s*\/?>/gi,' '),' ',true)).replace(/\s+/g,' ').trim().slice(0,500)
  const link=part=>{
-   const m=part.match(/<a\b[^>]*\bhref\s*=\s*("([^"]*)"|'([^']*)')/i)
+   let m
+   for(const tag of openTags(part,['a'],true))if((m=tag.text.match(/\bhref\s*=\s*("([^"]*)"|'([^']*)')/i)))break
    if(!m)return ''
    try{return new URL(decode(m[2]??m[3]),base||undefined).href}catch{return ''}
  }
@@ -642,8 +645,9 @@ function htmlTables(html,base='',limits={tables:40,rows:2000,columns:60}){
  const closeCell=t=>{if(t?.cell){t.cell.html=html.slice(t.cell.start,t.cell.end??t.at);t.row.push(t.cell);t.cell=null}}
  const closeRow=t=>{closeCell(t);if(t?.row){if(t.row.length)t.rows.push(t.row);t.row=null}}
  // Attributes are matched whole: Wikipedia puts ">" inside quoted attribute values.
- for(const m of html.matchAll(/<(\/?)(table|tr|td|th|caption)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)){
-   const closing=!!m[1],tag=m[2].toLowerCase(),t=stack.at(-1)
+ for(const found of anyTags(html,['table','tr','td','th','caption'],true)){
+   const m=Object.assign([found.text],{index:found.at}),[,slash,name]=found.text.match(/^<(\/?)(\w+)/)
+   const closing=!!slash,tag=name.toLowerCase(),t=stack.at(-1)
    if(t)t.at=m.index
    if(tag==='table'){
      if(!closing){stack.push({rows:[],row:null,cell:null,caption:'',at:m.index});continue}

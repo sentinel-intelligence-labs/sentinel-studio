@@ -1,6 +1,7 @@
 // What a chat may attach and how it reaches the model: accepted inputs, file text, audio transcripts, images for
 // the provider, and images the agents create.
 // In the browser and in a deployed agent the runtime files share one scope; in Node each loads what it uses.
+if(typeof markupTools!=='function')var markupTools=require('./security').markupTools
 // Streams a run to a chat page as JSON lines: progress for the status line; act lines for the step list (a block
 // starting, each thing it does, and how it ended); step lines for autonomous agents; then the result, written by the caller.
 // owner is who may answer the Allow or Deny questions for commands the agent wants to run.
@@ -256,73 +257,100 @@ async function transcribeAudio(list,project,env,signal){
 // they are, each sheet of an Excel workbook as CSV, a Word document's paragraphs, each PowerPoint slide with its speaker
 // notes, and a web page's readable text. Each is cut at limit characters (60,000 for attachments).
 async function attachedFileText(file,{limit=60000}={}){
+ const {blocks,firstBlock,inside,withoutBlocks,openTags,withoutTags}=markupTools()
  const bin=typeof atob==='function'?atob(file.data):Buffer.from(file.data,'base64').toString('latin1')
  const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i)
  const utf8=b=>new TextDecoder().decode(b)
+ // A file of a few kilobytes can unpack to gigabytes, so what is unpacked from one file is counted.
+ let entries,room=200e6
  const unzip=async name=>{
    const view=new DataView(bytes.buffer)
-   let end=bytes.length-22
-   while(end>=0&&view.getUint32(end,true)!==0x06054b50)end--
-   if(end<0)throw Error(file.name+' is damaged.')
-   for(let i=0,at=view.getUint32(end+16,true),n=view.getUint16(end+10,true);i<n;i++){
-     const size=view.getUint32(at+20,true),length=view.getUint16(at+28,true),local=view.getUint32(at+42,true)
-     if(utf8(bytes.subarray(at+46,at+46+length))===name){
-       const start=local+30+view.getUint16(local+26,true)+view.getUint16(local+28,true),data=bytes.subarray(start,start+size)
-       if(view.getUint16(at+10,true)===0)return utf8(data)
-       if(typeof DecompressionStream==='function')return utf8(new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()))
-       return utf8(require('node:zlib').inflateRawSync(data))
+   if(!entries){
+     entries=new Map()
+     let end=bytes.length-22
+     while(end>=0&&view.getUint32(end,true)!==0x06054b50)end--
+     if(end<0)throw Error(file.name+' is damaged.')
+     for(let i=0,at=view.getUint32(end+16,true),n=view.getUint16(end+10,true);i<n;i++){
+       const length=view.getUint16(at+28,true),key=utf8(bytes.subarray(at+46,at+46+length))
+       if(!entries.has(key))entries.set(key,at)
+       at+=46+length+view.getUint16(at+30,true)+view.getUint16(at+32,true)
      }
-     at+=46+length+view.getUint16(at+30,true)+view.getUint16(at+32,true)
    }
-   return null
+   const at=entries.get(name)
+   if(at===undefined)return null
+   const size=view.getUint32(at+20,true),local=view.getUint32(at+42,true)
+   const start=local+30+view.getUint16(local+26,true)+view.getUint16(local+28,true),data=bytes.subarray(start,start+size)
+   const reader=(view.getUint16(at+10,true)===0?new Blob([data]).stream():new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).getReader()
+   const chunks=[]
+   for(let part;!(part=await reader.read()).done;){
+     room-=part.value.length
+     if(room<0){reader.cancel().catch(()=>{});throw Error(file.name+' is too large once unpacked. Split it, or save the part you need as text or CSV.')}
+     chunks.push(part.value)
+   }
+   return new Blob(chunks).text()
  }
- const plain=x=>x.replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,c)=>String.fromCharCode(+c)).replace(/&amp;/g,'&')
+ const plain=x=>withoutTags(x).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,c)=>String.fromCharCode(+c)).replace(/&amp;/g,'&')
  const cell=v=>/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v
  const name=file.name.toLowerCase()
  let text
  if(/\.xlsx$/.test(name)){
-   const strings=[...((await unzip('xl/sharedStrings.xml'))||'').matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>plain(m[1].replace(/<rPh[\s\S]*?<\/rPh>/g,'')))
-   const rels=Object.fromEntries([...((await unzip('xl/_rels/workbook.xml.rels'))||'').matchAll(/<Relationship\b[^>]*>/g)].map(m=>[m[0].match(/Id="([^"]+)"/)?.[1],m[0].match(/Target="([^"]+)"/)?.[1]]))
-   const sheets=[...((await unzip('xl/workbook.xml'))||'').matchAll(/<sheet\b[^>]*>/g)].map(m=>({name:plain(m[0].match(/name="([^"]*)"/)?.[1]||''),target:rels[m[0].match(/r:id="([^"]+)"/)?.[1]]}))
+   const strings=blocks((await unzip('xl/sharedStrings.xml'))||'','si').map(s=>plain(withoutBlocks(s,['rPh'])))
+   const rels=Object.fromEntries(openTags((await unzip('xl/_rels/workbook.xml.rels'))||'',['Relationship']).map(m=>[m.text.match(/Id="([^"]+)"/)?.[1],m.text.match(/Target="([^"]+)"/)?.[1]]))
+   const sheets=openTags((await unzip('xl/workbook.xml'))||'',['sheet']).map(m=>({name:plain(m.text.match(/name="([^"]*)"/)?.[1]||''),target:rels[m.text.match(/r:id="([^"]+)"/)?.[1]]}))
    if(!sheets.length)throw Error(file.name+' has no sheets.')
    const parts=[]
+   let left=limit
    for(const sheet of sheets){
+     if(left<0)break
      const xml=await unzip('xl/'+String(sheet.target||'').replace(/^\/?xl\//,'').replace(/^\//,''))
      if(!xml)continue
-     const rows=[...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map(r=>{
-       const out=[]
-       for(const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
-         const ref=c[1].match(/r="([A-Z]+)/)?.[1],type=c[1].match(/t="(\w+)"/)?.[1],body=c[2]||''
-         const v=body.match(/<v>([\s\S]*?)<\/v>/)?.[1]
-         const value=type==='s'?strings[+v]??'':type==='inlineStr'?plain(body.match(/<is>([\s\S]*?)<\/is>/)?.[1]||''):type==='b'?(v==='1'?'TRUE':'FALSE'):plain(v||'')
-         const col=ref?[...ref].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1:out.length
-         out[col]=cell(value)
+     const rows=[]
+     for(const block of blocks(xml,'row')){
+       // Rows past the limit would be cut off below.
+       if(left<0)break
+       const r=inside(block),out=[],start=/<c\b/g,last=r.lastIndexOf('</c>')
+       for(let m;(m=start.exec(r));){
+         const end=r.indexOf('>',m.index)
+         if(end<0)break
+         const tag=r.slice(m.index,end),close=tag.endsWith('/')||end>last?-1:r.indexOf('</c>',end)
+         start.lastIndex=close<0?end+1:close+4
+         const ref=tag.match(/r="([A-Z]+)/)?.[1],type=tag.match(/t="(\w+)"/)?.[1],body=close<0?'':r.slice(end+1,close)
+         const v=inside(firstBlock(body,'v'))
+         const value=type==='s'?strings[+v]??'':type==='inlineStr'?plain(inside(firstBlock(body,'is'))):type==='b'?(v==='1'?'TRUE':'FALSE'):plain(v)
+         const col=ref?[...ref.slice(0,4)].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1:out.length
+         // Excel's last column is XFD.
+         if(col<16384)out[col]=cell(value)
        }
-       return Array.from(out,v=>v||'').join(',')
-     })
+       rows.push(Array.from(out,v=>v||'').join(','))
+       left-=rows.at(-1).length+1
+     }
      parts.push((sheets.length>1?'Sheet '+sheet.name+':\n':'')+rows.join('\n'))
    }
    text=parts.join('\n\n')
  }else if(/\.docx$/.test(name)){
    const xml=await unzip('word/document.xml')
    if(!xml)throw Error(file.name+' is not a Word document.')
-   text=[...xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)].map(p=>plain(p[0].replace(/<w:tab\/>/g,'\t'))).join('\n')
+   text=blocks(xml,'w:p').map(p=>plain(p.replace(/<w:tab\/>/g,'\t'))).join('\n')
  }else if(/\.pptx$/.test(name)){
    // Slides in the order the presentation lists them; a slide's text, then its speaker notes.
-   const target=(rels,id)=>rels.match(new RegExp('<Relationship\\b[^>]*Id="'+id+'"[^>]*>'))?.[0].match(/Target="([^"]+)"/)?.[1]
+   const target=(rels,id)=>openTags(rels,['Relationship']).find(t=>t.text.match(/\bId="([^"]+)"/)?.[1]===id)?.text.match(/Target="([^"]+)"/)?.[1]
    const rels=(await unzip('ppt/_rels/presentation.xml.rels'))||''
-   const order=[...((await unzip('ppt/presentation.xml'))||'').matchAll(/<p:sldId\b[^>]*r:id="([^"]+)"/g)].map(m=>target(rels,m[1])).filter(Boolean)
+   const order=openTags((await unzip('ppt/presentation.xml'))||'',['p:sldId']).slice(0,2000).map(m=>target(rels,m.text.match(/r:id="([^"]+)"/)?.[1])).filter(Boolean)
    if(!order.length)throw Error(file.name+' is not a PowerPoint presentation.')
-   const paragraphs=xml=>[...String(xml||'').matchAll(/<a:p\b[\s\S]*?<\/a:p>/g)].map(p=>plain(p[0].replace(/<a:br\/>/g,'\n').replace(/<\/a:t>/g,'$&'))).map(t=>t.trim()).filter(Boolean)
+   const paragraphs=xml=>blocks(String(xml||''),'a:p').map(p=>plain(p.replace(/<a:br\/>/g,'\n').replace(/<\/a:t>/g,'$&'))).map(t=>t.trim()).filter(Boolean)
    const slides=[]
+   let left=limit
    for(const [i,t] of order.entries()){
+     if(left<0)break
      const part='ppt/'+t.replace(/^\/?ppt\//,'').replace(/^\//,'')
      const own=(await unzip(part.replace(/slides\/(slide\d+\.xml)$/,'slides/_rels/$1.rels')))||''
      const notesFile=own.match(/Target="\.\.\/notesSlides\/(notesSlide\d+\.xml)"/)?.[1]
      // Tables become rows with cells separated by |.
-     const tables=[],xml=String(await unzip(part)||'').replace(/<a:tbl>[\s\S]*?<\/a:tbl>/g,t=>{tables.push(...[...t.matchAll(/<a:tr\b[\s\S]*?<\/a:tr>/g)].map(r=>[...r[0].matchAll(/<a:tc\b[\s\S]*?<\/a:tc>/g)].map(c=>paragraphs(c[0]).join(' ')).join(' | ')));return ''})
+     const slide=String(await unzip(part)||''),xml=withoutBlocks(slide,['a:tbl'])
+     const tables=blocks(slide,'a:tbl').flatMap(t=>blocks(t,'a:tr').map(r=>blocks(r,'a:tc').map(c=>paragraphs(c).join(' ')).join(' | ')))
      const body=[...paragraphs(xml),...tables],notes=notesFile?paragraphs(await unzip('ppt/notesSlides/'+notesFile)).filter(t=>!/^\d+$/.test(t)):[]
      if(body.length||notes.length)slides.push('Slide '+(i+1)+'\n'+body.join('\n')+(notes.length?'\nSpeaker notes: '+notes.join(' '):''))
+     left-=slides.at(-1)?.length||0
    }
    text=slides.join('\n\n')
  }else if(/\.html?$/.test(name)){
@@ -341,13 +369,14 @@ function htmlDocumentText(html){
    if(e[0]==='#'){const code=e[1].toLowerCase()==='x'?parseInt(e.slice(2),16):Number(e.slice(1));return code>0&&code<0x110000?String.fromCodePoint(code):m}
    return named[e.toLowerCase()]??m
  })
- let s=String(html).replace(/<!--[\s\S]*?-->/g,'')
- const title=decode((s.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'').replace(/\s+/g,' ').trim())
- s=s.replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?<\/\1>/gi,'')
- s=s.match(/<main\b[\s\S]*?<\/main>/i)?.[0]||s.match(/<article\b[\s\S]*?<\/article>/i)?.[0]||s
- s=s.replace(/<(nav|footer|aside|form)\b[\s\S]*?<\/\1>/gi,'')
- s=s.replace(/<br\s*\/?>/gi,'\n').replace(/<li\b[^>]*>/gi,'\n- ').replace(/<(h[1-6])\b[^>]*>/gi,'\n\n').replace(/<\/(p|div|section|article|h[1-6]|ul|ol|table|blockquote|pre|dl|header|main)>/gi,'\n\n').replace(/<\/tr>/gi,'\n').replace(/<\/t[dh]>/gi,' | ')
- s=decode(s.replace(/<[^>]+>/g,''))
+ const {withoutComments,firstBlock,inside,withoutBlocks,replaceTags,withoutTags}=markupTools()
+ let s=withoutComments(String(html))
+ const title=decode(inside(firstBlock(s,'title')).replace(/\s+/g,' ').trim())
+ s=withoutBlocks(s,['script','style','noscript','svg','template','iframe','head'])
+ s=firstBlock(s,'main')||firstBlock(s,'article')||s
+ s=withoutBlocks(s,['nav','footer','aside','form'])
+ s=replaceTags(replaceTags(s.replace(/<br\s*\/?>/gi,'\n'),['li'],'\n- '),['h[1-6]'],'\n\n').replace(/<\/(p|div|section|article|h[1-6]|ul|ol|table|blockquote|pre|dl|header|main)>/gi,'\n\n').replace(/<\/tr>/gi,'\n').replace(/<\/t[dh]>/gi,' | ')
+ s=decode(withoutTags(s))
  s=s.split('\n').map(l=>l.replace(/[ \t\u00a0]+/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim()
  return title&&!s.startsWith(title)?title+'\n\n'+s:s
 }

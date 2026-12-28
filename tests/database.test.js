@@ -48,6 +48,28 @@ test('reads are single statements of a read kind; SQL Server reads name no state
  assert.ok(!isReadSql('sqlite','PRAGMA writable_schema=1'))
 })
 
+test('a read cannot hide a change behind the quotes and comments of its engine',()=>{
+ for(const [engine,sql] of [
+   ['postgres',"SELECT E'\\'') AS a; COMMIT; DELETE FROM t; SELECT * FROM (SELECT 1 --'"],
+   ['postgres',"SELECT $$'$$; DELETE FROM t --'"],
+   ['sqlserver',"SELECT 1 AS [a'] COMMIT DELETE FROM t --'"],
+   ['sqlserver',"SELECT 1 /* /* */ ' */ COMMIT DELETE FROM t --'"],
+   ['mysql',"SELECT '\\'' INTO OUTFILE '/tmp/x' -- '"],
+   ['mysql',"SELECT 1 /*!50000 INTO OUTFILE '/tmp/x' */"],
+   ['mysql',"SELECT 1 /*M! INTO OUTFILE '/tmp/x' */"],
+   ['mysql',"SELECT 1 # '\n INTO OUTFILE '/tmp/x' -- '"]
+ ]){
+   let read=false
+   try{read=isReadSql(engine,sql)}catch{}
+   assert.ok(!read,engine+': '+sql)
+ }
+ for(const [engine,sql] of [
+   ['postgres',"SELECT E'it\\'s', $$a;b$$, \"Order; Id\" FROM t /* a /* b */ c */ WHERE a='x;y' -- end"],
+   ['sqlserver',"SELECT [Order Id], 'it''s' FROM [dbo].[Orders] /* note */ WHERE a='x' -- end"],
+   ['mysql',"SELECT `a`, 'it''s' FROM t WHERE b='O\\'Neil' # note"],
+   ['sqlite',"SELECT 'c:\\', \"a\" FROM t"]
+ ])assert.ok(isReadSql(engine,sql),engine+': '+sql)
+})
 test('fixed queries bind :name inputs as values in each driver’s placeholder style',()=>{
  assert.deepEqual(bindParams('postgres',"SELECT * FROM t WHERE a=:a AND b::text=:b AND c=':a'",{a:1,b:'x'}),{text:"SELECT * FROM t WHERE a=$1 AND b::text=$2 AND c=':a'",values:[1,'x']})
  assert.deepEqual(bindParams('mysql','SELECT * FROM t WHERE a=:a OR a=:a',{a:2}),{text:'SELECT * FROM t WHERE a=? OR a=?',values:[2,2]})

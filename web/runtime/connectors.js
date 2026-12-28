@@ -399,7 +399,7 @@ async function atlassian(op,args,access,signal){
 }
 
 // ---- GitHub
-const repoName=s=>{const r=clean(s).replace(/^https:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');if(!/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(r))throw oops('Give the repository as owner/name.');return r}
+const repoName=s=>{const r=clean(s).replace(/^https:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/$/,'');if(!/^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(r)||r.split('/').some(p=>/^\.+$/.test(p)))throw oops('Give the repository as owner/name.');return r}
 const number=v=>{const n=Number(v);if(!Number.isInteger(n)||n<1)throw oops('Give the issue or pull request number.');return n}
 async function github(op,args,access,signal){
  const o={signal}

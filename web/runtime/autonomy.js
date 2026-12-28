@@ -1121,7 +1121,7 @@ runAutonomous.keepEvidence=(sources,url,content)=>{
  let text=String(content||'')
  if(Buffer.isBuffer(content)){
    if(content.subarray(0,2000).includes(0)||content.subarray(0,5).toString('latin1')==='%PDF-')text=''
-   else if(/^\s*<(!doctype|html)/i.test(content.subarray(0,200).toString('utf8')))text=content.toString('utf8').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ')
+   else if(/^\s*<(!doctype|html)/i.test(content.subarray(0,200).toString('utf8'))){const {withoutBlocks,withoutTags}=(typeof markupTools==='function'?markupTools:require('./security').markupTools)();text=withoutTags(withoutBlocks(content.toString('utf8'),['script','style'],' '),' ').replace(/\s+/g,' ')}
  }
  text=text.slice(0,200000)
  if(!sources.has(url)||text.length>sources.get(url).length)sources.set(url,text)

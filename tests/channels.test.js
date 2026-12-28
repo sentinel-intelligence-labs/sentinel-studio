@@ -252,3 +252,21 @@ test('Allow for this chat lets the same step run again in that conversation with
   bot.receive({chat:2,user:'7',text:'check'})
   await until(()=>app.sent.filter(m=>m.buttons).length===2)
 })
+
+test('an allow list trusts the account, not the name people give themselves',async()=>{
+  const reach=async(kind,users,message)=>{
+    const app=fakeApp();let asked=0
+    const bot=chatBot({...app.adapter,kind},async()=>{asked++;return {answer:'x'}},{users})
+    await bot.receive({chat:1,text:'hello',...message});await bot.idle()
+    return asked>0
+  }
+  const phone=['+31 6 1234 5678']
+  assert.equal(await reach('whatsapp',phone,{user:'31612345678',name:'Ann'}),true)
+  assert.equal(await reach('whatsapp',phone,{user:'447000000000',name:'+31 6 1234 5678'}),false)
+  assert.equal(await reach('teams',['id-1'],{user:'id-2',name:'id-1'}),false)
+  assert.equal(await reach('slack',['U1'],{user:'U2',name:'U1'}),false)
+  // A list whose entries match nobody lets nobody in.
+  assert.equal(await reach('whatsapp',['Anna'],{user:'447000000000',name:'Anna'}),false)
+  // A Telegram @username is unique, so it counts.
+  assert.equal(await reach('telegram',['@alice'],{user:'7',name:'Alice'}),true)
+})

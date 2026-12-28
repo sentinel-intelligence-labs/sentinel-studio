@@ -386,12 +386,14 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      if(data.stream===true){
        res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
        ;({progress,overrides:step}=chatStream(res,'local:'+id))
-       // People on the network can't allow commands on this computer: their runs are refused shell commands.
+       // People on the network can't allow commands on this computer.
        if(network)delete step.approve
      }
+     // Nor can their words: Approve for me does not take them for the owner's, as with emails. Full access still runs all.
+     const asked=network?{...step,mail:true}:step
      try{
        let response
-       try{response=await runConversation(spec,data,controller.signal,(r,s)=>generate(r,s,settings),settings,require('./functions.cjs').run,undefined,progress,step)}
+       try{response=await runConversation(spec,data,controller.signal,(r,s)=>generate(r,s,settings),settings,require('./functions.cjs').run,undefined,progress,asked)}
        catch(e){if(!step)throw e;res.end(JSON.stringify({error:e.code?'Check the Studio data folder.':e.message})+'\n');return}
        if(remember&&response.session){
          const history=[...(spec.threads.get(response.session)?.history||[])].filter(([key])=>teams.has(key))

@@ -65,6 +65,16 @@ test('an email that started the run is not taken for the person\'s request',asyn
   assert.equal(await mail('Full access')(command),true)
 })
 
+test('a project from a file syncs its folders and web pages only on a click',()=>{
+  const know=refresh=>({type:'knowledge',sources:[{kind:'folder',path:'C:/x'}],...(refresh?{refresh}:{})})
+  const g={nodes:[know('hourly')],library:{x:{nodes:[know('daily')]}}}
+  assert.equal(createWorkflow.askFirst(g),true)
+  assert.equal(g.nodes[0].refresh,undefined)
+  assert.equal(g.library.x.nodes[0].refresh,undefined)
+  assert.deepEqual(g.nodes[0].sources,[{kind:'folder',path:'C:/x'}])
+  assert.equal(createWorkflow.askFirst({nodes:[{type:'knowledge',refresh:'hourly'}]}),false)
+})
+
 test('a project from a file asks first: only its blocking rules stay',()=>{
   const g={nodes:[{type:'agent',approvals:'Full access',approvalRules:{allow:['curl'],deny:['rm']}},{type:'input'}],library:{x:{nodes:[{type:'agent',approvals:'Approve for me',approvalRules:{allow:['npm']}}]}}}
   assert.equal(createWorkflow.askFirst(g),true)

@@ -28,7 +28,8 @@ function studioSecurity(){
    const mapped=v.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/),hex=v.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
    if(mapped)return privateAddress(mapped[1])
    if(hex){const a=parseInt(hex[1],16),b=parseInt(hex[2],16);return privateAddress([a>>8,a&255,b>>8,b&255].join('.'))}
-   return v==='::'||v==='::1'||/^(?:f[cd]|fe[89ab]|ff)/.test(v)||v.startsWith('64:ff9b:')||v.startsWith('2001:db8')
+   // Older forms that carry an IPv4 address inside (6to4, Teredo, ::a.b.c.d) are not used by public sites.
+   return /^(?:::|2002:|2001:0{0,4}:)/.test(v)||/^(?:f[cd]|fe[89ab]|ff)/.test(v)||v.startsWith('64:ff9b:')||v.startsWith('2001:db8')
  }
  const internalName=host=>/^(?:localhost|.*\.local|.*\.internal|.*\.localhost)$/i.test(host)
  // Compares secrets in constant time, so the time an answer takes says nothing about the secret. Node only.
@@ -109,6 +110,78 @@ async function withoutSecrets(env,run){
    throw e
  }
 }
+// Web pages, emails and documents come from strangers. A pattern such as /<svg[\s\S]*?<\/svg>/g reads the rest of the
+// text again from every opening tag, so a small file with many openings and no ending keeps the program busy for hours.
+// These read markup in one pass instead. names are tag names written in the code, never text from a file.
+function markupTools(){
+ const opening=names=>new RegExp('<('+names.join('|')+')\\b','gi'),ending=name=>new RegExp('</'+name+'\\s*>','gi')
+ // Where the tag that starts at from ends. quoted: a ">" inside a quoted attribute value does not end it. -1: it never ends.
+ function tagEnd(text,from,quoted){
+   if(!quoted)return text.indexOf('>',from)+1||-1
+   const mark=/["'>]/g
+   mark.lastIndex=from
+   for(let m;(m=mark.exec(text));){
+     if(m[0]==='>')return m.index+1
+     const close=text.indexOf(m[0],m.index+1)
+     if(close<0)return -1
+     mark.lastIndex=close+1
+   }
+   return -1
+ }
+ // Every tag start matches, as {at, end, text}. Broken quotes are followed a few times, then ignored.
+ function tags(text,start,quoted=false){
+   const out=[]
+   let broken=0
+   for(let m;(m=start.exec(text));){
+     let end=tagEnd(text,m.index,quoted&&broken<20)
+     if(end<0&&quoted&&broken<20){broken++;end=tagEnd(text,m.index,false)}
+     if(end<0)break
+     out.push({at:m.index,end,text:text.slice(m.index,end)})
+     start.lastIndex=end
+   }
+   return out
+ }
+ function cut(text,parts,put){
+   let out='',at=0
+   for(const p of parts){out+=text.slice(at,p.at)+put;at=p.end}
+   return out+text.slice(at)
+ }
+ // Every <name …>…</name>, as {at, end, text}, up to the first ending after each opening.
+ function parts(text,names,most=Infinity){
+   const out=[],start=opening(names),endings=new Map(names.map(n=>[n.toLowerCase(),ending(n)]))
+   for(let m;out.length<most&&(m=start.exec(text));){
+     const end=endings.get(m[1].toLowerCase())
+     if(!end)continue
+     end.lastIndex=start.lastIndex
+     if(!end.exec(text)){endings.delete(m[1].toLowerCase());if(!endings.size)break;continue}
+     out.push({at:m.index,end:end.lastIndex,text:text.slice(m.index,end.lastIndex)})
+     start.lastIndex=end.lastIndex
+   }
+   return out
+ }
+ function withoutComments(text){
+   const found=[]
+   for(let at=0;(at=text.indexOf('<!--',at))>=0;){const end=text.indexOf('-->',at+4);if(end<0)break;found.push({at,end:end+3});at=end+3}
+   return cut(text,found,'')
+ }
+ return {
+   withoutComments,
+   blocks:(text,name)=>parts(text,[name]).map(p=>p.text),
+   firstBlock:(text,name)=>parts(text,[name],1)[0]?.text||'',
+   // What a block holds between its own tags.
+   inside:block=>block.slice(block.indexOf('>')+1,Math.max(0,block.lastIndexOf('</'))),
+   // when: only the blocks whose opening tag passes.
+   withoutBlocks:(text,names,put='',when)=>cut(text,parts(text,names).filter(p=>!when||when(p.text.slice(0,p.text.indexOf('>')+1))),put),
+   openTags:(text,names,quoted)=>tags(text,opening(names),quoted),
+   anyTags:(text,names,quoted)=>tags(text,new RegExp('</?(?:'+names.join('|')+')\\b','gi'),quoted),
+   replaceTags:(text,names,put)=>cut(text,tags(text,opening(names)),put),
+   // The text alone. quoted first drops tags with ">" inside attribute values, which Wikipedia has.
+   withoutTags(text,put='',quoted=false){
+     if(quoted)text=cut(text,tags(text,/<\/?[a-z]/gi,true),put)
+     return cut(text,tags(text,/<(?!>)/g),put)
+   }
+ }
+}
 // The rules from anywhere: the global function in the browser and in a deployed agent, this file in Node.
 function securityRules(){return (typeof studioSecurity==='function'?studioSecurity:require('./security').studioSecurity)()}
-if(typeof module!=='undefined')module.exports={studioSecurity,securityRules,secretValues,rememberSecrets,hideSecrets,withoutSecrets}
+if(typeof module!=='undefined')module.exports={studioSecurity,securityRules,markupTools,secretValues,rememberSecrets,hideSecrets,withoutSecrets}

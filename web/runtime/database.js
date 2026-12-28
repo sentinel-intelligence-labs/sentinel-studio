@@ -35,23 +35,37 @@ function databaseTarget(text){
  if(!engine)throw Error('Use a postgres://, mysql://, mariadb://, sqlserver:// or sqlite: connection string.')
  return {engine,url,raw:scheme==='mariadb'?raw.replace(/^mariadb:/i,'mysql:'):raw}
 }
-// The statement without comments and quoted text, to check that it is one statement and what kind it is.
-function sqlShape(sql){
- const text=String(sql||'')
+// The statement without comments and quoted text, to check that it is one statement and what kind it is. Each database
+// ends a comment or a quoted text in its own way, so engine decides: text this takes for a quote and the database does
+// not would hide a second statement.
+function sqlShape(sql,engine){
+ const text=String(sql||''),mysql=engine==='mysql',postgres=engine==='postgres',nested=postgres||engine==='sqlserver'
  let out='',params=[]
  for(let i=0;i<text.length;){
    const c=text[i],two=text.slice(i,i+2)
-   if(two==='--'){const end=text.indexOf('\n',i);i=end<0?text.length:end;out+=' ';continue}
-   if(two==='/*'){const end=text.indexOf('*/',i+2);if(end<0)throw Error('Close the comment in the SQL.');i=end+2;out+=' ';continue}
-   if(c==="'"||c==='"'||c==='`'||c==='['){
-     const close=c==='['?']':c
+   // MySQL needs a space after --, starts comments with # too, and runs what /*! … */ holds.
+   if(two==='--'&&(!mysql||/^--(\s|$)/.test(text.slice(i,i+3)))||mysql&&c==='#'){const end=text.indexOf('\n',i);i=end<0?text.length:end;out+=' ';continue}
+   if(two==='/*'){
+     if(mysql&&/^\/\*(!|M!)/i.test(text.slice(i,i+4)))throw Error('Remove the /*! comment from the SQL.')
+     let depth=1,j=i+2
+     while(depth){
+       const close=text.indexOf('*/',j),open=nested?text.indexOf('/*',j):-1
+       if(close<0)throw Error('Close the comment in the SQL.')
+       if(open>=0&&open<close){depth++;j=open+2}else{depth--;j=close+2}
+     }
+     i=j;out+=' ';continue
+   }
+   if(c==="'"||c==='"'||c==='`'&&!nested||c==='['&&!mysql&&!postgres){
+     const close=c==='['?']':c,doubled=c!=='['||engine==='sqlserver'
+     // A backslash hides the next character in MySQL's texts and in PostgreSQL's E'…'.
+     const escapes=mysql&&c!=='`'||postgres&&c==="'"&&/(^|[^\w$])e$/i.test(text.slice(Math.max(0,i-2),i))
      let j=i+1
-     for(;j<text.length;j++){if(text[j]===close){if(text[j+1]===close&&c!=='['){j++;continue}break}}
+     for(;j<text.length;j++){if(escapes&&text[j]==='\\'){j++;continue}if(text[j]===close){if(text[j+1]===close&&doubled){j++;continue}break}}
      if(j>=text.length)throw Error('Close the quoted text in the SQL.')
      out+=c==="'"?"''":' x ';i=j+1;continue
    }
    // Dollar-quoted text in PostgreSQL: $$...$$ or $tag$...$tag$.
-   if(c==='$'){const tag=text.slice(i).match(/^\$[A-Za-z_]*\$/)?.[0];if(tag){const end=text.indexOf(tag,i+tag.length);if(end<0)throw Error('Close the quoted text in the SQL.');out+="''";i=end+tag.length;continue}}
+   if(c==='$'&&(postgres||!engine)&&!/[\w$\u0080-\uffff]/.test(text[i-1]||'')){const tag=text.slice(i,i+80).match(/^\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/)?.[0];if(tag){const end=text.indexOf(tag,i+tag.length);if(end<0)throw Error('Close the quoted text in the SQL.');out+="''";i=end+tag.length;continue}}
    if(c===':'&&text[i+1]!==':'&&text[i-1]!==':'){const name=text.slice(i+1).match(/^[A-Za-z_]\w{0,63}/)?.[0];if(name){params.push({name,at:out.length});out+=':'+name;i+=1+name.length;continue}}
    out+=c;i++
  }
@@ -66,10 +80,10 @@ const readKinds={postgres:['SELECT','WITH','VALUES','TABLE','SHOW','EXPLAIN'],my
 // or ends the transaction. MySQL reads must not write files on the database server.
 const sqlServerWords=/\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|EXEC|EXECUTE|COMMIT|ROLLBACK|SAVE|BEGIN|END|GRANT|REVOKE|DENY|USE|SET|DBCC|BACKUP|RESTORE|SHUTDOWN|KILL|BULK|OPENROWSET|OPENDATASOURCE|OPENQUERY|WAITFOR|INTO|RECONFIGURE|DECLARE|GO)\b/i
 function isReadSql(engine,sql){
- const shape=sqlShape(sql)
+ const shape=sqlShape(sql,engine)
  if(!readKinds[engine].includes(shape.first))return false
  if(engine==='sqlserver'&&sqlServerWords.test(shape.body))return false
- if(engine==='mysql'&&/\bINTO\s+(OUTFILE|DUMPFILE)\b/i.test(shape.body))return false
+ if(engine==='mysql'&&[shape.body,String(sql)].some(s=>/\bINTO\s+(OUTFILE|DUMPFILE)\b/i.test(s)))return false
  return true
 }
 // :name parameters in a fixed query become each driver's own placeholders, bound as values, never pasted into SQL.
@@ -168,12 +182,14 @@ async function databaseRun(target,{text,values},{write,limit,signal}){
    try{
      await client.query(write?'BEGIN':'BEGIN READ ONLY')
      let out
-     // An outer LIMIT reads only the rows needed, so a large table is not loaded whole.
-     if(['SELECT','WITH','VALUES','TABLE'].includes(sqlShape(text).first)&&!write){
-       const r=await client.query({text:'SELECT * FROM (\n'+text+'\n) AS studio_rows LIMIT '+(limit+1),values,rowMode:'array'})
+     // An outer LIMIT reads only the rows needed, so a large table is not loaded whole. In the extended protocol the
+     // server refuses a second statement, which could end the read-only transaction.
+     const queryMode='extended'
+     if(['SELECT','WITH','VALUES','TABLE'].includes(sqlShape(text,'postgres').first)&&!write){
+       const r=await client.query({queryMode,text:'SELECT * FROM (\n'+text+'\n) AS studio_rows LIMIT '+(limit+1),values,rowMode:'array'})
        out={columns:r.fields.map(f=>f.name),rows:r.rows.slice(0,limit),truncated:r.rows.length>limit}
      }else{
-       const r=await client.query({text,values,rowMode:'array'})
+       const r=await client.query({queryMode,text,values,rowMode:'array'})
        out={columns:(r.fields||[]).map(f=>f.name),rows:(r.rows||[]).slice(0,limit),truncated:(r.rows||[]).length>limit,changed:r.rowCount}
      }
      await client.query(write?'COMMIT':'ROLLBACK')

@@ -5,6 +5,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 const {attachedFileText,htmlDocumentText,readableFile}=require('../web/runtime/attachments')
 const {writeZip}=require('../scripts/package.cjs')
+const {execFile}=require('node:child_process')
 
 function pptx(t){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-pptx-'))
@@ -33,6 +34,16 @@ test('saved web pages give their main text without scripts, menus or footers',as
  const html='<html><head><title>Shipping FAQ</title><script>var secret=1</script></head><body><nav>Home</nav><main><h1>Shipping FAQ</h1><p>Orders ship in <b>2 days</b>&nbsp;&mdash; free.</p><table><tr><th>Zone</th><th>Days</th></tr><tr><td>EU</td><td>3</td></tr></table></main><footer>Legal</footer></body></html>'
  assert.equal(htmlDocumentText(html),'Shipping FAQ\n\nOrders ship in 2 days — free.\n\nZone | Days |\nEU | 3 |')
  assert.equal(await attachedFileText({name:'faq.HTML',data:Buffer.from(html).toString('base64')}),htmlDocumentText(html))
+})
+
+// Files that once kept the reader busy for good, or used up the memory. Each runs in its own process, which is ended
+// after a while: a reader that hangs cannot be stopped from inside.
+test('small files made to hang or fill the memory are read or refused quickly',async()=>{
+ const cases=['bomb','column','word','sheet','cells','html','comment','mail','mailhead','page','links']
+ const run=name=>new Promise(done=>execFile(process.execPath,['--max-old-space-size=700',path.join(__dirname,'fixtures','hostile-files.cjs'),name],{timeout:60000,windowsHide:true},(e,out)=>done(name+': '+(e?(e.killed?'stuck':'crashed'):out.trim()))))
+ const results=[]
+ for(let i=0;i<cases.length;i+=4)results.push(...await Promise.all(cases.slice(i,i+4).map(run)))
+ assert.deepEqual(results,cases.map(name=>name+': '+(name==='bomb'?'refused: too large once unpacked':'done')))
 })
 
 test('OCR reads the text in an image on this computer',{skip:process.env.STUDIO_TEST_OCR!=='1'&&'set STUDIO_TEST_OCR=1 to download the OCR engine'},async()=>{

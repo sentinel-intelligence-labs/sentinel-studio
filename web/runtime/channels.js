@@ -6,7 +6,7 @@ var channelKinds={
  telegram:{title:'Telegram',settings:['TELEGRAM_BOT_TOKEN'],user:'Telegram user ID or @username'},
  slack:{title:'Slack',settings:['SLACK_BOT_TOKEN','SLACK_APP_TOKEN'],user:'Slack member ID'},
  whatsapp:{title:'WhatsApp',settings:['WHATSAPP_TOKEN','WHATSAPP_PHONE_ID','WHATSAPP_APP_SECRET','WHATSAPP_VERIFY_TOKEN'],user:'phone number',webhook:true},
- teams:{title:'Microsoft Teams',settings:['TEAMS_APP_ID','TEAMS_APP_PASSWORD','TEAMS_TENANT_ID'],user:'Microsoft Entra object ID or name',webhook:true}
+ teams:{title:'Microsoft Teams',settings:['TEAMS_APP_ID','TEAMS_APP_PASSWORD','TEAMS_TENANT_ID'],user:'Microsoft Entra object ID',webhook:true}
 }
 // Who may chat: an empty list means anyone who finds the bot.
 function checkChannels(list){
@@ -58,7 +58,8 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
  const kind=adapter.kind,title=channelKinds[kind].title
  const norm=u=>String(u||'').trim().toLowerCase().replace(/^@/,'').replace(kind==='whatsapp'?/\D/g:/$^/,'')
  const list=new Set(users.map(norm))
- const allowed=e=>!list.size||[e.user,e.name].some(u=>u&&list.has(norm(u)))
+ // Only Telegram's @usernames belong to one person. Elsewhere people choose the name shown, so it proves nothing.
+ const allowed=e=>!users.length||[e.user,kind==='telegram'?e.name:''].some(u=>norm(u)&&list.has(norm(u)))
  const sessions=new Map(),queues=new Map(),waiting=new Map(),reviews=new Map(),allowedHere=new Map()
  const key=e=>e.chat+(e.thread?'/'+e.thread:'')
  const remember=(map,k,v)=>{map.delete(k);map.set(k,v);if(map.size>1000)map.delete(map.keys().next().value)}

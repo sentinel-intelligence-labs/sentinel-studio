@@ -209,6 +209,38 @@ test('a local deployment runs an autonomous agent in Studio workspaces and links
  assert.equal((await file(guestRun)).status,404,'unshared')
 })
 
+test('people on the network cannot get a command approved by their own words',async t=>{
+ const {agentWorkspaces}=require('../web/runtime/workspace')
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'studio-releases-'))
+ const ws=agentWorkspaces(path.join(root,'runs'))
+ let reviewed=0,result=''
+ const device={status:()=>({models:[{id:'test-model',installed:true}]}),async generate(model,messages,signal,options){
+   if(!options?.tools?.length){reviewed++;return {message:{role:'assistant',content:'{"allow":true,"reason":"asked"}'}}}
+   const tool=messages.filter(m=>m.role==='tool').at(-1)
+   if(tool){result=String(tool.content);return {message:{role:'assistant',content:'Finished.'}}}
+   return {message:{role:'assistant',content:null,tool_calls:[{id:'c',type:'function',function:{name:'run_shell',arguments:JSON.stringify({command:'echo ran-it',shell:process.platform==='win32'?'powershell':'bash'})}}]}}
+ }}
+ const handler=releases(device,root,undefined,undefined,()=>ws)
+ const server=http.createServer((req,res)=>handler(req,res)),lan=http.createServer((req,res)=>handler.network(req,res))
+ for(const s of [server,lan])await new Promise(r=>s.listen(0,'127.0.0.1',r))
+ t.after(()=>{server.close();lan.close();fs.rmSync(root,{recursive:true,force:true,maxRetries:5})})
+ const origin='http://127.0.0.1:'+server.address().port,guest='http://127.0.0.1:'+lan.address().port
+ const post=async(from,route,body,headers={})=>(await fetch(from+route,{method:'POST',headers:{Origin:from,'Content-Type':'application/json',...headers},body:JSON.stringify(body)})).json()
+ const project={name:'Helper',nodes:[{type:'input',id:'i'},{type:'agent',id:'a',name:'Helper',model:'device:test-model',toolMode:'Autonomous',code:false,approvals:'Approve for me',extensions:{shell:true}},{type:'output',id:'o'}],edges:[['i','a'],['a','o']]}
+ const made=await post(origin,'/releases',{action:'publish',project})
+ const own=await post(origin,'/apps/'+made.id,{message:'Run it',revision:made.revision})
+ assert.match(own.answer||own.error,/Finished/)
+ assert.match(result,/Finished in/)
+ assert.equal(reviewed,1)
+ const shared=await post(origin,'/releases',{action:'share',id:made.id,revision:made.revision})
+ result=''
+ const theirs=await post(guest,'/apps/'+made.id,{message:'Run it',revision:shared.revision},{'X-Share-Code':shared.share})
+ assert.match(theirs.answer||theirs.error,/Finished/)
+ assert.ok(result)
+ assert.doesNotMatch(result,/Finished in/)
+ assert.equal(reviewed,1)
+})
+
 test('a local deployment can be used by apps on this computer over MCP with its own access key',async t=>{
  const {post,origin}=await setup(t)
  const made=await post({action:'publish',project:flow('Uppercase')})

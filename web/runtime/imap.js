@@ -2,6 +2,7 @@
 // fetches with BODY.PEEK, so mail stays unread and where it is. The mailbox is an address such as
 // imaps://user%40example.com:app-password@imap.example.com/INBOX (TLS, port 993) or imap://… (STARTTLS, port 143;
 // plain only to this computer, for local bridges).
+if(typeof markupTools!=='function')var markupTools=require('./security').markupTools
 function imapAddress(text){
  let u
  try{u=new URL(String(text||''))}catch{throw Error('Give the mailbox as imaps://user:password@imap.example.com.')}
@@ -136,10 +137,10 @@ function parseEmail(raw){
  function params(v){
    const [value,...rest]=String(v||'').split(';'),out={value:value.trim().toLowerCase()}
    for(const p of rest){
-     const m=p.match(/^\s*([\w*-]+)\s*=\s*"?([^"]*)"?\s*$/)
+     const m=p.trim().match(/^([\w*-]+)\s*=([\s\S]*)$/)
      if(!m)continue
      let [,k,val]=m
-     k=k.toLowerCase()
+     k=k.toLowerCase();val=val.trim().replace(/^"|"$/g,'')
      if(k.endsWith('*')){
        k=k.slice(0,-1)
        const x=val.match(/^([^']*)'[^']*'(.*)$/)
@@ -155,7 +156,8 @@ function parseEmail(raw){
    if(e==='quoted-printable')return body.replace(/=\r?\n/g,'').replace(/=([0-9A-F]{2})/gi,(m,h)=>String.fromCharCode(parseInt(h,16)))
    return body
  }
- const html=t=>t.replace(/<(script|style)[\s\S]*?<\/\1>/gi,'').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\n{3,}/g,'\n\n').trim()
+ const {withoutBlocks,withoutTags}=markupTools()
+ const html=t=>withoutTags(withoutBlocks(t,['script','style']).replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi,'\n')).replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\n{3,}/g,'\n\n').trim()
  const found={plain:'',html:'',attachments:[]}
  function walk(text,depth){
    const {headers,body}=split(text)

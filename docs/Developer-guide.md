@@ -105,6 +105,7 @@ Studio's security checks are in two files. Change a rule there, and every place 
 | `isLoopback` | Is the address on this computer | Plain-http exceptions, the deployed agent's local model |
 | `hostList`, `hostApproved`, `hostPattern` | Approved API hosts: exact names or `*.example.com`, from server settings only | HTTP tools, Keys & connections |
 | `privateAddress`, `internalName` | Addresses on this computer or a private network, also written as IPv6 | Read web page, checked again after each redirect |
+| `markupTools` | Reads tags, comments and blocks in one pass, so a hostile file or page cannot hang the reader; use it instead of regular expressions over whole pages | Web pages, attachments, emails, page sources |
 | `sameSecret` | Constant-time comparison of tokens and share codes | Deployed agent access keys, network share links |
 | `approvalNeeded`, `fixedSelection` | Tools that change data wait for the agent's Approvals setting (`createWorkflow.actionApproval`: Ask for approval, Approve for me, Full access); Case check keeps fixed tool selection | Each tool call in the engine and in autonomous runs; the switch to Automatic tool use |
 

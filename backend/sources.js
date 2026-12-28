@@ -2,6 +2,8 @@
 // OneDrive, Google Drive or Dropbox folders synced to it) or web pages. Text files and pages come back
 // as text; PDF, Office files and images come back as base64 for the browser's document readers and OCR.
 const fs=require('node:fs'),path=require('node:path')
+const {pageText:htmlText}=require('../web/runtime/web-tools')
+const {markupTools}=require('../web/runtime/security')
 
 const textTypes=new Set(['.txt','.md','.markdown','.csv','.tsv','.json'])
 const documentTypes=new Set(['.pdf','.docx','.xlsx','.pptx','.png','.jpg','.jpeg','.webp','.bmp','.tif','.tiff'])
@@ -9,30 +11,12 @@ const pageTypes=new Set(['.html','.htm'])
 const skipFolders=new Set(['node_modules','$recycle.bin','system volume information','__pycache__'])
 const limits={files:300,fileBytes:10e6,totalBytes:40e6,depth:6,pageBytes:5e6,pages:25}
 
-function decode(s){
-  const named={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'–',mdash:'—',hellip:'…',rsquo:'’',lsquo:'‘',rdquo:'”',ldquo:'“',copy:'©'}
-  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,(m,e)=>{
-    if(e[0]==='#'){const code=e[1].toLowerCase()==='x'?parseInt(e.slice(2),16):Number(e.slice(1));return code>0&&code<0x110000?String.fromCodePoint(code):m}
-    return named[e.toLowerCase()]??m
-  })
-}
-// Readable text from an HTML page: main content when marked, block elements as paragraphs, no scripts or menus.
-function htmlText(html){
-  let s=String(html).replace(/<!--[\s\S]*?-->/g,'')
-  const title=decode((s.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'').replace(/\s+/g,' ').trim())
-  s=s.replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?<\/\1>/gi,'')
-  const main=s.match(/<main\b[\s\S]*?<\/main>/i)?.[0]||s.match(/<article\b[\s\S]*?<\/article>/i)?.[0]
-  if(main)s=main
-  s=s.replace(/<(nav|footer|aside|form)\b[\s\S]*?<\/\1>/gi,'')
-  s=s.replace(/<br\s*\/?>/gi,'\n').replace(/<li\b[^>]*>/gi,'\n\n- ').replace(/<(h[1-6])\b[^>]*>/gi,'\n\n').replace(/<\/(p|div|section|article|h[1-6]|ul|ol|table|tr|blockquote|pre|dl|dd|dt|header|main)>/gi,'\n\n').replace(/<\/t[dh]>/gi,' | ').replace(/<\/(a|button|label)>/gi,'$& ')
-  s=decode(s.replace(/<[^>]+>/g,''))
-  s=s.split('\n').map(l=>l.replace(/[ \t\u00a0]+/g,' ').trim()).join('\n').replace(/\n{3,}/g,'\n\n').trim()
-  return {title,text:s}
-}
 function pageLinks(html,base){
   const out=new Set()
-  for(const m of String(html).matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"'#]+)/gi)){
-    try{const u=new URL(decode(m[1]),base);u.hash='';out.add(u.href)}catch{}
+  for(const tag of markupTools().openTags(String(html),['a'],true)){
+    const m=tag.text.match(/\bhref\s*=\s*["']([^"'#]+)/i)
+    if(!m)continue
+    try{const u=new URL(m[1].replace(/&amp;/g,'&'),base);u.hash='';out.add(u.href)}catch{}
   }
   return [...out]
 }
@@ -126,4 +110,4 @@ function pickFolder(signal,pickers){
   })
   return attempt(0)
 }
-module.exports={readFolder,readPages,pickFolder,htmlText,limits}
+module.exports={readFolder,readPages,pickFolder,htmlText,pageLinks,limits}

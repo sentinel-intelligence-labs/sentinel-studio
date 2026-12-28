@@ -70,7 +70,7 @@ async function restoreProjects(file){
  const note=added?added===1?'1 project restored.':added+' projects restored.':'These projects are already here.'
  if(failed.length)dialog('Some files were not restored','<p>'+esc(note)+'</p><p>Studio could not read these files:</p><p translate="no">'+failed.slice(0,10).map(esc).join('<br>')+'</p>')
  else toast(note)
- if(reset)toast('Approvals are set to Ask for approval, as this file may come from someone else.')
+ if(reset)toast('This file may come from someone else, so agents ask before they act and folders and web pages sync only when you click Sync.')
 }
 function saveProblem(reason,retry=false){
  dirty=true

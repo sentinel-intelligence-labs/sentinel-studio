@@ -131,7 +131,7 @@ Turn on **Work autonomously** and the agent plans, searches, writes and runs cod
 | **Approve for me** | A second check allows what you clearly asked for. Anything else comes to you |
 | **Full access** | It never asks. Use it only when you trust the tools and everyone who can chat |
 
-With **Ask for approval**, runs that nobody is watching, such as a schedule, are refused these steps. With **Approve for me**, they get only what the check allows.
+With **Ask for approval**, runs that nobody is watching, such as a schedule, are refused these steps. With **Approve for me**, they get only what the check allows. The check never allows commands or browser steps for emails or for people using your network link.
 
 - **Plan first** shows you the plan before it starts.
 - **Always allow** and **Never allow** take one rule per line, such as `git status`.

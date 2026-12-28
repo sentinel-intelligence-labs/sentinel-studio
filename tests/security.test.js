@@ -1,7 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const path=require('node:path')
-const {studioSecurity}=require('../web/runtime/security')
+const {studioSecurity,markupTools}=require('../web/runtime/security')
 const server=require('../backend/security')
 const rules=studioSecurity()
 
@@ -23,10 +23,18 @@ test('approved hosts match exact names and *.example.com, and host entries are c
 })
 
 test('addresses on this computer or a private network are recognised, also when written as IPv6',()=>{
- for(const ip of ['127.0.0.1','10.1.2.3','172.16.0.1','192.168.1.1','169.254.169.254','100.64.0.1','0.0.0.0','::1','fd00::1','fe80::1','::ffff:127.0.0.1','::ffff:7f00:1'])assert.ok(rules.privateAddress(ip),ip)
+ for(const ip of ['127.0.0.1','10.1.2.3','172.16.0.1','192.168.1.1','169.254.169.254','100.64.0.1','0.0.0.0','::1','fd00::1','fe80::1','::ffff:127.0.0.1','::ffff:7f00:1','::7f00:1','2002:7f00:1::','2002:c0a8:101::1','2001:0:4136:e378:8000:63bf:3fff:fdd2'])assert.ok(rules.privateAddress(ip),ip)
  for(const ip of ['8.8.8.8','172.32.0.1','2606:4700::1111'])assert.ok(!rules.privateAddress(ip),ip)
  for(const host of ['localhost','printer.local','db.internal','app.localhost'])assert.ok(rules.internalName(host),host)
  assert.ok(!rules.internalName('example.com'))
+})
+
+test('markup is read in one pass: tags, comments and blocks, also when they never end',()=>{
+ const m=markupTools()
+ assert.equal(m.withoutTags(m.withoutComments('<p>a<!-- <b>x</b> -->b</p>'),''),'ab')
+ const started=Date.now()
+ for(const s of ['<','<!--','<p ','<script ','<a "','</'])for(const f of [t=>m.withoutTags(t,' '),t=>m.withoutComments(t),t=>m.withoutBlocks(t,['script'],' '),t=>[...m.openTags(t,['a'])]])f(s.repeat(200000))
+ assert.ok(Date.now()-started<10000,'took '+(Date.now()-started)+' ms')
 })
 
 test('secrets compare in constant time and an empty secret never matches',()=>{

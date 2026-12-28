@@ -37,6 +37,10 @@ for(const [engine,url] of Object.entries(engines)){
    // Writes hidden in a read are stopped by the database (PostgreSQL, MySQL) or by the read rules (SQL Server).
    if(engine==='postgres')await assert.rejects(db('WITH gone AS (DELETE FROM studio_orders RETURNING id) SELECT COUNT(*) FROM gone'),/read-only transaction|top level/)
    if(engine==='sqlserver')await assert.rejects(db('SELECT 1 AS a DELETE FROM studio_orders'),/only reads data/)
+   const hidden={postgres:["SELECT E'\\'') AS a; COMMIT; DELETE FROM studio_orders; SELECT * FROM (SELECT 1 --'"],
+     mysql:["SELECT '\\'' INTO OUTFILE '/tmp/studio-x' -- '","SELECT 1 /*!50000 INTO OUTFILE '/tmp/studio-x' */"],
+     sqlserver:["SELECT 1 AS [a'] COMMIT DELETE FROM studio_orders --'","SELECT 1 /* /* */ ' */ COMMIT DELETE FROM studio_orders --'"]}
+   for(const sql of hidden[engine])await assert.rejects(db(sql),undefined,sql)
    assert.equal(Number((await db('SELECT COUNT(*) AS n FROM studio_orders')).data.rows[0].n),500)
    const changed=await db("UPDATE studio_orders SET customer='vip' WHERE id<=3",true)
    assert.equal(changed.data.changed,3)

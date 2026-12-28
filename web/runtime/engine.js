@@ -2286,11 +2286,13 @@ createWorkflow.approvalRules=function(rules){
  return {allow:list('allow'),deny:list('deny')}
 }
 // A project from a file, a backup or a template may come from someone else: its agents ask before they act, until the
-// person here chooses otherwise. Rules that block stay. Returns whether anything changed.
+// person here chooses otherwise. Rules that block stay. Its folders and web pages are not read by themselves either: the
+// file names them, so the person looks at the list and clicks Sync. Returns whether anything changed.
 createWorkflow.askFirst=function(g){
  let changed=false
  for(const n of [g,...Object.values(g?.library||{})].flatMap(p=>Array.isArray(p?.nodes)?p.nodes:[])){
    if(n?.approvals&&n.approvals!=='Ask for approval'){delete n.approvals;changed=true}
+   if(n?.type==='knowledge'&&n.refresh){if(n.sources?.length&&n.refresh!=='manual')changed=true;delete n.refresh}
    if(n?.approvalRules){
      const rules=createWorkflow.approvalRules(n.approvalRules)
      if(rules.allow.length)changed=true
