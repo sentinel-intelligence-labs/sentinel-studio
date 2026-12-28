@@ -41,11 +41,17 @@ jobs:
       - run: docker build -t sentinel-studio .
       - name: Start the container and check access
         run: |
-          docker run -d --name studio -p 127.0.0.1:4180:4180 -e STUDIO_ACCESS_TOKEN=ci-access-token-0123456789abcdef sentinel-studio
+          docker run -d --name studio -p 127.0.0.1:4180:4180 sentinel-studio
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:4180/studio-status && break; sleep 1; done
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4180/studio-status)" = 401
-          curl -sf -H 'Cookie: studio_access=ci-access-token-0123456789abcdef' http://127.0.0.1:4180/studio-status | grep -q pilot-1
-          docker logs studio | grep -q 'access=ci-access-token'
+          link=$(docker logs studio | grep -o 'http://127.0.0.1:4180/?access=[A-Za-z0-9_-]*')
+          curl -sf -c jar -o /dev/null "$link"
+          curl -sf -b jar http://127.0.0.1:4180/studio-status | grep -q pilot-1
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$link")" = 401
+          docker run -d --name own -p 127.0.0.1:4181:4180 -e STUDIO_ACCESS_TOKEN=ci-access-token-0123456789abcdef sentinel-studio
+          for i in $(seq 1 30); do docker logs own | grep -q 'Sentinel Studio http' && break; sleep 1; done
+          docker logs own | grep -q 'Sentinel Studio http'
+          if docker logs own 2>&1 | grep -q ci-access-token; then echo 'The chosen token is in the log'; exit 1; fi
   # Every package builds, and the Linux one starts from its own launcher.
   packages:
     runs-on: ubuntu-latest

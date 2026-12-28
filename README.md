@@ -38,7 +38,7 @@ Download the package for your computer from the [latest release](https://github.
 
 With [Node.js 24](https://nodejs.org): `git clone` this repository, run `node server.js` and open http://127.0.0.1:4180. No build step, no dependencies.
 
-Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio` and open the `?access=…` link from the log.
+Docker: `docker build -t sentinel-studio .`, then `docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio` and open the link from `docker logs`. It works once, for one browser; to use several, set your own `STUDIO_ACCESS_TOKEN` (24 characters or more).
 
 </details>
 

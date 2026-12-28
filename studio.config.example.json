@@ -8,6 +8,7 @@
  "localAnswerSeconds": 600,
  "cloudAnswerSeconds": 120,
  "window": "app",
+ "shellVariables": "",
  "updates": "auto",
  "updateSource": ""
 }

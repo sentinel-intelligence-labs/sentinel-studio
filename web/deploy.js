@@ -125,6 +125,7 @@ console.log('Created .env. Keep both tokens private. Fill any missing model sett
 `
  const searches=[spec.project,...Object.values(spec.project.library||{})].some(g=>g.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.web!==false))
  // Autonomous agents allowed to use a web browser need Chrome or Chromium where the package runs.
+ const commands=spec.project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.shell===true)
  const browsing=spec.project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.browser===true)
  // Agents allowed to use the computer need a desktop session where the package runs.
  const desktop=spec.project.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous'&&n.extensions?.computer===true)
@@ -150,7 +151,9 @@ Required model settings: ${spec.requirements.join(', ')||'none'}.
 For cloud agents, add the provider keys to .env and check spending limits. Each authorized chat can use these keys without a separate prompt. For on-device agents, provision a compatible inference server with the same model IDs on this remote host. Set LOCAL_MODEL_URL to its complete loopback chat completions URL and optionally LOCAL_MODEL_TOKEN. Set LOCAL_MODEL_VISION=1 when that server can see images (llama.cpp started with --mmproj), so autonomous agents can look at images. Use the Node launch method for this configuration.
 
 Agents that accept audio transcribe it before the run. With OpenAI, set OPENAI_API_KEY. With Whisper, run whisper.cpp's server on this host and set LOCAL_TRANSCRIBE_URL to its /inference address, for example: whisper-server -m ggml-small-q8_0.bin --host 127.0.0.1 --port 8090 -l auto, then LOCAL_TRANSCRIBE_URL=http://127.0.0.1:8090/inference (and LOCAL_TRANSCRIBE_TOKEN if a proxy in front of it needs a bearer token). Builds are at https://github.com/ggml-org/whisper.cpp/releases and the models at https://huggingface.co/ggerganov/whisper.cpp. The chat page sends voice messages and audio files as 16 kHz WAV, which whisper-server reads as is; API clients should send WAV too, or start whisper-server with --convert and ffmpeg installed.
-${browsing?`
+${commands?`
+An agent in this workflow runs commands on this host, with the rights of the account the server runs under. Commands see system settings and program folders, not the keys in .env. If a command needs another variable, name it in SHELL_VARIABLES, separated by commas. Commands can still read files the account can read, so give the server an account of its own.
+`:''}${browsing?`
 An agent in this workflow uses a web browser. Install Google Chrome or Chromium on this host, or set BROWSER_PATH to its program file. The Dockerfile installs Chromium. The browser keeps its own profile, with cookies and sign-ins, in data/browser. Pages on this host or its private network are blocked, and steps that submit a form or click a button such as Buy or Send wait for the chat user to allow them.
 `:''}${desktop?`
 An agent in this workflow uses the screen, mouse and keyboard of the computer it runs on. Run the package in a signed-in desktop session: Windows; macOS, with Accessibility and Screen Recording allowed for the program that runs node; or Linux on X11 with xdotool and ImageMagick installed. A server without a screen, or a container, cannot do this. The first step of each task waits for whoever is chatting to allow it, and runs started by a schedule, a webhook or a chat app without someone to ask are refused it.

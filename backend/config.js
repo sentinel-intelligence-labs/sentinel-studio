@@ -30,6 +30,7 @@ const settings={
  localAnswerSeconds:{env:'STUDIO_LOCAL_ANSWER_SECONDS',type:'number',min:10,max:7200,default:600,about:'Longest time for one on-device answer.'},
  cloudAnswerSeconds:{env:'STUDIO_CLOUD_ANSWER_SECONDS',type:'number',min:10,max:3600,default:120,about:'Longest time for one answer from a model provider.'},
  window:{env:'STUDIO_WINDOW',type:'choice',choices:['app','browser'],default:'app',about:'app opens Studio in a window of its own (Chrome, Edge, Brave or Chromium); browser opens a tab in the default browser.'},
+ shellVariables:{env:'SHELL_VARIABLES',type:'names',default:'',about:'Extra environment variables that agents\' commands may see, separated by commas. Keys and other secrets stay out unless named here.'},
  updates:{env:'STUDIO_UPDATES',type:'choice',choices:['auto','notify','off'],default:'auto',about:'auto downloads signed updates and asks to restart; notify only says a new version is out; off never checks.'},
  updateSource:{env:'STUDIO_UPDATE_URL',type:'url',default:'',about:'Folder that serves release.json and the packages, for a company mirror. Empty means Sentinel\'s GitHub releases.'}
 }
@@ -51,6 +52,8 @@ function load(file=process.env.STUDIO_CONFIG||path.join(home,'studio.config.json
      if(!s.choices.includes(value))throw Error(where+' must be one of '+s.choices.join(', ')+'.')
    }else if(s.type==='url'){
      if(typeof value!=='string'||!/^https:\/\/[^\s]+\/$/.test(value))throw Error(where+' must be an https:// address ending in /.')
+   }else if(s.type==='names'){
+     if(typeof value!=='string'||!/^\s*\w+(\s*,\s*\w+)*\s*$/.test(value))throw Error(where+' must be variable names separated by commas.')
    }else if(s.type==='path'){
      if(typeof value!=='string')throw Error(where+' must be a folder path.')
      value=path.resolve(fromEnv?process.cwd():path.dirname(file),value)

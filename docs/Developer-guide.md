@@ -22,6 +22,7 @@ Ports, folders and time limits are in [backend/config.js](../backend/config.js).
 | `localAnswerSeconds` | `STUDIO_LOCAL_ANSWER_SECONDS` | 600 |
 | `cloudAnswerSeconds` | `STUDIO_CLOUD_ANSWER_SECONDS` | 120 |
 | `window` | `STUDIO_WINDOW` | `app`: Studio opens in a window of its own (Chrome, Edge, Brave or Chromium, else the default browser); `browser`: a browser tab |
+| `shellVariables` | `SHELL_VARIABLES` | empty: agents' commands see system settings and program folders, no keys; or more variable names, separated by commas, such as `GH_TOKEN,DATABASE_URL` |
 | `updates` | `STUDIO_UPDATES` | `auto`: download signed updates and ask to restart; `notify`; `off` |
 | `updateSource` | `STUDIO_UPDATE_URL` | empty: Sentinel's GitHub releases; or an `https://` folder ending in `/` that serves the same files |
 
@@ -185,6 +186,7 @@ A server package (**Test & deploy → Deploy → New server**) runs one workflow
 - **Fallback model.** FALLBACK_MODEL, such as claude:claude-haiku-5-5, answers when the main provider is down or overloaded.
 - **Single sign-on.** OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, PUBLIC_URL and OIDC_ALLOWED_DOMAINS let people sign in with Microsoft Entra ID, Google Workspace, Okta or another OpenID Connect provider instead of sharing a token.
 - **Tracing.** OTEL_EXPORTER_OTLP_ENDPOINT sends a trace per chat with model, tokens, cost and errors (no message text) to any OpenTelemetry collector. GET /metrics also reports tokens, cost, today's spend and fallbacks.
+- **Commands.** Commands an agent runs see system settings and program folders, not the server's keys. SHELL_VARIABLES names more variables they may see, separated by commas. They still run with the server account's rights and can read its files, such as `.env`.
 - **Sandbox.** An agent that runs code needs `sandbox-install.cjs` run once; the Docker image does it during the build. The browser needs Chrome or Chromium, or BROWSER_PATH.
 - **Speech, images and search by meaning without a cloud key.** LOCAL_TRANSCRIBE_URL points at a whisper.cpp server, LOCAL_IMAGE_URL at a stable-diffusion.cpp server, and LOCAL_EMBED_URL and LOCAL_RERANK_URL at llama.cpp servers. STUDIO_VECTOR_URL, a PostgreSQL database with pgvector, keeps passage vectors across restarts.
 - **Chat apps.** TELEGRAM_BOT_TOKEN, SLACK_BOT_TOKEN and SLACK_APP_TOKEN. WhatsApp and Teams need a public HTTPS address; see SETUP.md.

@@ -2,6 +2,8 @@ const http=require('node:http'),fs=require('node:fs'),crypto=require('node:crypt
 // Ports, folders and time limits: backend/config.js, set in studio.config.json or environment variables.
 const {config}=require('./backend/config')
 const port=config.port
+// Commands of agents, in Studio and in agents shared from this computer, read it from the environment.
+if(config.shellVariables)process.env.SHELL_VARIABLES=config.shellVariables
 const hosted=!!process.env.STUDIO_URL
 const local=hosted?null:require('./backend/local')
 
@@ -730,7 +732,7 @@ async function handle(req,res,teamOrigin){
    return await routes[req.url](c)
  }catch(e){
    // The cause goes to Studio's window for diagnosis; the page gets a short message without details such as keys.
-   console.error('Studio request '+req.url+' failed: '+(e?.stack||e))
+   console.error('Studio request '+req.url.split('?')[0]+' failed: '+(e?.stack||e))
    if(res.headersSent)res.end();else json(502,{error:'Model request failed. Check the connection and try again.'})
  }
 }
@@ -738,26 +740,13 @@ async function handle(req,res,teamOrigin){
 // Studio, and every agent it runs. It is logged and the request gets a 500 instead.
 function safeHandle(req,res,...rest){
  return Promise.resolve().then(()=>handle(req,res,...rest)).catch(e=>{
-   console.error('Studio request '+req.url+' failed: '+(e?.stack||e))
+   console.error('Studio request '+req.url.split('?')[0]+' failed: '+(e?.stack||e))
    try{if(res.headersSent)res.end();else{res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Studio could not finish this request.'}))}}catch{}
  })
 }
 // Studio in a container (STUDIO_CONTAINER=1 without the team edition) listens on every interface inside it, so each
-// browser must first open the link with the access token printed at start; a cookie then keeps it signed in.
-const containerAccess=!hosted&&process.env.STUDIO_CONTAINER==='1'?(()=>{
- const token=process.env.STUDIO_ACCESS_TOKEN||require('node:crypto').randomBytes(24).toString('base64url')
- if(token.length<24)throw Error('STUDIO_ACCESS_TOKEN must be at least 24 characters.')
- const crypto=require('node:crypto'),same=v=>{const a=Buffer.from(String(v||'')),b=Buffer.from(token);return a.length===b.length&&crypto.timingSafeEqual(a,b)}
- return {token,allowed(req,res){
-   const cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('studio_access='))?.slice(14)
-   if(same(cookie))return true
-   const given=new URL(req.url,'http://x').searchParams.get('access')
-   if(req.method==='GET'&&same(given)){
-     res.writeHead(302,{'Set-Cookie':'studio_access='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000',Location:'/'});res.end();return false
-   }
-   res.writeHead(401,{'Content-Type':'text/plain; charset=utf-8'});res.end('Open the link with the access token from the Studio container log.');return false
- }}
-})():null
+// browser signs in first.
+const containerAccess=!hosted&&process.env.STUDIO_CONTAINER==='1'?require('./backend/container-access').containerAccess(process.env.STUDIO_ACCESS_TOKEN):null
 module.exports=safeHandle
 // A promise rejected with no handler, such as in a background schedule or chat app, is logged instead of stopping
 // Studio and every agent it runs. Called by the launcher and when server.js runs directly.
@@ -773,7 +762,10 @@ if(require.main===module){
  keepRunning()
  const bind=process.env.STUDIO_CONTAINER==='1'?'0.0.0.0':'127.0.0.1'
  const server=http.createServer(handler)
- server.listen(port,bind,()=>console.log('Sentinel Studio '+(process.env.STUDIO_URL||'http://127.0.0.1:'+server.address().port+(containerAccess?'/?access='+containerAccess.token:''))))
+ server.listen(port,bind,()=>{
+   const address=process.env.STUDIO_URL||'http://127.0.0.1:'+server.address().port
+   console.log('Sentinel Studio '+(containerAccess?containerAccess.link(address):address))
+ })
  try{if(releases?.shared())shareOnNetwork()}catch{}
 }
 

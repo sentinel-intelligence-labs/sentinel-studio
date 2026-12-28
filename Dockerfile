@@ -1,6 +1,7 @@
 # Sentinel Studio in a container. Build:   docker build -t sentinel-studio .
 # Run, reachable only from this computer:  docker run -p 127.0.0.1:4180:4180 -v studio-data:/data sentinel-studio
-# Then open the link with ?access=… from the container log. Keep the 127.0.0.1: prefix and the same port on both sides.
+# Then open the link from the container log: it works once, and a restart prints a new one. To sign in several browsers,
+# add -e STUDIO_ACCESS_TOKEN=<24 characters or more>. Keep the 127.0.0.1: prefix and the same port on both sides.
 # Local models run on the processor here; pass a GPU to the container to use it.
 FROM node:24-bookworm-slim
 # xz-utils unpacks the code sandbox, chromium is the agent browser, libgomp1 and libvulkan1 let llama.cpp run,

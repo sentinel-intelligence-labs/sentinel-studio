@@ -24,12 +24,22 @@ test('a denied command never runs, and an allowed one runs in the workspace fold
  assert.equal(fs.realpathSync.native(ran.output.trim()).toLowerCase(),fs.realpathSync.native(cwd).toLowerCase())
 })
 
-test('commands do not see Studio keys',{skip:!kind},async()=>{
- process.env.TEST_SHELL_API_KEY='secret-value'
- const shell=createShell({cwd:folder(),approve:async()=>true})
- const r=await shell.run({command:kind==='powershell'?'Write-Output "[$env:TEST_SHELL_API_KEY]"':'echo "[$TEST_SHELL_API_KEY]"',shell:kind})
- delete process.env.TEST_SHELL_API_KEY
- assert.match(r.output,/\[\]/)
+// Secrets come in variables of any name, so commands see a short list of variables instead of all but some.
+test('commands see system settings and folders, and no other variable unless it is named',{skip:!kind},async()=>{
+ const secret=['TEST_SHELL_API_KEY','ACCESS_KEYS','WATCH_NEW_ORDER_IMAP','OTEL_EXPORTER_OTLP_HEADERS','DATABASE_URL','AWS_ACCESS_KEY_ID','SIGNING_PASSPHRASE','STUDIO_DB_SHOP_URL','STUDIO_TOKEN_PATH','MY_OWN_SETTING']
+ const values={...Object.fromEntries(secret.map(k=>[k,'secret-'+k])),TEST_SHELL_HOME:'a-folder',SHELL_VARIABLES:undefined}
+ const before=Object.fromEntries(Object.keys(values).map(k=>[k,process.env[k]]))
+ const set=o=>{for(const [k,v] of Object.entries(o))v===undefined?delete process.env[k]:process.env[k]=v}
+ const list=async()=>(await createShell({cwd:folder(),approve:async()=>true}).run({command:kind==='powershell'?'Get-ChildItem env: | ForEach-Object { $_.Name + "=" + $_.Value }':'env',shell:kind})).output
+ try{
+   set(values)
+   const seen=await list()
+   assert.doesNotMatch(seen,/secret-/)
+   assert.match(seen,/TEST_SHELL_HOME=a-folder/)
+   assert.match(seen,/^PATH=./im)
+   process.env.SHELL_VARIABLES='database_url, MY_OWN_SETTING'
+   assert.deepEqual([...(await list()).matchAll(/=secret-(\w+)/g)].map(m=>m[1]).sort(),['DATABASE_URL','MY_OWN_SETTING'])
+ }finally{set(before)}
 })
 
 test('a failing command says so with its exit code',{skip:!kind},async()=>{
