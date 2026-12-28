@@ -324,10 +324,17 @@ function markdown(text){
  }
  return html.join('')
 }
+// A step's or tool's name: one that kept Studio's own, such as "Table", in the reader's language; any other as it is.
+function named(name){return uiText&&uiText.translate.entry(String(name))||String(name)}
+// The message box names the agent. Its name keeps its words, whatever is in it.
+function addressed(name){entry.placeholder=(uiText&&uiText.translate.entry('Message {}')||'Message {}').replace(/\{\d*\}/,function(){return name})}
+// What Studio wrote itself in it, such as "No matching row.", is translated; any other words stay.
+function answerWords(text){return uiText?uiText.translate.answer(text):text}
 // An answer with charts shows each chart as SVG between its text parts.
 function answerHtml(text){
+ text=answerWords(text)
  var parts=typeof answerParts==='function'?answerParts(text):[{text:text}]
- return parts.map(function(p){return p.chart?'<div class="chart">'+chartSvg(p.chart)+'</div>':markdown(p.text)}).join('')
+ return parts.map(function(p){return p.chart?'<div class="chart">'+chartSvg(p.chart,uiText&&uiText.translate)+'</div>':markdown(p.text)}).join('')
 }
 
 // ---- Conversation
@@ -379,6 +386,12 @@ function botTurn(){
  function label(text,cls){var s=acts.querySelector('.label');s.textContent=text;s.className='label'+(cls?' '+cls:'')}
  function head(icon){acts.querySelector('summary').firstElementChild.outerHTML=icon}
  function unthink(step){var li=step.li.querySelector('li.thinking');if(li)li.remove()}
+ // The step's list. One that ended empty lost it, and gets it back when a late line arrives.
+ function rows(step){
+  var list=step.li.querySelector('ul')
+  if(!list){list=document.createElement('ul');step.li.querySelector('details').append(list)}
+  return list
+ }
  function stepEnd(step,status,ms){
   unthink(step)
   // A lone step has no row of its own to open it again, so it stays open; the heading folds the run.
@@ -394,13 +407,13 @@ function botTurn(){
    var li=document.createElement('li');li.className='act running'
    // A running step stays open, so what it does shows as it happens; it folds when it ends.
    li.innerHTML='<details open><summary>'+ICON.spin+'<b></b><span class="meta"></span></summary><ul></ul></details>'
-   li.querySelector('b').textContent=e.name
+   li.querySelector('b').textContent=named(e.name);li.querySelector('b').translate=false
    acts.querySelector('ol').append(li)
    var saved={name:String(e.name),lines:[]};record.steps.push(saved)
    var step={li:li,start:Date.now(),saved:saved};steps[e.id]=step;order.push(step)
    acts.classList.toggle('single',order.length===1)
    if(order.length===2&&!order[0].li.classList.contains('running'))order[0].li.querySelector('details').open=false
-   if(order.length>1)label(e.name+'…','shimmer');follow()
+   if(order.length>1)label(named(e.name)+'…','shimmer');follow()
   },
   // The model writing: one line in its step that counts the tokens, gone when the step does something.
   think:function(e){
@@ -409,17 +422,17 @@ function botTurn(){
    // With one agent the heading says it; with several, the step's own line does.
    if(order.length===1){label(text,'shimmer');follow();return}
    var li=step.li.querySelector('li.thinking')
-   if(!li){li=document.createElement('li');li.className='thinking';step.li.querySelector('ul').append(li)}
+   if(!li){li=document.createElement('li');li.className='thinking';rows(step).append(li)}
    li.innerHTML=ICON.spin+'<span></span>';li.lastChild.textContent=text
    // The open list already shows the count in the step; the summary repeats it only when the list is folded.
-   label(acts.open?step.saved.name+'…':text,'shimmer');follow()
+   label(acts.open?named(step.saved.name)+'…':text,'shimmer');follow()
   },
   // Code the agent runs: what went in, then what came out.
   code:function(e){
    var step=steps[e.id];if(!step)return
    unthink(step)
    var saved={lang:String(e.lang),text:String(e.text)};if(step.saved.lines.length<60)step.saved.lines.push(saved)
-   step.li.querySelector('ul').append(codeItem(saved))
+   rows(step).append(codeItem(saved))
    label('Running '+e.lang+' code','shimmer');follow()
   },
   // A command the agent wants to run on the computer it runs on waits here for Allow or Deny.
@@ -441,12 +454,12 @@ function botTurn(){
     choices.forEach(function(c){var b=document.createElement('button');b.type='button';b.textContent=c;b.onclick=function(){reply(c)};q.querySelector('.choices').append(b)})
     q.querySelector('form').onsubmit=function(ev){ev.preventDefault();if(input.value.trim())reply(input.value.trim())}
     if(acts.tagName==='DETAILS')acts.open=true;step.li.querySelector('details').open=true
-    step.li.querySelector('ul').append(q);label('Waiting for your answer','');follow();input.focus()
+    rows(step).append(q);label('Waiting for your answer','');follow();input.focus()
     return
    }
    var tool=e.shell==='tool',items=step.li.querySelectorAll('li.code'),li=items[items.length-1]
    // An action on a tool (a write, a message, a change) shows what it would do in its own row.
-   if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});step.li.querySelector('ul').append(li)}
+   if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});rows(step).append(li)}
    // Like a step allowed for this chat: allowed at once.
    var rules=current&&(chatAllowed[current.id]=chatAllowed[current.id]||[])
    if(e.rule&&rules&&rules.indexOf(e.rule)>=0){
@@ -473,7 +486,7 @@ function botTurn(){
    var step=steps[e.id];if(!step)return
    var tool=e.shell==='tool',items=step.li.querySelectorAll('li.code'),li=items[items.length-1]
    // An action on a tool (a write, a message, a change) shows what it would do in its own row.
-   if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});step.li.querySelector('ul').append(li)}
+   if(tool||!li){unthink(step);li=codeItem({lang:tool?'Action':String(e.shell||'Command'),text:String(e.command||'')});rows(step).append(li)}
    var saved=step.saved.lines.filter(function(x){return typeof x==='object'}).pop();if(saved){saved.out=String(e.text);saved.error=!!e.error}
    li.append(ioBlock('OUT',e.text,e.error));follow()
   },
@@ -490,14 +503,14 @@ function botTurn(){
     if(f.diff)String(f.diff).split('\n').forEach(function(l,i){var s=document.createElement('span');s.className=l[0]==='+'?'add':l[0]==='-'?'del':'';s.textContent=(i?'\n':'')+l;row.querySelector('pre').append(s)})
     li.append(row)
    })
-   step.li.querySelector('ul').append(li);follow()
+   rows(step).append(li);follow()
   },
   // The agent's plan: one checklist at the top of its step, changed in place as steps are done.
   plan:function(e){
    var step=steps[e.id];if(!step)return
    var list=(e.steps||[]).filter(function(s){return s&&s.title}).slice(0,20);step.saved.plan=list
    var li=step.li.querySelector('li.plan')
-   if(!li){li=document.createElement('li');li.className='plan';step.li.querySelector('ul').prepend(li)}
+   if(!li){li=document.createElement('li');li.className='plan';rows(step).prepend(li)}
    var done=list.filter(function(s){return s.status==='done'}).length
    li.innerHTML='<small></small><ol></ol>';li.firstChild.textContent='Plan · '+done+' of '+list.length+' done'
    list.forEach(function(s){var item=document.createElement('li');item.className=s.status==='done'?'done':s.status==='in_progress'?'now':'';item.innerHTML=s.status==='done'?ICON.check:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/>'+(s.status==='in_progress'?'<circle cx="12" cy="12" r="3" fill="currentColor"/>':'')+'</svg>';item.append(document.createTextNode(s.title));li.lastChild.append(item)})
@@ -507,7 +520,7 @@ function botTurn(){
    var step=steps[e.id];if(!step)return
    unthink(step)
    if(step.saved.lines.length<60)step.saved.lines.push(String(e.text))
-   var li=document.createElement('li');li.textContent=e.text;step.li.querySelector('ul').append(li)
+   var li=document.createElement('li');li.textContent=e.text;rows(step).append(li)
    if(step.li.classList.contains('running'))label(String(e.text).slice(0,90),'shimmer')
    follow()
   },
@@ -563,7 +576,7 @@ function stopSpeaking(){
 async function speakAnswer(text,button,onEnd){
  var again=button.classList.contains('on');stopSpeaking();if(again)return
  var finish=function(){if(onEnd){var f=onEnd;onEnd=null;f()}}
- var words=speakableText(text);if(!words){finish();return}
+ var words=speakableText(answerWords(text));if(!words){finish();return}
  button.classList.add('on');button.innerHTML=ICON.stop;button.title='Stop reading'
  var done=function(){if(button.classList.contains('on')){button.classList.remove('on');button.innerHTML=ICON.speaker;button.title='Read aloud'}finish()}
  // Without a speech setting (live voice), the device's own voices read the answer.
@@ -932,7 +945,7 @@ function skillFile(text,file){
 }
 function showTune(){
  if(!tuneDialog.open)return
- var row=function(p,on){return '<div class="tuneRow"><label><input type="checkbox" data-id="'+esc(p.id)+'"'+(on?' checked':'')+'><span'+(p.capability?'':' translate="no"')+'>'+esc(p.name)+'</span></label></div>'}
+ var row=function(p,on){return '<div class="tuneRow"><label><input type="checkbox" data-id="'+esc(p.id)+'"'+(on?' checked':'')+'><span'+(p.capability?'':' translate="no"')+'>'+esc(p.capability?p.name:named(p.name))+'</span></label></div>'}
  var mine=choices.skills.map(function(s,i){return '<div class="tuneRow"><label><input type="checkbox" data-own="'+i+'"'+(s.off?'':' checked')+'><span translate="no">'+esc(s.name)+'</span><small>Yours</small></label><button type="button" data-drop="'+i+'" title="Remove" aria-label="Remove">'+closeIcon+'</button></div>'}).join('')
  tunePanel.innerHTML=
   (offered.tools.length?'<p class="tuneGroup">Tools</p>'+offered.tools.map(function(p){return row(p,choices.off.indexOf(p.id)<0)}).join(''):'')+
@@ -980,6 +993,9 @@ async function steerAgent(message){
  }catch(e){statusLine.textContent=e.message==='Failed to fetch'?'Could not reach the agent.':e.message;statusLine.className=''}
  setSend()
 }
+// A draft to approve reads in the reader's language too; approved unchanged, it goes on as the agent wrote it. A
+// message an Action step sends shows exactly what goes out.
+var draftShown='',draftText=''
 async function submit(ok){
  var message=entry.value.trim()
  if(busy&&steerRun&&message)return steerAgent(message)
@@ -991,7 +1007,7 @@ async function submit(ok){
  // The message moves into the conversation at once; it comes back to the composer if the run fails.
  if(!review){addUser(message,files);entry.value='';fit();current.turns.push({role:'user',text:message,files:files});store()}
  var turn=botTurn(),body
- if(review)body={review:review,approved:ok,text:message}
+ if(review)body={review:review,approved:ok,text:message===draftShown?draftText:message}
  else{body={message:message,session:session};try{body.zone=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){};if(facts.length)body.memory=facts;var mineNow=chosen();if(mineNow)body.choices=mineNow;if(attachments.length)body.attachments=attachments.map(function(a){return {name:a.name,type:a.type,data:a.data}})}
  if(MODE==='local'){body.revision=info.revision;body.remember=remember.checked}
  var wasReview=review,heardShown=false
@@ -1001,7 +1017,7 @@ async function submit(ok){
   if(data.heard&&!heardShown)heardNow(data.heard)
   turn.done(false)
   entry.value='';attachments=[];showChips()
-  if(data.review){review=data.review;entry.value=data.draft||'';entry.maxLength=250000;showReview(turn,data);liveStop('The agent needs your review below.')}
+  if(data.review){review=data.review;draftText=data.draft||'';entry.value=data.action?draftText:answerWords(draftText);draftShown=entry.value.trim();entry.maxLength=250000;showReview(turn,data);liveStop('The agent needs your review below.')}
   else{
    review=undefined;entry.maxLength=20000;session=data.session
    turn.record.text=data.answer;if(MODE==='server'&&data.turn)turn.record.turn=data.turn
@@ -1041,7 +1057,7 @@ else if(MODE==='local'){
  post({action:'info'}).then(function(data){
   info=data;by('name').textContent=by('topName').textContent=document.title=data.name
   by('version').hidden=false;by('version').textContent=(data.status==='Live'?'':data.status+' · ')+'v'+data.version
-  entry.placeholder='Message '+data.name
+  addressed(data.name)
   if(Array.isArray(data.accepts))setAccepts(data.accepts)
   if(Array.isArray(data.starters))showStarters(data.starters.filter(function(t){return typeof t==='string'}).slice(0,3))
   if(data.teamMemory){
@@ -1061,7 +1077,7 @@ else if(MODE==='local'){
  access.innerHTML='<label>Chat token <input id="token" type="password" autocomplete="off" placeholder="Ask the server owner for a chat token"></label>'
  by('notice').textContent='Messages are processed by this server’s AI providers and online tools. AI answers can be wrong.'
  by('token').oninput=function(e){token=e.target.value.trim();session=undefined;review=undefined;setSend()}
- entry.placeholder='Message '+by('name').textContent
+ addressed(by('name').textContent)
  fetch('/auth/me').then(function(r){return r.json()}).then(function(me){
   if(!me.sso)return
   info.sso=!!me.user
@@ -1206,6 +1222,6 @@ function chatPage(mode,scripts='',name='Agent',starters=[],accepts=['images','pd
    .replace('__STARTERS__',()=>esc(JSON.stringify(starters))).replace('__STARTER_BUTTONS__',()=>starters.map(t=>'<button type="button" title="'+esc(t)+'">'+esc(t)+'</button>').join(''))
    .replace('__ACCEPTS__',()=>esc(JSON.stringify(accepts))).replace('__CHOICES__',()=>choices?esc(JSON.stringify({tools:choices.tools||[],skills:choices.skills||[],...(choices.automations?.length?{automations:choices.automations}:{})})):'').replace('__TUNE_HIDDEN__',choices&&mode==='preview'?'':' hidden').replace('__UILANG__',language)
    .replace('__SPEAK__',()=>speech?esc(JSON.stringify({engine:speech.engine==='OpenAI'?'server':'device',auto:!!speech.auto})):'')
-   .replace('/*SCRIPTS*/',()=>scripts+'\n'+(Object.keys(carried).length?[i18n.pickLanguage,i18n.textTranslator,i18n.translatePage].join('\n')+'\nvar chatPageText='+JSON.stringify(carried).replace(/</g,'\\u003c')+'\n':'')+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+videoParts.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
+   .replace('/*SCRIPTS*/',()=>scripts+'\n'+(Object.keys(carried).length?[i18n.pickLanguage,i18n.textTranslator,i18n.answerTranslator,i18n.translatePage].join('\n')+'\nvar chatPageText='+JSON.stringify(carried).replace(/</g,'\\u003c')+'\n':'')+pastedImages.toString()+'\n'+answerSources.toString()+'\n'+audioToWav.toString()+'\n'+videoParts.toString()+'\n'+(typeof speakableText==='function'?speakableText:require('./attachments').speakableText).toString())
 }
 if(typeof module!=='undefined')module.exports={chatPage,pastedImages,chatStarters,answerSources,audioToWav}

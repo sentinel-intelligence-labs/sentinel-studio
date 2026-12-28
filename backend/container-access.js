@@ -26,7 +26,8 @@ function containerAccess(own=''){
      }
      if(known){if(req.method==='GET'&&url.pathname==='/')res.setHeader('Set-Cookie',cookie);return true}
      res.writeHead(401,{'Content-Type':'text/plain; charset=utf-8'})
-     res.end(own?'Open this address with /?access= followed by your STUDIO_ACCESS_TOKEN.':'Open the link in the Studio container log. It works once: restart the container for a new one.')
+     const words=require('../web/runtime/i18n').studioWords(req.headers['accept-language']),say=text=>res.end(words(text))
+     say(own?'Open this address with /?access= followed by your STUDIO_ACCESS_TOKEN.':'Open the link in the Studio container log. It works once: restart the container for a new one.')
      return false
    }
  }

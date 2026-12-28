@@ -152,7 +152,7 @@ function validateAction(n){
  }
 }
 function actionPrompt(n){
- return 'Send this '+(n.value==='Email'?'email to '+n.to:n.value==='Webhook'?'to '+n.credential:n.value.replace(' message',''))+'?'
+ return n.value==='Email'?'Send this email to '+n.to+'?':n.value==='Webhook'?'Send this to '+n.credential+'?':n.value==='Slack message'?'Send this Slack message?':'Send this Teams message?'
 }
 function plan(){
  for(const k of ['models','tools'])if(graph.budget?.[k]!=null&&(!Number.isInteger(graph.budget[k])||graph.budget[k]<0||graph.budget[k]>500))throw Error('Harness limits must be whole numbers from 0 to 500.')
@@ -371,13 +371,14 @@ function prepare(n,input,event,historyTurns,toolResult,values,found){
  // A tool that needs more detail asks the user directly when it is the agent's only tool.
  // A one-tool agent passes on the tool's question, such as which city. In Automatic mode the model chose the call, so the question is only an observation.
  if((toolResult?.weatherClarification||toolResult?.clarification)&&n.output!=='JSON'&&n.toolMode!=='Automatic'&&list.filter(t=>t.type==='tool').length===1)return toolResult.answer
+ const noPassages='No matching passages. Try different words or add more notes.'
  if(model===models[0]){
    if(toolResult)return passages
-   if(list.some(c=>c.type==='knowledge'))return passages||'No matching passages. Try different words or add more notes.'
+   if(list.some(c=>c.type==='knowledge'))return passages||noPassages
    return text
  }
  const grounded=n.requireEvidence&&!toolResult&&n.output!=='JSON'&&list.some(c=>c.type==='knowledge')
- if(grounded&&!matches.length)return 'No matching passages. Try different words or add more notes.'
+ if(grounded&&!matches.length)return noPassages
  const guides=skillPicks.get(n.id)||list.filter(s=>s.type==='skill'&&s.value==='Markdown instructions')
  if(event)for(const g of guides)(event.skills??=[]).push({name:g.name,action:g.value,result:skillPicks.has(n.id)?'Read from the skill catalog':'Applied to model instructions'})
  // Skills read from the catalog are named as such, the way an autonomous agent gets the skill it reads up front:
@@ -2045,26 +2046,26 @@ createWorkflow.canonical=function(project){
 // Readable list of changes from project a to project b, for reviews.
 createWorkflow.diff=function(a,b){
  const same=(x,y)=>createWorkflow.canonical({v:x})===createWorkflow.canonical({v:y})
- const out=[],label=n=>(n.name||n.type)+' ('+n.type+')',nameOf=(p,id)=>p.nodes.find(n=>n.id===id)?.name||id
+ const out=[],change=text=>out.push(text),label=n=>(n.name||n.type)+' ('+n.type+')',nameOf=(p,id)=>p.nodes.find(n=>n.id===id)?.name||id
  const short=v=>{const s=typeof v==='string'?v:JSON.stringify(v);return s===undefined?'(none)':s.length>80?s.slice(0,77)+'…':s}
- if((a.name||'')!==(b.name||''))out.push('Renamed project: '+short(a.name)+' → '+short(b.name))
+ if((a.name||'')!==(b.name||''))change('Renamed project: '+short(a.name)+' → '+short(b.name))
  const before=new Map(a.nodes.map(n=>[n.id,n])),after=new Map(b.nodes.map(n=>[n.id,n]))
- for(const n of b.nodes)if(!before.has(n.id))out.push('Added '+label(n))
- for(const n of a.nodes)if(!after.has(n.id))out.push('Removed '+label(n))
+ for(const n of b.nodes)if(!before.has(n.id))change('Added '+label(n))
+ for(const n of a.nodes)if(!after.has(n.id))change('Removed '+label(n))
  const ignore=new Set(['x','y','w','h','foldId','foldName'])
  for(const n of b.nodes){
    const old=before.get(n.id)
    if(!old)continue
    for(const k of [...new Set([...Object.keys(old),...Object.keys(n)])].filter(k=>!ignore.has(k)).sort()){
-     if(!same(old[k],n[k]))out.push('Changed '+label(n)+' · '+k+': '+short(old[k])+' → '+short(n[k]))
+     if(!same(old[k],n[k]))change('Changed '+label(n)+' · '+k+': '+short(old[k])+' → '+short(n[k]))
    }
  }
  const edge=(p,[x,y])=>nameOf(p,x)+' → '+nameOf(p,y)
  const keyed=p=>new Map(p.edges.map(e=>[e.join('>'),e]))
  const ea=keyed(a),eb=keyed(b)
- for(const [k,e] of eb)if(!ea.has(k))out.push('Connected '+edge(b,e))
- for(const [k,e] of ea)if(!eb.has(k))out.push('Disconnected '+edge(a,e))
- for(const k of ['budget','testCases','evaluation'])if(!same(a[k],b[k]))out.push('Changed '+(k==='testCases'?'test cases ('+(a[k]?.length||0)+' → '+(b[k]?.length||0)+')':k==='budget'?'run limits':'test settings'))
+ for(const [k,e] of eb)if(!ea.has(k))change('Connected '+edge(b,e))
+ for(const [k,e] of ea)if(!eb.has(k))change('Disconnected '+edge(a,e))
+ for(const k of ['budget','testCases','evaluation'])if(!same(a[k],b[k]))change('Changed '+(k==='testCases'?'test cases ('+(a[k]?.length||0)+' → '+(b[k]?.length||0)+')':k==='budget'?'run limits':'test settings'))
  return out
 }
 // Tool plugins. A manifest describes one tool: when an agent should use it, its typed inputs, whether it can change

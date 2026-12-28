@@ -42,7 +42,8 @@ function chartNumber(v){
  if(a>=1e4)return short(v/1e3,'k')
  return (Math.round(v*100)/100).toLocaleString('en')
 }
-function chartSvg(spec){
+// say(text), when given, puts the name of a series that has none in the reader's language.
+function chartSvg(spec,say){
  const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
  const W=600,H=320,L=56,R=16,B=48,legend=spec.series.length>1
  const head=spec.title?40:14,T=head+(legend?24:0)+(spec.unit?14:0),pw=W-L-R,ph=H-T-B
@@ -58,7 +59,7 @@ function chartSvg(spec){
  if(legend){
    let x=0
    spec.series.forEach((s,j)=>{
-     out+='<rect class="s'+(j+1)+'" x="'+x+'" y="'+(head-6)+'" width="10" height="10" rx="2"/><text class="tick" x="'+(x+15)+'" y="'+(head+3)+'">'+esc(s.name||'Series '+(j+1))+'</text>'
+     out+='<rect class="s'+(j+1)+'" x="'+x+'" y="'+(head-6)+'" width="10" height="10" rx="2"/><text class="tick" x="'+(x+15)+'" y="'+(head+3)+'">'+esc(s.name||say&&say('Series '+(j+1))||'Series '+(j+1))+'</text>'
      x+=26+7*(s.name||'Series 0').length
    })
  }
@@ -93,7 +94,7 @@ function chartSvg(spec){
      })
    })
  }
- const columns='<tr><th></th>'+spec.series.map((s,j)=>'<th>'+esc(s.name||'Series '+(j+1))+'</th>').join('')+'</tr>'
+ const columns='<tr><th></th>'+spec.series.map((s,j)=>'<th>'+esc(s.name||say&&say('Series '+(j+1))||'Series '+(j+1))+'</th>').join('')+'</tr>'
  const rows=spec.labels.map((l,i)=>'<tr><th>'+esc(l)+'</th>'+spec.series.map(s=>'<td>'+(s.values[i]===null?'':esc(s.values[i].toLocaleString('en'))+esc(unit))+'</td>').join('')+'</tr>').join('')
  const style='<style>.answerChart{margin:10px 0;white-space:normal;max-width:640px}.answerChart svg{width:100%;height:auto;display:block;color:inherit;font:12px system-ui,sans-serif}'+
    '.answerChart text{fill:currentColor}.answerChart .title{font-size:14px;font-weight:650}.answerChart .tick{opacity:.72;font-size:11px}'+

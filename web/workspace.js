@@ -43,7 +43,9 @@ function importForeign(){
    try{
      const results=importWorkflow($('foreignText').value,fileName)
      const model=startingModel()
-     for(const {project} of results){
+     for(const {project,notes,source} of results){
+       const note=project.nodes.find(n=>n.type==='note')
+       if(note)note.value=importNote(source,notes,s=>studioLanguage.translate(s)||s)
        project.nodes=project.nodes.map(n=>({...make(n.type,0,0),...n,...(n.type==='agent'&&!n.model?{model}:{})}))
        newProject(project);arrange(false);fit()
      }
@@ -742,7 +744,7 @@ async function deviceSetup(initial,state={}){
  function progress(){
    const bar=$('deviceProgress'),done=Number(data.done)||0
    if(data.total>0){bar.max=data.total;bar.value=done}else bar.removeAttribute('value')
-   $('devicePhase').textContent=data.phase+(data.total>0?' '+Math.min(100,Math.floor(100*done/data.total))+'%':'')
+   $('devicePhase').textContent=data.phase+(data.total>0?' · '+Math.min(100,Math.floor(100*done/data.total))+'%':'')
  }
  function render(){
    const storageOpen=info.querySelector('.deviceStorage')?.open
@@ -843,7 +845,7 @@ async function deviceSetup(initial,state={}){
      ${loading?`<p id="devicePhase" role="status"></p><progress id="deviceProgress" aria-label="Setup progress"></progress><button id="cancelDevice" class="outline">Cancel setup</button>`:
        `<p class="${failed||!enough?'danger':''}">${failed?esc(data.error):active?'Ready · '+esc(data.device)+(data.layers&&data.device!=='CPU'?' · '+esc(data.layers):'')+(data.smallKv?' · 8-bit context memory':'')+(data.speeds?.[chosen.id+'|'+(current?.id||'')]?' · '+'{} tokens/s'.replace('{}',data.speeds[chosen.id+'|'+(current?.id||'')]):''):chosen.installed?'':!enough?'Free up disk space to continue.':chosen.source==='file'?'Studio needs its runtime ('+sizeLabel(chosen.remaining)+' from GitHub) before it can load this file.':'Downloads '+sizeLabel(chosen.remaining)+' from Hugging Face and any required runtime from GitHub.'}</p>
        ${!active?(chosen.installed?prepare:''):'<button id="releaseDevice" class="outline">Unload from memory</button>'}`}
-     <details class="deviceStorage" ${storageOpen?'open':''}><summary>Storage and runtime</summary><p>llama.cpp with Vulkan. The model unloads after 10 idle minutes.${chosen.path?' Model file: '+esc(chosen.path)+'.':''} Files stay in <br>${esc(data.folder)}</p></details>
+     <details class="deviceStorage" ${storageOpen?'open':''}><summary>Storage and runtime</summary><p>llama.cpp with Vulkan. The model unloads after 10 idle minutes.${chosen.path?' Model file: '+esc(chosen.path)+'.':''} Files stay in ${esc(data.folder)}.</p></details>
      <input type="hidden" id="modelName" value="${esc(chosen.id)}">`
    if(loading){
      const rows=info.querySelector('.deviceModels')
@@ -1353,8 +1355,8 @@ function importSkill(){
  }
 }
 const projectSite='https://github.com/sentinel-intelligence-labs/sentinel-studio'
-// Help → Studio guide, in Studio's language when the guide has it.
-function openGuide(){window.open(projectSite+'/blob/main/docs/Studio-guide'+(studioLanguage.code==='zh'?'.zh-CN':'')+'.md','_blank','noopener')}
+// Help → Studio guide. A language file names its own guide as the translation of this path; without one the English opens.
+function openGuide(){window.open(projectSite+'/blob/main/'+(studioLanguage.translate('docs/Studio-guide.md')||'docs/Studio-guide.md'),'_blank','noopener')}
 // Help → Report a problem: a new GitHub issue with the version and system filled in. Nothing is sent until the person
 // submits it there, and nothing from their projects is included.
 async function reportProblem(){
@@ -1392,13 +1394,15 @@ if(!teamSession&&location.protocol==='http:')setTimeout(async()=>{
  let s
  try{s=await backgroundCall('status')}catch{return}
  if(!s.packaged)return
- const place={win32:'Start menu',darwin:'Applications'}[s.platform]||'applications menu',the=place==='Applications'?'':'the '
- menus.Settings.push([()=>s.inApps?'Check':'AppWindow',()=>s.inApps?'In '+the+place:'Add to '+place,async()=>{
-   try{s=await backgroundCall('apps',{on:!s.inApps});toast(s.inApps?'Sentinel Studio is in '+the+place+'.':'Sentinel Studio is no longer in '+the+place+'.')}catch(e){toast(e.message)}
+ const [added,add,now,gone,tip]=s.platform==='win32'?['In the Start menu','Add to Start menu','Sentinel Studio is in the Start menu.','Sentinel Studio is no longer in the Start menu.','Start Studio without its folder: Settings → Add to Start menu.']:
+   s.platform==='darwin'?['In Applications','Add to Applications','Sentinel Studio is in Applications.','Sentinel Studio is no longer in Applications.','Start Studio without its folder: Settings → Add to Applications.']:
+   ['In the applications menu','Add to applications menu','Sentinel Studio is in the applications menu.','Sentinel Studio is no longer in the applications menu.','Start Studio without its folder: Settings → Add to applications menu.']
+ menus.Settings.push([()=>s.inApps?'Check':'AppWindow',()=>s.inApps?added:add,async()=>{
+   try{s=await backgroundCall('apps',{on:!s.inApps});toast(s.inApps?now:gone)}catch(e){toast(e.message)}
  }])
  const first=Number(localStorage.getItem('studioFirstUse'))||Date.now()
  localStorage.setItem('studioFirstUse',first)
- if(!s.inApps&&Date.now()-first>3600e3&&!localStorage.getItem('studioAppsTip')){localStorage.setItem('studioAppsTip','1');toast('Start Studio without its folder: Settings → Add to '+place+'.')}
+ if(!s.inApps&&Date.now()-first>3600e3&&!localStorage.getItem('studioAppsTip')){localStorage.setItem('studioAppsTip','1');toast(tip)}
 },1500)
 // Settings → Keep Studio running. Studio is a program on this computer; this page only shows it. The program runs
 // in its launcher window, or in the background without one, until it is stopped. Closing the page never stops it.

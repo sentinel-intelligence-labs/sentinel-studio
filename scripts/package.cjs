@@ -20,7 +20,7 @@ const targets={
  'Linux-x64':{node:'linux-x64.tar.gz',sha:'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'},
  'Linux-arm64':{node:'linux-arm64.tar.gz',sha:'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',bin:'bin/node',launcher:'start-sentinel-studio.sh',format:'tar'}
 }
-const common=['package.json','server.js','scripts/studio-cli.cjs','README.md','README.zh-CN.md','docs/Studio-guide.md','docs/Studio-guide.zh-CN.md','examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE']
+const common=['package.json','server.js','scripts/studio-cli.cjs',...fs.readdirSync(root).filter(f=>/^README(\.[\w-]+)?\.md$/.test(f)),...fs.readdirSync(path.join(root,'docs')).filter(f=>/^Studio-guide(\.[\w-]+)?\.md$/.test(f)).map(f=>'docs/'+f),'examples/Studio-Guide.json','studio.config.example.json','LICENSE','NOTICE']
 const sha256=buf=>crypto.createHash('sha256').update(buf).digest('hex')
 
 // ---- archives ----
@@ -101,7 +101,7 @@ function appFiles(team){
 }
 // Where each file goes in the package: guides beside the README, the launcher and START HERE at the top.
 function placed(file){
- if(/^docs\/Studio-guide(\.zh-CN)?\.md$/.test(file)||file==='examples/Studio-Guide.json')return path.basename(file)
+ if(/^docs\/Studio-guide(\.[\w-]+)?\.md$/.test(file)||file==='examples/Studio-Guide.json')return path.basename(file)
  return file
 }
 async function build(edition,preview){
@@ -111,7 +111,7 @@ async function build(edition,preview){
  const add=(name,data,mode=0o644)=>entries.push({name:top+'/'+name,data,mode})
  for(const file of appFiles(team)){
    let data=fs.readFileSync(path.join(root,file))
-   if(/^README(\.zh-CN)?\.md$/.test(file))data=Buffer.from(data.toString('utf8').replaceAll('(docs/Studio-guide.','(Studio-guide.').replaceAll('(docs/Developer-guide.md','(https://github.com/sentinel-intelligence-labs/sentinel-studio/blob/main/docs/Developer-guide.md'))
+   if(/^README(\.[\w-]+)?\.md$/.test(file))data=Buffer.from(data.toString('utf8').replaceAll('(docs/Studio-guide.','(Studio-guide.').replaceAll('(docs/Developer-guide.md','(https://github.com/sentinel-intelligence-labs/sentinel-studio/blob/main/docs/Developer-guide.md'))
    add(placed(file),data)
  }
  if(t){

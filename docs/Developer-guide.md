@@ -278,21 +278,29 @@ Gallery templates are JSON files in [catalog/templates](../catalog/templates); [
 
 ## Add an interface language
 
-Each language is one file in [web/i18n](../web/i18n), named with its language code (`fr.json`, `pt-BR.json`). [en.json](../web/i18n/en.json) lists every English text: `chat` for the chat page people use, `studio` for Studio. A language file has the same two sections, with the translation as each value, and `language` set to the language's own name:
+Each language is one file in [web/i18n](../web/i18n), named with its language code (`fr.json`, `pt-BR.json`). [en.json](../web/i18n/en.json) lists every English text: `chat` for the chat page people use, `studio` for Studio, and `answers` for the lines Studio's own blocks write into an answer, such as a report's headings, the weather or a table's total. A language file has the same three sections, with the translation as each value, and `language` set to the language's own name:
 
 ```json
 {"language": "Français",
  "chat": {"New chat": "Nouvelle discussion", "Message {}": "Message à {}"},
- "studio": {"Close {} tab": "Fermer l’onglet {}"}}
+ "studio": {"Close {} tab": "Fermer l’onglet {}"},
+ "answers": {"{} rows": "{} lignes"}}
 ```
 
 - `node scripts/i18n.cjs new fr Français` starts `fr.json` from en.json with every translation empty. An empty or missing translation shows the English text, so a file can be finished bit by bit.
-- `{}` stands for a part that changes, such as a name or a number. Keep each one; write `{1}`, `{2}` to put them in another order.
+- `{}` stands for a part that changes, such as a name or a number, or for a link, code or bold words inside a sentence. Keep each one; write `{1}`, `{2}` to put them in another order.
+- To translate the guide too, add `docs/Studio-guide.fr.md` and give the entry `docs/Studio-guide.md` that path; **Help → Studio guide** then opens it. `README.fr.md` and `docs/Studio-guide.fr.md` go into the packages by themselves.
 - `node scripts/i18n.cjs` checks every file and says how much is translated; the tests run the same check. Restart Studio to load a new or changed file. It then appears under Settings → Language and in the chat page designer, and Automatic picks it for browsers set to that language.
 
-The page is translated as it is drawn ([runtime/i18n.js](../web/runtime/i18n.js)): text, placeholders, titles and screen reader labels whose English matches a key. Elements marked `translate="no"` keep their words: answers, messages, project and block names, and anything a person typed. Mark new places that show such content the same way. An option without a `value` keeps its English text as its value, so code that reads `select.value` is unaffected; compare shown text with `studioLanguage.english(text)`.
+A language needs no code: everything Studio says is in its file. Three rules keep it that way:
 
-When Studio's English changes, `node scripts/i18n-harvest.cjs` opens its main screens in Chrome (after `npm install`) and lists texts en.json lacks; `--add` adds them, and `--unused` lists en.json texts that neither appeared nor occur in the code. Replace names and numbers in what it added with `{}`, then run `node scripts/i18n.cjs update` to add the new texts to every language file and drop ones Studio no longer uses.
+- **Write whole sentences.** Other languages order their words differently, so never build a sentence from translated pieces. `Follow <a>SETUP.md</a> to start.` is one text, `Follow {} to start.`, and the link moves to where the translation puts it. Several sentences in one text are translated one by one when they have no entry together.
+- **Answers stay English until they are shown.** Blocks and built-in tools write English, which the next steps and saved tests read; the page and the chat apps translate a line only when all of it is in `answers`, so what a model or a person wrote keeps its words. Dates such as `Mon 28 Dec` follow the language without an entry.
+- **Add each new text to en.json.** The tests read the texts of the pages, messages, errors, chat apps and the library out of the code and fail when en.json lacks one, naming the file and line. Put it under `chat` when the chat page or a chat app shows it. What only a model reads, such as instructions, stays English.
+
+The page is translated as it is drawn ([runtime/i18n.js](../web/runtime/i18n.js)): text, placeholders, titles and screen reader labels whose English matches a key. Elements marked `translate="no"` keep their words: answers, messages, project and block names, and anything a person typed. Mark new places that show such content the same way. `ownWords` in [app.js](../web/app.js) also keeps the names, roles and texts of open projects, blocks and tools, so a block named Museum guide is not read as `{} guide`. An option without a `value` keeps its English text as its value, so code that reads `select.value` is unaffected; compare shown text with `studioLanguage.english(text)`.
+
+When Studio's English changes, `node scripts/i18n-harvest.cjs` opens its main screens in Chrome (after `npm install`) and lists texts en.json lacks, on screen or in messages; `--add` adds them, and `--unused` lists en.json texts that neither appeared nor occur in the code. Replace names and numbers in what it added with `{}`, then run `node scripts/i18n.cjs update` to add the new texts to every language file and drop ones Studio no longer uses.
 
 ## Add an on-device model
 

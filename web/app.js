@@ -60,6 +60,11 @@ function inlineSettings(g){
 workspace.projects.concat(workspace.closed).forEach(inlineSettings)
 delete workspace.expandModels
 let graph=workspace.projects[workspace.index]
+// Whether a text is a name, role or text someone gave a project, block or tool, which no language file translates.
+function ownWords(text){
+ const named=x=>x&&(x.name===text||x.role===text||x.label===text||x.value===text)
+ return [...workspace.projects,...workspace.closed].some(g=>named(g)||g.nodes?.some(named))||named(graph)||graph.nodes.some(named)||myTools().some(named)||(workspace.blocks||[]).some(named)
+}
 let selected=graph.nodes[0]?.id, undo=[], redo=[], view={x:0,y:0,z:1},drag,link,pan=false,timeout,mode='edit',busy=false
 const node=id=>graph.nodes.find(n=>n.id===id), config=n=>!['agent','input','output','note','decision','approval','function','action'].includes(n.type)
 const attached=id=>graph.edges.filter(e=>e[1]===id).map(e=>node(e[0])).filter(config)

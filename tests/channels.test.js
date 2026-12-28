@@ -59,6 +59,20 @@ test('the bot answers listed people, keeps their session, and asks them before a
   assert.equal(app.sent.at(-1).text,'Started a new conversation.')
 })
 
+test('answers and drafts read in the person\'s language, and a message to send shows as it goes out',async()=>{
+  const app=fakeApp(),{chatWords}=require('../web/runtime/channels'),words=chatWords('zh',[])
+  const text='2 for review · 1 matched'
+  const ask=async data=>data.message==='send'?{review:'r1',name:'Email',prompt:'Send this?',draft:text,action:'Email'}:data.message==='check'?{review:'r2',name:'Check',prompt:'Send this?',draft:text}:{answer:data.message==='empty'?'':text,session:'s'}
+  const bot=chatBot({...app.adapter,limit:4000,say:(e,t)=>words(t),words:(e,t)=>words.answer(t)},ask)
+  const reply=async t=>{await bot.receive({chat:9,user:'1',text:t});await bot.idle();return app.sent.at(-1).text}
+  assert.equal(await reply('hello'),'2 项待审核 · 1 项相符')
+  assert.match(await reply('check'),/2 项待审核 · 1 项相符/)
+  assert.match(await reply('/new'),/[\u4e00-\u9fff]/)
+  assert.match(await reply('send'),/2 for review · 1 matched/)
+  await reply('/new')
+  assert.equal(await reply('empty'),words('The agent gave no answer.'))
+})
+
 test('a Human approval step is approved, declined or answered with the person\'s own version',async()=>{
   const app=fakeApp(),asked=[]
   const ask=async data=>{asked.push(data);return data.review?{answer:data.approved?'Sent: '+(data.text||'draft'):'Stopped'}:{review:'r'+asked.length,name:'Check',prompt:'Send this?',draft:'Dear Sam'}}

@@ -47,15 +47,20 @@ function channelChunks(text,limit){
    out.push(rest.slice(0,cut).trim());rest=rest.slice(cut).trim()
  }
  if(rest)out.push(rest)
- return out.length?out:['(no answer)']
+ return out.length?out:[]
 }
 
+const channelWords=(adapter,e,text)=>adapter.say?adapter.say(e,text):text
+
 // The part every chat app shares. adapter: {kind,limit,send(e,text,buttons),typing?(e),done?(e,label),sendFile?(e,file)}.
+// adapter.say(e,text), when set, puts Studio's own words in the reader's language, and adapter.words(e,answer) the lines
+// Studio wrote itself in an answer; what a model wrote and names are sent as they are.
 // ask(data,overrides,who) runs one chat message the way the chat page does and returns its reply.
 // files(url) reads a file an autonomous agent shared; base is PUBLIC_URL, for links to files the app can't receive.
 function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
  const crypto=require('node:crypto')
- const kind=adapter.kind,title=channelKinds[kind].title
+ const kind=adapter.kind,title=channelKinds[kind].title,say=(e,text)=>channelWords(adapter,e,text)
+ const words=(e,answer)=>adapter.words?adapter.words(e,String(answer||'')):String(answer||'')
  const norm=u=>String(u||'').trim().toLowerCase().replace(/^@/,'').replace(kind==='whatsapp'?/\D/g:/$^/,'')
  const list=new Set(users.map(norm))
  // Only Telegram's @usernames belong to one person. Elsewhere people choose the name shown, so it proves nothing.
@@ -83,40 +88,40 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
  // The agent's question: its answers as buttons; a message the person writes while it waits answers it too.
  function question(e,request){
    const choices=(Array.isArray(request.choices)?request.choices:[]).slice(0,6).map(String)
-   return buttons(e,'question',{choices,chat:key(e),post:token=>adapter.send(e,String(request.command||'').slice(0,1500)+(choices.length>3?'\n\n'+choices.map((c,i)=>(i+1)+'. '+c).join('\n'):'')+(choices.length?'\n\nChoose an answer, or write your own.':''),choices.length?choices.map((c,i)=>({id:token+':'+i,label:c.slice(0,60)})):undefined)})
+   return buttons(e,'question',{choices,chat:key(e),post:token=>adapter.send(e,String(request.command||'').slice(0,1500)+(choices.length>3?'\n\n'+choices.map((c,i)=>(i+1)+'. '+c).join('\n'):'')+(choices.length?'\n\n'+say(e,'Choose an answer, or write your own.'):''),choices.length?choices.map((c,i)=>({id:token+':'+i,label:c.slice(0,60)})):undefined)})
  }
  // An approval in Ask mode: the person who sent the message chooses Allow or Deny.
  function approve(e,request){
    if(request?.shell==='question')return question(e,request)
-   if(request?.shell==='plan')return question(e,{...request,command:'Approve this plan before the agent acts outside its workspace?\n\n'+String(request.command||'')})
+   if(request?.shell==='plan')return question(e,{...request,command:say(e,'Approve this plan before the agent acts outside its workspace?')+'\n\n'+String(request.command||'')})
    // Like a step allowed for this conversation: allowed at once.
    const rule=(typeof createWorkflow==='function'?createWorkflow:require('./engine')).approvalKey(request)
    if(rule&&allowedHere.get(key(e))?.has(rule))return Promise.resolve(true)
    const what=String(request?.command||'').slice(0,1500)
    const label=request?.shell==='computer'?'The agent wants to use the screen, mouse and keyboard of the computer it runs on:':request?.shell==='browser'||/browser/i.test(request?.shell||'')?'The agent wants to do this in the browser:':request?.shell?'The agent wants to run this '+request.shell+' command:':'The agent wants to do this:'
-   return buttons(e,'approve',{rule,chat:key(e),post:token=>adapter.send(e,label+'\n\n'+what,[{id:token+':y',label:'Allow'},...(rule?[{id:token+':c',label:'Allow for this chat'}]:[]),{id:token+':n',label:'Deny'}])})
+   return buttons(e,'approve',{rule,chat:key(e),post:token=>adapter.send(e,say(e,label)+'\n\n'+what,[{id:token+':y',label:say(e,'Allow')},...(rule?[{id:token+':c',label:say(e,'Allow for this chat')}]:[]),{id:token+':n',label:say(e,'Deny')}])})
  }
  async function deliver(e,reply){
-   if(reply?.error)return adapter.send(e,reply.error)
+   if(reply?.error)return adapter.send(e,say(e,reply.error))
    if(reply?.review){
      // A Human approval step: Approve, Decline, or a reply with the person's own version.
      const token=crypto.randomBytes(8).toString('hex')
      remember(reviews,key(e),{id:reply.review,token})
      waiting.set(token,{type:'review',user:e.user,review:reply.review,finish:()=>waiting.delete(token)})
-     const head=(reply.name?reply.name+'\n':'')+(reply.prompt||'Review this before it continues.')
-     return adapter.send(e,channelText(head+'\n\n'+String(reply.draft||''),kind).slice(0,adapter.limit-200)+'\n\nApprove, Decline, or reply with your own version to use that instead.',[{id:token+':y',label:'Approve'},{id:token+':n',label:'Decline'}])
+     const head=(reply.name?reply.name+'\n':'')+(reply.prompt?say(e,reply.prompt):say(e,'Review this before it continues.'))
+     return adapter.send(e,channelText(head+'\n\n'+(reply.action?String(reply.draft||''):words(e,reply.draft)),kind).slice(0,adapter.limit-200)+'\n\n'+say(e,'Approve, Decline, or reply with your own version to use that instead.'),[{id:token+':y',label:say(e,'Approve')},{id:token+':n',label:say(e,'Decline')}])
    }
    if(reply?.session)remember(sessions,key(e),reply.session)
-   let text=String(reply?.answer||'')
+   let text=words(e,reply?.answer)||say(e,'The agent gave no answer.')
    // Files an autonomous agent shared: sent in the chat when the app can take them, otherwise linked from PUBLIC_URL.
    const shared=[]
    text=text.replace(/(!?)\[([^\]\n]+)\]\((\/(?:files|agent-files)\/[^)\s]+)\)/g,(m,bang,name,url)=>{
      const file=adapter.sendFile&&files?.(url)
      if(file){shared.push(file);return name}
-     return base?'['+name+']('+base.replace(/\/$/,'')+url+')':name+' (open the agent\'s chat page to download it)'
+     return base?'['+name+']('+base.replace(/\/$/,'')+url+')':say(e,name+' (open the agent\'s chat page to download it)')
    })
    for(const chunk of channelChunks(channelText(text,kind),adapter.limit))await adapter.send(e,chunk)
-   for(const f of shared.slice(0,10))await adapter.sendFile(e,f).catch(err=>adapter.send(e,'Could not send '+f.name+': '+err.message))
+   for(const f of shared.slice(0,10))await adapter.sendFile(e,f).catch(err=>adapter.send(e,say(e,'Could not send '+f.name+': '+err.message)))
  }
  async function run(e,data){
    let typing
@@ -133,26 +138,26 @@ function chatBot(adapter,ask,{users=[],files,base,greeting,report=()=>{}}={}){
  async function receive(e){
    if(e.button){
      const [token,choice]=String(e.button).split(':'),w=waiting.get(token)
-     if(!w){await adapter.done?.(e,'This is no longer waiting.');return}
-     if(w.user!==e.user){await adapter.done?.(e,'Only the person who sent the message can answer this.',true);return}
+     if(!w){await adapter.done?.(e,say(e,'This is no longer waiting.'));return}
+     if(w.user!==e.user){await adapter.done?.(e,say(e,'Only the person who sent the message can answer this.'),true);return}
      if(w.type==='question'){const c=w.choices?.[+choice];if(c==null)return;await adapter.done?.(e,c);return w.finish(c)}
-     if(choice==='c'&&w.rule){if(!allowedHere.has(w.chat))remember(allowedHere,w.chat,new Set());allowedHere.get(w.chat).add(w.rule);await adapter.done?.(e,'Allowed for this chat');return w.finish(true)}
+     if(choice==='c'&&w.rule){if(!allowedHere.has(w.chat))remember(allowedHere,w.chat,new Set());allowedHere.get(w.chat).add(w.rule);await adapter.done?.(e,say(e,'Allowed for this chat'));return w.finish(true)}
      const yes=choice==='y'
-     await adapter.done?.(e,w.type==='review'?(yes?'Approved':'Declined'):(yes?'Allowed':'Denied'))
+     await adapter.done?.(e,say(e,w.type==='review'?(yes?'Approved':'Declined'):(yes?'Allowed':'Denied')))
      if(w.type!=='review')return w.finish(yes)
      w.finish()
      reviews.delete(key(e))
      return queued(e,()=>run(e,{review:w.review,approved:yes}))
    }
-   if(!allowed(e))return adapter.send(e,'You can\'t use this agent yet. Ask its owner to add your '+channelKinds[kind].user+': '+e.user)
+   if(!allowed(e))return adapter.send(e,say(e,'You can\'t use this agent yet. Ask its owner to add your '+channelKinds[kind].user+': '+e.user))
    const text=String(e.text||'').trim()
-   if(/^\/start\b/i.test(text)&&!e.attachments?.length)return adapter.send(e,greeting||'Hi! Send a message to start.')
-   if(/^\/(new|reset)\b/i.test(text)){sessions.delete(key(e));reviews.delete(key(e));allowedHere.delete(key(e));return adapter.send(e,'Started a new conversation.')}
+   if(/^\/start\b/i.test(text)&&!e.attachments?.length)return adapter.send(e,greeting||say(e,'Hi! Send a message to start.'))
+   if(/^\/(new|reset)\b/i.test(text)){sessions.delete(key(e));reviews.delete(key(e));allowedHere.delete(key(e));return adapter.send(e,say(e,'Started a new conversation.'))}
    if(!text&&!e.attachments?.length)return
    // A message while the agent waits for this person's answer is that answer, not a new message in the queue.
    const asked=text&&[...waiting.values()].find(w=>w.type==='question'&&w.chat===key(e)&&w.user===e.user)
    if(asked)return asked.finish(/^\d$/.test(text)&&asked.choices[+text-1]||text.slice(0,2000))
-   if(text.length>20000)return adapter.send(e,'That message is too long. Send up to 20,000 characters.')
+   if(text.length>20000)return adapter.send(e,say(e,'That message is too long. Send up to 20,000 characters.'))
    return queued(e,()=>{
      const review=reviews.get(key(e))
      if(review&&text&&!e.attachments?.length){
@@ -220,11 +225,11 @@ function telegramBot(token,{fetch=globalThis.fetch,state,report}={}){
            offset=u.update_id+1
            state?.set({telegram:offset})
            const q=u.callback_query,m=u.message
-           if(q){if(q.data!=='-')receive({chat:q.message?.chat.id,thread:q.message?.message_thread_id,user:String(q.from.id),name:q.from.username,button:q.data,ref:{id:q.id,message:q.message?.message_id}});continue}
+           if(q){if(q.data!=='-')receive({chat:q.message?.chat.id,thread:q.message?.message_thread_id,user:String(q.from.id),name:q.from.username,lang:q.from.language_code,button:q.data,ref:{id:q.id,message:q.message?.message_id}});continue}
            if(!m||m.from?.is_bot)continue
-           const e={chat:m.chat.id,thread:m.is_topic_message?m.message_thread_id:undefined,user:String(m.from?.id),name:m.from?.username,text:String(m.text||m.caption||'').replace(new RegExp('@'+me.username+'\\b','gi'),'').trim()}
+           const e={chat:m.chat.id,thread:m.is_topic_message?m.message_thread_id:undefined,user:String(m.from?.id),name:m.from?.username,lang:m.from?.language_code,text:String(m.text||m.caption||'').replace(new RegExp('@'+me.username+'\\b','gi'),'').trim()}
            try{const a=await attachment(m);if(a)e.attachments=[a]}
-           catch(err){adapter.send(e,'Could not read the attached file: '+err.message).catch(()=>{});continue}
+           catch(err){adapter.send(e,channelWords(adapter,e,'Could not read the attached file: '+err.message)).catch(()=>{});continue}
            receive(e)
          }
        }catch(err){
@@ -291,7 +296,7 @@ function slackBot(botToken,appToken,{fetch=globalThis.fetch,WebSocket=globalThis
          if(!(direct||mention)||!once(ev.ts+'/'+ev.channel))return
          const e={chat:ev.channel,thread:mention?ev.thread_ts||ev.ts:ev.thread_ts,user:ev.user,text:String(ev.text||'').replace(/<@[A-Z0-9]+>\s*/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').trim()}
          try{const a=await attachments(ev.files);if(a.length)e.attachments=a}
-         catch(err){return adapter.send(e,'Could not read the attached file: '+err.message).catch(()=>{})}
+         catch(err){return adapter.send(e,channelWords(adapter,e,'Could not read the attached file: '+err.message)).catch(()=>{})}
          receive(e)
        }
        socket.onclose=()=>{if(!stopped)setTimeout(connect,wait).unref?.()}
@@ -319,7 +324,7 @@ function whatsappBot(env,{fetch=globalThis.fetch,report}={}){
    send:async(e,text,buttons)=>{
      if(!buttons)return send({to:e.chat,type:'text',text:{body:text}})
      // Buttons carry up to 1,024 characters; longer text goes first on its own.
-     if(text.length>1000){await send({to:e.chat,type:'text',text:{body:text.slice(0,4000)}});text='Choose:'}
+     if(text.length>1000){await send({to:e.chat,type:'text',text:{body:text.slice(0,4000)}});text=channelWords(adapter,e,'Choose:')}
      return send({to:e.chat,type:'interactive',interactive:{type:'button',body:{text},action:{buttons:buttons.slice(0,3).map(b=>({type:'reply',reply:{id:b.id,title:b.label.slice(0,20)}}))}}})
    },
    typing:e=>e.ref?.id?send({status:'read',message_id:e.ref.id,typing_indicator:{type:'text'}}):Promise.resolve(),typingEvery:20000,
@@ -364,7 +369,7 @@ function whatsappBot(env,{fetch=globalThis.fetch,report}={}){
          if(item){
            const ext=String(item.mime_type||'').split(';')[0].split('/')[1]||'bin'
            try{e.attachments=[{name:String(m.document?.filename||(m.audio?'voice.'+(ext==='mpeg'?'mp3':ext):m.type+'.'+ext)).slice(0,120),type:String(item.mime_type||'application/octet-stream').split(';')[0],data:await media(item)}]}
-           catch(err){return adapter.send(e,'Could not read the attached file: '+err.message).catch(()=>{})}
+           catch(err){return adapter.send(e,channelWords(adapter,e,'Could not read the attached file: '+err.message)).catch(()=>{})}
          }
          receive(e)
        })().catch(err=>report?.('WhatsApp',err))
@@ -439,7 +444,7 @@ function teamsBot(env,{fetch=globalThis.fetch,report}={}){
    e.text=String(a.text||'').replace(/<at>[^<]*<\/at>\s*/g,'').trim()
    ;(async()=>{
      try{const list=await attachments(a.attachments,a.serviceUrl);if(list.length)e.attachments=list}
-     catch(err){return adapter.send(e,'Could not read the attached file: '+err.message).catch(()=>{})}
+     catch(err){return adapter.send(e,channelWords(adapter,e,'Could not read the attached file: '+err.message)).catch(()=>{})}
      receive(e)
    })().catch(err=>report?.('Teams',err))
    return [200,{}]
@@ -451,9 +456,16 @@ function securityEqual(a,b){
  return !!b&&x.length===y.length&&require('node:crypto').timingSafeEqual(x,y)
 }
 
+// Studio's own chat texts in a language: a server package carries them as chatPageText, Studio reads its language files.
+function chatWords(language,preferred){
+ const i18n=typeof wordsFor==='function'?{wordsFor}:require('./i18n')
+ return i18n.wordsFor(typeof chatPageText==='object'?chatPageText:i18n.chatPageText,language,preferred)
+}
+
 // Starts the chat apps of a live agent. Returns {stop, webhook(kind,req,body)} for /bot/whatsapp and /bot/teams.
+// language is the chat page's; without one, Telegram messages follow the reader's app and the others are in English.
 // Errors go to report(title, error); the same error is reported once until another one happens.
-function startChannels(list,ask,{env={},state,files,base,greeting,report=()=>{},fetch=globalThis.fetch,WebSocket=globalThis.WebSocket,webhooks=true}={}){
+function startChannels(list,ask,{env={},state,files,base,greeting,language,report=()=>{},fetch=globalThis.fetch,WebSocket=globalThis.WebSocket,webhooks=true}={}){
  let last=''
  const tell=(title,err)=>{const text=title+': '+(err?.message||err);if(text===last)return;last=text;report(title,Error((typeof hideSecrets==='function'?hideSecrets:require('./security').hideSecrets)(String(err?.message||err))))}
  const stops=[],hooks={}
@@ -462,6 +474,9 @@ function startChannels(list,ask,{env={},state,files,base,greeting,report=()=>{},
    if(missing.length){tell(channelKinds[c.kind].title,Error('Set '+missing.join(', ')+' for '+channelKinds[c.kind].title+'.'));continue}
    const options={fetch,WebSocket,state,report:tell}
    const bot=c.kind==='telegram'?telegramBot(env.TELEGRAM_BOT_TOKEN,options):c.kind==='slack'?slackBot(env.SLACK_BOT_TOKEN,env.SLACK_APP_TOKEN,options):c.kind==='whatsapp'?whatsappBot(env,options):teamsBot(env,options)
+   const words=e=>chatWords(language,e.lang?[e.lang]:[])
+   bot.adapter.say=(e,text)=>words(e)(text)
+   bot.adapter.words=(e,answer)=>words(e).answer(answer)
    const core=chatBot(bot.adapter,ask,{users:c.users,files,base,greeting,report:tell})
    if(bot.start)stops.push(bot.start(core.receive))
    else if(webhooks)hooks[c.kind]=(req,body)=>bot.webhook(req,body,core.receive)
@@ -476,4 +491,4 @@ function channelState(file){
  try{data=JSON.parse(fs.readFileSync(file,'utf8'))}catch{}
  return {get:()=>data,set(patch){data={...data,...patch};try{fs.writeFileSync(file+'.tmp',JSON.stringify(data),{mode:0o600});fs.renameSync(file+'.tmp',file)}catch{}}}
 }
-if(typeof module!=='undefined')module.exports={channelKinds,checkChannels,channelRequirements,channelText,channelChunks,chatBot,telegramBot,slackBot,whatsappBot,teamsBot,startChannels,channelState}
+if(typeof module!=='undefined')module.exports={chatWords,channelKinds,checkChannels,channelRequirements,channelText,channelChunks,chatBot,telegramBot,slackBot,whatsappBot,teamsBot,startChannels,channelState}

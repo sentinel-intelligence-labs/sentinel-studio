@@ -44,6 +44,14 @@ test('chat memory survives a restart and transcripts record answers and ratings'
   assert.deepEqual([lines[2].turn,lines[2].rating,lines[2].note],[reply.turn,'down','Too short'])
 })
 
+test('a published Table tool keeps its table',async t=>{
+  const project={name:'Sales',nodes:[{id:'i',type:'input',name:'In'},{id:'a',type:'agent',name:'Agent',model:'Local search'},{id:'t',type:'tool',name:'Table',value:'Table',table:'Product,Units\nWidget,5\nWidget,7\nGadget,9'},{id:'o',type:'output',name:'Out'}],edges:[['i','a'],['t','a'],['a','o']]}
+  const dir=folder(require('../web/runtime/remote').deploymentSpec(project).project)
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const {call}=await start(t,dir)
+  assert.match((await (await call('/chat',{message:'total Units by Product'})).json()).answer,/Widget: 12/)
+})
+
 test('TRANSCRIPT_DAYS=0 records nothing and refuses feedback',async t=>{
   const dir=folder()
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
@@ -203,7 +211,7 @@ test('the chat widget takes the title of the chat page design',()=>{
   const {chatWidget}=require('../web/runtime/remote')
   const plain=chatWidget()
   assert.match(plain,/background:#3267ef;color:#fff/)
-  assert.match(plain,/script\.dataset\.title\|\|"Chat with us"/)
+  assert.match(plain,/script\.dataset\.title\|\|say\('Chat with us'\)/)
   const designed=chatWidget({title:'Acme "help"'})
   assert.match(designed,/script\.dataset\.title\|\|"Acme \\"help\\""/)
   assert.doesNotThrow(()=>new Function(designed))

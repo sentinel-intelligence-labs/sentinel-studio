@@ -29,6 +29,10 @@ function importedTool(name){
    tavilyAPI:'Web research',searchAPI:'Web research',serper:'Web research',duckduckgo:'Web research',exaSearch:'Web research',searXNG:'Web research',
    webBrowser:'Read web page',webScraperTool:'Read web page',requestsGet:'Read web page',arxiv:'Paper search'}[name]
 }
+// The note on the canvas. say puts a line in the language of the person importing.
+function importNote(source,notes,say=s=>s){
+ return say('Imported from '+source+'. Check these before you run it:')+'\n'+notes.map(s=>'- '+say(s)).join('\n')
+}
 function importBuilder(name,source){
  const nodes=[],edges=[],notes=[]
  const add=(type,data)=>{const n={id:crypto.randomUUID(),type,x:0,y:0,...data};nodes.push(n);return n}
@@ -41,8 +45,8 @@ function importBuilder(name,source){
    if(!input){input=add('input',{name:'Question',value:'Message'});const first=nodes.find(n=>flow.includes(n.type));link(input,first)}
    const output=add('output',{name:'Answer',value:'Answer'})
    for(const n of nodes)if(flow.includes(n.type)&&!edges.some(([a,b])=>a===n.id&&flow.concat('output').includes(nodes.find(m=>m.id===b)?.type)))link(n,output)
-   if(notes.length)add('note',{name:'Import notes',value:'Imported from '+source+'. Check these before you run it:\n'+[...new Set(notes)].map(s=>'- '+s).join('\n')})
-   return {project:{name:String(name||'Imported agent').slice(0,80),nodes,edges},notes:[...new Set(notes)]}
+   if(notes.length)add('note',{name:'Import notes',value:importNote(source,[...new Set(notes)])})
+   return {project:{name:String(name||'Imported agent').slice(0,80),nodes,edges},notes:[...new Set(notes)],source}
  }
  return {add,link,notes,finish,nodes,edges}
 }
@@ -172,7 +176,7 @@ function importFlowise(flow,name){
          b.notes.push(label+': '+(code.trim()?'its JavaScript uses Node.js packages or the network, which code steps cannot. Use a database, HTTP API or MCP tool, or a tool plugin, instead.':'it had no code.'))
        }else{
          studio.set(n.id,b.add('function',{name:label,value:'JavaScript',steps:[{op:'JavaScript',a:script}]}))
-         b.notes.push(label+': its JavaScript became a code step. Run preview to check it'+(/\$flow\.state|\$vars\./.test(code)?'; flow state and variables are empty in Studio':'')+'.')
+         b.notes.push(label+': its JavaScript became a code step. Run preview to check it.'+(/\$flow\.state|\$vars\./.test(code)?' Flow state and variables are empty in Studio.':''))
        }
      }else if(d.name==='httpAgentflow'){
        // The request becomes an HTTP API tool that an agent in the same place calls once.
@@ -183,18 +187,18 @@ function importFlowise(flow,name){
        const agent=b.add('agent',{name:label,role:'API call',instructions:'Call '+label+' once with the request and reply with its response.',toolMode:'All connected'})
        b.link(b.add('tool',tool),agent)
        studio.set(n.id,agent)
-       b.notes.push(label+': '+(url?'approve '+url.replace(/^https?:\/\/([^/?#]+).*$/,'$1')+' in Keys & connections':'enter the web address of its HTTP API tool')+
-         (['GET','POST'].includes(method)?'':'; Studio sends GET and POST, not '+method)+((importParse(i.headers)||[]).some(h=>h?.key)?'; save its headers, such as a key, as the tool’s credential':'')+'.')
+       b.notes.push(label+': '+(url?'approve '+url.replace(/^https?:\/\/([^/?#]+).*$/,'$1')+' in Keys & connections.':'enter the web address of its HTTP API tool.')+
+         (['GET','POST'].includes(method)?'':' Studio sends GET and POST, not '+method+'.')+((importParse(i.headers)||[]).some(h=>h?.key)?' Save its headers, such as a key, as the tool’s credential.':''))
      }else if(d.name==='toolAgentflow'){
        const tool=String(i.toolAgentflowSelectedTool||''),args=Object.fromEntries((importParse(i.toolInputArgs)||[]).map(a=>[a?.inputArgName,importedText(a?.inputArgValue)]))
        const value=/gmail|outlook|email|smtp/i.test(tool)?'Email':/slack/i.test(tool)?'Slack message':/teams/i.test(tool)?'Teams message':null
        if(value){
          const to=/^[^\s@{}<>]+@[^\s@{}<>]+\.[^\s@{}<>]+$/.test(args.to||'')?args.to:'',subject=/[{}\n]/.test(args.subject||'')?'':String(args.subject||'').slice(0,200)
          studio.set(n.id,b.add('action',{name:label,value,credential:'',confirm:true,...(value==='Email'?{to,subject}:{})}))
-         b.notes.push(label+': choose the connection it sends with'+(value==='Email'&&!to?', the recipient':'')+(value==='Email'&&!subject?' and the subject':'')+'. It sends the previous step’s answer and asks before sending.')
+         b.notes.push(label+': choose the connection it sends with.'+(value==='Email'&&!to?' Add the recipient.':'')+(value==='Email'&&!subject?' Add the subject.':'')+' It sends the previous step’s answer and asks before sending.')
        }else{
          studio.set(n.id,null)
-         b.notes.push(label+': connect the '+(tool||'tool')+' tool to an agent instead.')
+         b.notes.push(label+': connect the tool'+(tool?' '+tool:'')+' to an agent instead.')
        }
      }else if(d.name==='retrieverAgentflow'){
        studio.set(n.id,null)
@@ -219,8 +223,9 @@ function importFlowise(flow,name){
        }})
      }else{
        studio.set(n.id,null)
-       b.notes.push(label+': '+({loopAgentflow:'Studio runs each step once, so the loop back to '+String(importParse(i.loopBackToNode)||'').replace(/^[^-]*-/,'')+' was left out.',
-         executeFlowAgentflow:'import that flow too and add it as a Workflow tool.',iterationAgentflow:'it had no steps to repeat.'}[d.name]||'this '+(d.type||d.name)+' step has no Studio equivalent and was left out.'))
+       b.notes.push(d.name==='loopAgentflow'?label+': Studio runs each step once, so the loop back to '+String(importParse(i.loopBackToNode)||'').replace(/^[^-]*-/,'')+' was left out.':
+         d.name==='executeFlowAgentflow'?label+': import that flow too and add it as a Workflow tool.':
+         d.name==='iterationAgentflow'?label+': it had no steps to repeat.':label+': this '+(d.type||d.name)+' step has no Studio equivalent and was left out.')
      }
    }
  }else{
@@ -407,4 +412,4 @@ function importWorkflow(text,fallbackName){
  if(/from\s+agents\s+import|@openai\/agents|\bAgent\s*\(/.test(t))return [importAgentsCode(t)]
  throw Error('Choose a Flowise export (.json), or the Agents SDK code Agent Builder exported (.py or .ts).')
 }
-if(typeof module!=='undefined')module.exports={importWorkflow,importFlowise,importAgentsCode,importedText,importedString,importedModel}
+if(typeof module!=='undefined')module.exports={importWorkflow,importNote,importFlowise,importAgentsCode,importedText,importedString,importedModel}

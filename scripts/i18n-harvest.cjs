@@ -3,11 +3,12 @@
 //                      node scripts/i18n-harvest.cjs --unused  also list texts in en.json nothing shows any more
 //                      node scripts/i18n-harvest.cjs --add  also add them to en.json, then run node scripts/i18n.cjs update
 // It starts Studio with an empty data folder, opens its main screens in Chrome and collects every text, placeholder,
-// title and label it draws, and the fixed texts of toast('…') messages in web/*.js. Review what --add wrote: replace names and numbers with {} ("Close Sales tab" → "Close {} tab")
+// title and label it draws, and the messages in the code. A sentence with a link, code or bold words in it is listed as
+// one text with {} for each of them. Review what --add wrote: replace names and numbers with {} ("Close Sales tab" → "Close {} tab")
 // and remove texts that are examples rather than Studio's own words.
 const {spawn}=require('node:child_process'),{once}=require('node:events')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
-const {textTranslator}=require('../web/runtime/i18n')
+const {textTranslator}=require('../web/runtime/i18n'),{missing}=require('./i18n.cjs')
 const enFile=path.join(__dirname,'..','web','i18n','en.json')
 
 async function walk(url){
@@ -18,8 +19,16 @@ async function walk(url){
  const found=new Set()
  const grab=async()=>{for(const s of await page.evaluate(()=>{
    const out=[],skip=el=>!el||el.closest('script,style,svg,textarea,[translate="no"],pre,code,iframe')
+   // As translatePage reads them: an element that mixes text with these is one sentence.
+   const inline='a,b,strong,em,code,kbd',whole=new Set()
+   for(const el of new Set([...document.body.querySelectorAll(inline)].map(n=>n.parentElement))){
+     const kids=[...el.childNodes].filter(n=>n.nodeType===1&&n.localName!=='br'||n.nodeType===3&&n.nodeValue.trim()),inside=kids.filter(n=>n.nodeType===1)
+     if(skip(el)||inside.length===kids.length||!inside.every(n=>n.matches(inline)))continue
+     const t=kids.map(n=>n.nodeType===1?'{}':n.nodeValue).join('').replace(/\s+/g,' ').trim()
+     if(/[A-Za-z]{2}/.test(t.replaceAll('{}',''))){out.push(t);whole.add(el)}
+   }
    const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT)
-   for(let n;n=w.nextNode();){const t=n.nodeValue.replace(/\s+/g,' ').trim();if(/[A-Za-z]{2}/.test(t)&&!skip(n.parentElement))out.push(t)}
+   for(let n;n=w.nextNode();){const t=n.nodeValue.replace(/\s+/g,' ').trim();if(/[A-Za-z]{2}/.test(t)&&!skip(n.parentElement)&&!whole.has(n.parentElement))out.push(t)}
    for(const el of document.querySelectorAll('[placeholder],[title],[aria-label]'))for(const a of ['placeholder','title','aria-label']){const t=el.getAttribute(a)?.trim();if(t&&/[A-Za-z]{2}/.test(t)&&!skip(el))out.push(t)}
    return out}))found.add(s)}
  const step=async(fn,arg)=>{try{await page.evaluate(fn,arg);await page.waitForTimeout(400);await grab()}catch(e){console.error('Skipped a screen: '+e.message.split('\n')[0])}}
@@ -42,13 +51,6 @@ async function walk(url){
  await browser.close()
  return found
 }
-// Short messages (toasts) appear only for a moment, so their fixed texts are read from the source instead.
-function toastTexts(){
- const web=path.join(__dirname,'..','web'),out=new Set()
- for(const f of fs.readdirSync(web).filter(f=>f.endsWith('.js')))
-   for(const m of fs.readFileSync(path.join(web,f),'utf8').matchAll(/toast\('((?:[^'\\]|\\.)*)'\)/g))out.add(m[1].replace(/\\(.)/g,'$1'))
- return out
-}
 async function main(){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-i18n-'))
  // An empty releases folder, so Studio does not copy local deployments from an older data folder.
@@ -57,7 +59,7 @@ async function main(){
  const stopped=once(server,'exit')
  try{
    const [line]=await Promise.race([once(server.stdout,'data'),stopped.then(()=>{throw Error('Studio failed to start')})])
-   const found=new Set([...await walk(String(line).trim().split(' ').pop()),...toastTexts()])
+   const found=new Set([...await walk(String(line).trim().split(' ').pop()),...missing().map(m=>m.text)])
    const english=JSON.parse(fs.readFileSync(enFile,'utf8')),known=textTranslator({...english.studio,...english.chat})
    if(process.argv.includes('--unused'))unused(english,found)
    const parts=s=>known.whole(s)!=null?[]:s.includes(' · ')?s.split(' · '):[s]

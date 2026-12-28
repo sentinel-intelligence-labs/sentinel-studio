@@ -458,12 +458,12 @@ async function speakText({res,json,data,key,secret}){
 // The interface languages in web/i18n, as scripts for the page: languages.js names them and carries the chat page's
 // words (deploying writes them into each chat page); <code>.js carries Studio's words in one language.
 function languageScript({req,res,json}){
- const i18n=require('./web/runtime/i18n'),packs=i18n.languagePacks(),code=(req.url.match(/^\/i18n\/([\w-]+)\.js$/)||[])[1]
+ const i18n=require('./web/runtime/i18n'),packs=i18n.studioPacks(),code=(req.url.match(/^\/i18n\/([\w-]+)\.js$/)||[])[1]
  const send=text=>{res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Content-Security-Policy':security.pagePolicy,'Cache-Control':'no-cache'});res.end(text)}
  const data=v=>JSON.stringify(v).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')
  if(code==='languages')return send('var uiLanguages='+data(i18n.uiLanguages)+'\nvar chatPageText='+data(i18n.chatPageText)+'\n')
  if(!i18n.languageCode(code)||!packs[code])return json(404,{error:'Unknown language.'})
- return send('studioCatalog('+data(code)+','+data(packs[code].studio)+')\n')
+ return send('studioCatalog('+data(code)+','+data(packs[code])+')\n')
 }
 // SQL tools: the server holds the connection string, so a page only names the database.
 async function callDatabase({res,json,data,input,teamOrigin}){
@@ -495,9 +495,10 @@ async function callConnector({res,json,data,input,teamOrigin}){
 }
 // The browser returns here from Google or Microsoft after the person signs in.
 async function oauthCallback({req,res}){
+ const words=require('./web/runtime/i18n').studioWords(req.headers['accept-language'])
  const page=(ok,text)=>{
    res.writeHead(ok?200:400,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'",'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
-   res.end('<!doctype html><meta charset="utf-8"><title>Sentinel Studio</title><body style="font:16px system-ui;margin:15vh auto;max-width:34em;padding:0 1em"><h1 style="font-size:1.3em">'+(ok?'Connected':'Not connected')+'</h1><p>'+text.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c])+'</p>')
+   res.end('<!doctype html><html lang="'+words.code+'"><meta charset="utf-8"><title>Sentinel Studio</title><body style="font:16px system-ui;margin:15vh auto;max-width:34em;padding:0 1em"><h1 style="font-size:1.3em">'+words(ok?'Connected':'Not connected')+'</h1><p>'+words(text).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c])+'</p>')
  }
  if(!desktop)return page(false,'Accounts are connected in Studio on your computer.')
  await desktop.keys.ready

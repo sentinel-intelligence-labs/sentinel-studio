@@ -60,7 +60,7 @@ async function unzipFiles(blob,wanted=()=>true,maxBytes=512e6){
 // The files of a deployed agent's runtime.cjs, in the order Studio's page loads them. Each works alone in Node and
 // together in one script, as in the page; add a new runtime file here.
 const runtimeFiles=['runtime/security.js',...['weather','calculator','date-time','table','read-web-page','currency','index'].map(f=>'runtime/tools/'+f+'.js'),
- 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','mcp-auth','web-tools','schedules','imap','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/computer.js','runtime/pdf.js','runtime/workspace.js']
+ 'runtime/search.js','runtime/connectors.js','runtime/engine.js',...['attachments','providers','i18n','mcp-auth','web-tools','schedules','imap','triggers','channels','agent-server'].map(f=>'runtime/'+f+'.js'),'runtime/mcp-stdio.js','runtime/database.js','runtime/autonomy.js','runtime/shell.js','runtime/browser.js','runtime/computer.js','runtime/pdf.js','runtime/workspace.js']
 async function runtimeSources(){
  return Object.fromEntries(await Promise.all(runtimeFiles.map(async f=>{
    const res=await fetch(f,{cache:'no-store'})
@@ -91,6 +91,8 @@ function packageFiles(spec,origin,{testCases=[],prices={},pdfjs,runtime:sources=
      if(typeof sources[f]!=='string')throw Error('Studio could not read '+f+' for the agent runtime. Reload Studio and try again.')
      return '\n// ---- '+f+'\n'+sources[f]
    }).join('')+
+   // The words of the chat page's language, or of every language when it follows the reader.
+   '\nvar chatPageText='+JSON.stringify(typeof chatPageText!=='object'?{}:spec.project.page?.language?{[spec.project.page.language]:chatPageText[spec.project.page.language]||{}}:chatPageText)+
    '\nmodule.exports={createAgent,createAgentServer,installSandbox}\n'
  const server=`const {createAgentServer}=require('./runtime.cjs')
 const port=Number(process.env.PORT||8080)

@@ -18,7 +18,7 @@ test('actions ask before sending, send the edited text, and stop when declined',
  assert.equal(r.done,false)
  assert.equal(r.value.draft,'Draft update')
  assert.equal(r.value.action,'Slack message')
- assert.match(r.value.prompt,/Send this Slack\?/)
+ assert.match(r.value.prompt,/Send this Slack message\?/)
  assert.deepEqual(sent,[])
  r=await it.next({approved:true,text:'Edited update'})
  assert.equal(r.done,true)

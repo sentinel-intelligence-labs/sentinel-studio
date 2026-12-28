@@ -101,7 +101,7 @@ function queryTable(table,query){
  const anyOf=new Map()
  for(const f of filters)if(f.op==='=')anyOf.set(f.col,[...(anyOf.get(f.col)||[]),f])
  const rows=table.rows.filter(r=>filters.every(f=>f.op==='='?anyOf.get(f.col).some(g=>match(r,g)):match(r,f)))
- const where=filters.length?' where '+[...new Set(filters.map(f=>f.op==='='&&anyOf.get(f.col).length>1?table.columns[f.col]+' is '+anyOf.get(f.col).map(g=>g.value).join(' or '):table.columns[f.col]+' '+f.op+' '+f.value))].join(' and '):''
+ const condition=[...new Set(filters.map(f=>f.op==='='&&anyOf.get(f.col).length>1?table.columns[f.col]+' is '+anyOf.get(f.col).map(g=>g.value).join(' or '):table.columns[f.col]+' '+f.op+' '+f.value))].join(' and '),where=condition?' where '+condition:''
  if(!rows.length)return {answer:'No rows'+where+'.',result:null,missing:true}
  let col=findColumn(table,query.column||'')
  // A word shared by several number columns names them together: "hours" for Hours Jan, Hours Feb and Hours Mar.
@@ -165,7 +165,7 @@ function queryTable(table,query){
    return {answer:name+(col>=0?' '+table.columns[col]:'')+' by '+table.columns[group]+where+':\n'+out.map(([k,v,n])=>'- '+(k||'(blank)')+': '+tidy(v)+' ('+n+(n===1?' row)':' rows)')).join('\n'),result:out[0]?.[1]??null}
  }
  const values=numbers(rows),value=reduce(values)
- if(value===null)return ask('There are no numbers in '+(across?'those rows':table.columns[col])+where+'.')
+ if(value===null)return ask('There are no numbers in '+(across?'those rows':table.columns[col])+(condition?' where '+condition:'')+'.')
  // Which rows hold the lowest or highest value, since people usually ask "which product …".
  const holders=(op==='min'||op==='max')&&!across?rows.filter(r=>tableNumber(r[col])===value):[]
  const label=across?(family.length?'of '+family.map(i=>table.columns[i]).join(', '):'of the numbers in '+(rows.length===1?'that row':'those rows')):table.columns[col]

@@ -682,6 +682,29 @@ assert.deepEqual(await surface(),light)
 assert.equal(await p.evaluate(()=>localStorage.getItem('studio.theme')),null)
 await c('#modal .close')
 console.log('Appearance switches between dark and light')
+// In another language a sentence with a link in it is translated as one, and names people typed keep their words.
+{
+ const zh=await browser.newPage({locale:'zh-CN'});zh.on('pageerror',e=>errors.push('zh page: '+e.message))
+ await zh.goto(p.url());await zh.waitForFunction(()=>studioLanguage.code==='zh'&&typeof graph==='object')
+ const shown=await zh.evaluate(async()=>{
+   const box=document.createElement('p');box.innerHTML='Follow <a href="#">SETUP.md</a> to start Node or Docker and connect your HTTPS address.'
+   document.body.append(box);newProject({name:'Museum notes',nodes:[{...make('agent',0,0),name:'Museum guide'}],edges:[]})
+   await new Promise(r=>setTimeout(r,300))
+   const out={text:box.textContent,link:box.querySelector('a')?.textContent,name:document.querySelector('.nodeTop [data-edit=name]').textContent,want:studioLanguage.translate.entry('Follow {} to start Node or Docker and connect your HTTPS address.')};box.remove();return out})
+ assert.equal(shown.text,shown.want.replace('{}','SETUP.md'));assert.equal(shown.link,'SETUP.md');assert.equal(shown.name,'Museum guide')
+ // A draft reads in Chinese; approved unchanged it goes on as written, and a message to send shows as it goes out.
+ const draft=(action,edit)=>zh.evaluate(async([action,edit])=>{
+   const done=reviewDraft({prompt:'Check it',draft:'2 for review · 1 matched',...(action?{action}:{})},new AbortController().signal),box=document.getElementById('draft'),shown=box.value
+   if(edit)box.value=edit
+   document.getElementById('confirm').click()
+   return {shown,sent:(await done).text}
+ },[action,edit])
+ assert.deepEqual(await draft(),{shown:'2 项待审核 · 1 项相符',sent:'2 for review · 1 matched'})
+ assert.equal((await draft('','改过的')).sent,'改过的')
+ assert.equal((await draft('Email')).shown,'2 for review · 1 matched')
+ await zh.close()
+ console.log('Whole sentences are translated and typed names are kept')
+}
 if(errors.length)console.log("PAGE ERRORS",JSON.stringify(errors))
 assert.deepEqual(errors,[])
  console.log('All Studio browser checks passed.')

@@ -11,6 +11,6 @@ var studioLanguage=(function(){
 // Each catalog calls this with its strings.
 function studioCatalog(code,catalog){
  if(code!==studioLanguage.code)return
- var page=translatePage(catalog,document.documentElement)
+ var page=translatePage(catalog,document.documentElement,function(text){return typeof ownWords==='function'&&ownWords(text)})
  studioLanguage.english=page.english;studioLanguage.translate=page.translate
 }

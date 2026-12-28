@@ -8,9 +8,9 @@ const {channelKinds,startChannels,channelState}=require('../web/runtime/channels
 const {runFailure}=require('../web/runtime/agent-server')
 const {connectorServices}=require('../web/runtime/connectors')
 const {automationNotes}=require('../web/runtime/automations')
-// Plain-language names for settings a local agent needs from this computer.
-const needs={ANTHROPIC_API_KEY:'your Claude key in Models',GEMINI_API_KEY:'your Gemini key in Models',DEEPSEEK_API_KEY:'your DeepSeek key in Models',OPENROUTER_API_KEY:'your OpenRouter key in Models',OPENAI_API_KEY:'your OpenAI key in Models',HF_TOKEN:'your Hugging Face token in Models',
- TAVILY_API_KEY:'a Tavily key for web research',TELEGRAM_BOT_TOKEN:'your Telegram bot token in Keys & connections → Services',SLACK_BOT_TOKEN:'your Slack bot token in Keys & connections → Services',SLACK_APP_TOKEN:'your Slack app token in Keys & connections → Services',STUDIO_HTTP_HOSTS:'approved API hosts in Connections',STUDIO_MCP_URL:'an MCP server (set STUDIO_MCP_URL)',STUDIO_MCP_TOOLS:'approved MCP tools (set STUDIO_MCP_TOOLS)'}
+// What to do for each setting a local agent needs from this computer, as whole sentences so each can be translated.
+const needs={ANTHROPIC_API_KEY:'Add your Claude key in Models.',GEMINI_API_KEY:'Add your Gemini key in Models.',DEEPSEEK_API_KEY:'Add your DeepSeek key in Models.',OPENROUTER_API_KEY:'Add your OpenRouter key in Models.',OPENAI_API_KEY:'Add your OpenAI key in Models.',HF_TOKEN:'Add your Hugging Face token in Models.',
+ TAVILY_API_KEY:'Add a Tavily key for web research.',TELEGRAM_BOT_TOKEN:'Add your Telegram bot token in Keys & connections → Services.',SLACK_BOT_TOKEN:'Add your Slack bot token in Keys & connections → Services.',SLACK_APP_TOKEN:'Add your Slack app token in Keys & connections → Services.',STUDIO_HTTP_HOSTS:'Approve the API hosts in Keys & connections.',STUDIO_MCP_URL:'Add an MCP server (set STUDIO_MCP_URL).',STUDIO_MCP_TOOLS:'Approve the MCP tools (set STUDIO_MCP_TOOLS).'}
 // env() returns this computer's settings and remembered keys. Without it, only installed models and offline tools run.
 // workspaces() returns Studio's agent workspaces and code sandbox, for autonomous agents.
 module.exports=function releases(device,root=path.join(__dirname,'..','studio-data','releases'),env,onShare,workspaces){
@@ -68,7 +68,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(hosted.length)throw Error(hosted.map(c=>channelKinds[c.kind].title).join(' and ')+' send messages to a public HTTPS address. Deploy the agent to a server for '+(hosted.length>1?'them':'it')+', or remove '+(hosted.length>1?'them':'it')+' in Deployments → Automations.')
    // Studio runs local models, Whisper, Z-Image and search by meaning itself.
    const missing=spec.requirements.filter(k=>!localServices.includes(k)&&!settings[k]&&!(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)&&settings[k.replace(/_URL$/,'_COMMAND')]))
-   if(env&&missing.length)throw Error('Add '+missing.map(k=>needs[k]||(/^WATCH_\w+_IMAP$/.test(k)?'the mailbox password in Deployments → Automations':null)||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'the '+k.slice(18,-4)+' MCP server in Connections':k.replace(/^STUDIO_HTTP_KEY_/,'the ')+(k.startsWith('STUDIO_HTTP_KEY_')?' connection secret in Connections':''))).join(', ')+' first. Remember keys on this computer so the agent can use them.')
+   if(env&&missing.length)throw Error(missing.map(k=>needs[k]||(/^WATCH_\w+_IMAP$/.test(k)?'Add the mailbox password in Deployments → Automations.':null)||(/^STUDIO_MCP_SERVER_\w+_URL$/.test(k)?'Add the MCP server '+k.slice(18,-4)+' in Keys & connections.':k.startsWith('STUDIO_HTTP_KEY_')?'Add the connection secret '+k.slice(16)+' in Keys & connections.':'Set '+k+'.')).join(' ')+' Remember keys on this computer so the agent can use them.')
    if(!env&&(spec.requirements.some(k=>!localServices.includes(k))||spec.project.nodes.some(n=>n.type==='tool'&&!['Table lookup','Case check','CSV profile','Custom tool','News search','Paper search','Web research'].includes(n.value))))throw Error('This computer supports installed models, offline tools and public news and paper searches. Choose a server for other network tools or hosted models.')
    if(spec.project.nodes.some(n=>n.steps?.some(s=>['Python','JavaScript'].includes(s.op)))&&!require('./functions.cjs').ready())throw Error('Install the function runtimes before publishing.')
    // The local engine reports its models asynchronously.
@@ -170,7 +170,7 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    if(project.channels?.length)Promise.resolve(env?env():{}).then(settings=>{
      if(ended)return
      const files=url=>{const [, , run,...rest]=url.split('/');try{return workspaces?.().read(run,rest.map(decodeURIComponent).join('/'))}catch{return null}}
-     stops.push(startChannels(project.channels,(data,overrides,who)=>chat(id,data,overrides,who),{env:settings,state:channelState(path.join(root,id+'.channels')),files,greeting:project.page?.greeting,webhooks:false,
+     stops.push(startChannels(project.channels,(data,overrides,who)=>chat(id,data,overrides,who),{env:settings,state:channelState(path.join(root,id+'.channels')),files,greeting:project.page?.greeting,language:project.page?.language,webhooks:false,
        report:(t,e)=>record(id,{date:new Date().toISOString(),source:t,error:e.message})}).stop)
    }).catch(e=>record(id,{date:new Date().toISOString(),source:'Chat apps',error:e.message}))
  }

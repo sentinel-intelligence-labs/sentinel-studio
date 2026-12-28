@@ -5,7 +5,7 @@ function webExample(g){
  if(ordinary&&g.nodes.some(n=>n.type==='tool'&&n.value==='Weather'))return 'What is the weather in Bristol today?'
  return ordinary&&g.nodes.some(n=>n.type==='tool'&&n.value==='Web research')?'How do solar panels work?':''
 }
-const sample=()=>webExample(graph)||graph.sample||(graph.nodes.some(n=>n.type==='knowledge'&&n.value.includes('Sentinel Studio'))?'How do I build an agent?':'What can you help me with?')
+const sample=()=>webExample(graph)||graph.sample||(graph.nodes.some(n=>n.type==='knowledge'&&n.value.includes('Sentinel Studio'))?'How do I build an agent?':studioLanguage.translate.entry?.('What can you help me with?')||'What can you help me with?')
 const plan=()=>createWorkflow(graph).plan()
 // Each test run shows its activity in the chat, like a coding agent: one line per workflow step or tool call,
 // filled in live and folded to a summary when the answer arrives. Details load only when a line is opened.
@@ -232,7 +232,7 @@ function refreshActivity(){
 }
 function researchAnswer(answer){
  const split=answer.lastIndexOf('\n\n## Sources\n\n')
- if(split<0)return esc(answer)
+ if(split<0)return esc(answerWords(answer))
  const parts=answer.slice(split).trim().split('\n\n').slice(1)
  const links=new Map()
  const items=parts.slice(1).map(part=>{
@@ -245,8 +245,8 @@ function researchAnswer(answer){
      return '<li>'+links.get(m[1])+esc(m[2])+'</a></li>'
    }catch{return esc(part)}
  }).join('')
- const body=esc(answer.slice(0,split)).replace(/^#{1,3} (.+)$/gm,'<strong class="subhead">$1</strong>').replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/\[(\d+)\]/g,(s,i)=>links.has(i)?links.get(i)+s+'</a>':s)
- return body+'<details><summary>Sources · '+esc(parts[0])+'</summary><ol>'+items+'</ol></details>'
+ const body=esc(answerWords(answer.slice(0,split))).replace(/^#{1,3} (.+)$/gm,'<strong class="subhead">$1</strong>').replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/\[(\d+)\]/g,(s,i)=>links.has(i)?links.get(i)+s+'</a>':s)
+ return body+'<details><summary>'+esc(answerWords('Sources'))+' · '+esc(answerWords(parts[0]))+'</summary><ol>'+items+'</ol></details>'
 }
 // Common Markdown in model answers, applied after escaping: headings, bold, inline code, bullets and tables.
 function chatMarkdown(html){
@@ -261,22 +261,25 @@ function chatMarkdown(html){
    .replace(/`([^`\n]+)`/g,'<code>$1</code>')
    .replace(/^([ \t]*)[-*][ \t]+(?=\S)/gm,'$1• ')
 }
+// What Studio wrote itself in an answer, such as "No matching row.", is translated; any other words stay.
+const answerWords=s=>studioLanguage.translate.answer?.(s)??s
 function chatText(s){
+ s=answerWords(s)
  // An autonomous agent's sources show as numbered links under its answer, as on the deployed chat page.
  const {text,sources}=answerSources(s)
  const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return u}}
  // The site names each source; when one site gives several, their page titles tell them apart.
  const label=x=>sources.filter(y=>host(y.url)===host(x.url)).length>1?x.title:host(x.url)
- return answerParts(text).map(p=>p.chart?chartSvg(p.chart):chatLines(p.text)).join('')+
+ return answerParts(text).map(p=>p.chart?chartSvg(p.chart,studioLanguage.translate):chatLines(p.text)).join('')+
    (sources.length?'<div class="answerSources">'+sources.map((x,i)=>'<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer" title="'+esc(x.title+'\n'+x.url)+'"><span>'+(i+1)+'</span><em>'+esc(label(x))+'</em></a>').join('')+'</div>':'')
 }
 function chatLines(s){
  return chatMarkdown(esc(s)).replace(/^Download · (.+?) → (\/agent-files\/[a-f0-9]{32}\/[^\s<>"']+)$/gm,
    // Charts and other images also show in the answer.
    (line,label,link)=>(/\.(png|jpe?g|gif|webp|svg)$/i.test(link)?'<img class="chartPreview" src="'+link+'" alt="'+label+'" loading="lazy">':/\.mp4$/i.test(link)?'<video class="chartPreview" src="'+link+'" controls playsinline preload="metadata"></video>':'')+'<a class="download" href="'+link+'" download>'+icon('Download',14)+' '+label+'</a>').replace(/^https:\/\/news\.google\.com\/(?:rss\/)?articles\/[^\s<>"']+$/gm,
-   link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">Read article</a>')
+   link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">'+esc(answerWords('Read article'))+'</a>')
    .replace(/^https:\/\/en\.wikipedia\.org\/wiki\/[^\s<>"']+$/gm,
-   link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">Read on Wikipedia</a>')
+   link=>'<a href="'+link+'" target="_blank" rel="noopener noreferrer">'+esc(answerWords('Read on Wikipedia'))+'</a>')
 }
 // One answer read aloud at a time: the device's voices, or OpenAI speech through the Studio server.
 let speaking=null
@@ -287,7 +290,7 @@ function stopReading(){
 }
 async function readAloud(answer,button){
  const again=button.classList.contains('on');stopReading();if(again)return
- const speech=speechSettings(graph),words=speakableText(answer)
+ const speech=speechSettings(graph),words=speakableText(answerWords(answer))
  if(!speech||!words)return
  button.classList.add('on');button.innerHTML=icon('Square',14)+'Stop'
  const done=()=>{if(button.classList.contains('on')){button.classList.remove('on');button.innerHTML=icon('Volume2',14)+'Read aloud'}}
@@ -807,7 +810,7 @@ async function requestAutonomous(n,payload,signal,{activity=()=>{},spend,counts,
      else if(e.type==='changes'&&changes&&!e.branch)changes(e.files)
      else if(e.type==='changes')continue
      else if(e.type==='plan')say('Plan · '+e.steps.map(s=>(s.status==='done'?'✓ ':s.status==='in_progress'?'→ ':'')+s.title).join(' · ').slice(0,300))
-     else if(e.type==='specialist')say(e.name+' '+e.status+' - '+e.detail.slice(0,100))
+     else if(e.type==='specialist')say(e.name+' '+({Started:'started',Completed:'completed',Limited:'reached its limit'}[e.status]||'failed')+' · '+e.detail.slice(0,100))
      else if(e.type==='note')say(e.text.slice(0,160))
      else if(e.type==='file')activity(n,'Shared · '+e.file.name,e.branch?undefined:e.file.url)
    }
@@ -1109,11 +1112,12 @@ async function generateAnswer(request,event,signal,stream=false,meter){
 }
 function reviewDraft(review,signal){
  return new Promise(resolve=>{
-   const modal=$('modal')
-   dialog(review.action?'Confirm before sending':'Review before continuing','<p>'+esc(review.prompt)+'</p>'+(review.action?'<p class="hint">Declining sends nothing and stops the run.</p>':'')+'<label class="field">'+(review.action?'Message':'Draft')+'<small>Edit it if needed.</small><textarea id="draft" rows="9" maxlength="250000">'+esc(review.draft)+'</textarea></label><p id="draftError" role="alert"></p>',review.action?'Send':'Approve and continue',()=>{
+   const modal=$('modal'),shown=review.action?review.draft:answerWords(review.draft)
+   dialog(review.action?'Confirm before sending':'Review before continuing','<p>'+esc(review.prompt)+'</p>'+(review.action?'<p class="hint">Declining sends nothing and stops the run.</p>':'')+'<label class="field">'+(review.action?'Message':'Draft')+'<small>Edit it if needed.</small><textarea id="draft" rows="9" maxlength="250000">'+esc(shown)+'</textarea></label><p id="draftError" role="alert"></p>',review.action?'Send':'Approve and continue',()=>{
      const text=$('draft').value.trim()
      if(!text){$('draftError').textContent='Enter a draft or decline.';return false}
-     finish({approved:true,text})
+     // Approved unchanged, a draft goes on as the agent wrote it, not in the words shown here.
+     finish({approved:true,text:text===shown.trim()?review.draft:text})
    })
    $('cancel').textContent=review.action?'Don’t send and stop':'Decline and stop'
    const decline=()=>finish({approved:false})

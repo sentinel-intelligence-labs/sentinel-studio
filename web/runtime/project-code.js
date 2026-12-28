@@ -86,10 +86,10 @@ function codeToProject(text,previous,{defaults=()=>({}),keys=new Map(),newId=()=
    const known=byKey.get(key)
    ids.set(key,known&&before.has(known)?known:newId())
  }
- const ref=(key,owner,what)=>{
+ const ref=(key,owner,told)=>{
    const list=key==null?[]:Array.isArray(key)?key:[key]
    return list.map(k=>{
-     if(!ids.has(String(k)))throw codeError(owner+' '+what+' “'+k+'”, which is not a step.',where(owner))
+     if(!ids.has(String(k)))throw codeError(told(k),where(owner))
      return ids.get(String(k))
    })
  }
@@ -102,10 +102,10 @@ function codeToProject(text,previous,{defaults=()=>({}),keys=new Map(),newId=()=
    const base=defaults(type)||{},node={id,type,...structuredClone(base),...fields}
    for(const k of Object.keys(fields))if(typeof base[k]==='string'&&['number','boolean'].includes(typeof node[k]))node[k]=String(node[k])
    for(const k of codeLayoutFields())if(old&&old.type===type&&old[k]!==undefined)node[k]=old[k]
-   if(Array.isArray(node.bindings))node.bindings=node.bindings.map(b=>({...b,from:ref(b?.from,key,'reads from')[0]}))
-   if(Array.isArray(node.rules))node.rules=node.rules.map(r=>({...r,target:r?.target==null?r?.target:ref(r.target,key,'routes to')[0]}))
+   if(Array.isArray(node.bindings))node.bindings=node.bindings.map(b=>({...b,from:ref(b?.from,key,k=>key+' reads from “'+k+'”, which is not a step.')[0]}))
+   if(Array.isArray(node.rules))node.rules=node.rules.map(r=>({...r,target:r?.target==null?r?.target:ref(r.target,key,k=>key+' routes to “'+k+'”, which is not a step.')[0]}))
    nodes.push(node)
-   for(const [list,what] of [[uses,'uses'],[from,'takes input from']])for(const source of ref(list,key,what)){
+   for(const [list,told] of [[uses,k=>key+' uses “'+k+'”, which is not a step.'],[from,k=>key+' takes input from “'+k+'”, which is not a step.']])for(const source of ref(list,key,told)){
      if(source===id)throw codeError(key+' cannot take input from itself.',where(key))
      if(!edges.some(([a,b])=>a===source&&b===id))edges.push([source,id])
    }

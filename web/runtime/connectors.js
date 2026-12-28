@@ -152,7 +152,7 @@ async function call(access,service,path,{method='GET',body,headers={},raw=false,
 }
 const fit=text=>{const s=String(text||'').trim();return s.length>connectorLimit?s.slice(0,connectorLimit)+'\n\n[Cut to '+connectorLimit.toLocaleString('en-US')+' characters.]':s}
 const clean=v=>String(v??'').replace(/[\r\t]+/g,' ').trim()
-const need=(args,key,label)=>{const v=clean(args[key]);if(!v)throw oops('Give '+(label||key)+'.');return v}
+const need=(args,key,ask)=>{const v=clean(args[key]);if(!v)throw oops(ask);return v}
 function htmlText(html){
  if(typeof htmlDocumentText==='function')return htmlDocumentText(String(html||''))
  return String(html||'').replace(/<(script|style)[\s\S]*?<\/\1>/gi,'').replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr)>/gi,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\n{3,}/g,'\n\n').trim()
@@ -192,7 +192,7 @@ const mimeWord=s=>/^[\x20-\x7e]*$/.test(s)?s:'=?UTF-8?B?'+Buffer.from(s,'utf8').
 async function google(op,args,access,signal){
  const o={signal}
  if(op==='drive_search'){
-   const q="fullText contains '"+qEscape(need(args,'query','words to search for'))+"' and trashed=false"
+   const q="fullText contains '"+qEscape(need(args,'query','Give words to search for.'))+"' and trashed=false"
    const data=await call(access,'google','/drive/v3/files?'+new URLSearchParams({q,pageSize:'10',fields:'files(id,name,mimeType,modifiedTime,webViewLink,owners(displayName))',supportsAllDrives:'true',includeItemsFromAllDrives:'true',corpora:'allDrives'}),o)
    if(!data.files?.length)return 'No Google Drive files match.'
    return data.files.map((f,i)=>(i+1)+'. '+f.name+' · '+f.mimeType.replace('application/vnd.google-apps.','Google ')+' · changed '+String(f.modifiedTime||'').slice(0,10)+(f.owners?.[0]?' · '+f.owners[0].displayName:'')+'\n   ID '+f.id+' · '+f.webViewLink).join('\n')
@@ -211,19 +211,19 @@ async function google(op,args,access,signal){
    return fit(meta.name+' ('+meta.webViewLink+')\n\n'+text)
  }
  if(op==='gmail_search'){
-   const list=await call(access,'google','/gmail/v1/users/me/messages?'+new URLSearchParams({q:need(args,'query','a Gmail search'),maxResults:'10'}),o)
+   const list=await call(access,'google','/gmail/v1/users/me/messages?'+new URLSearchParams({q:need(args,'query','Give a Gmail search.'),maxResults:'10'}),o)
    if(!list.messages?.length)return 'No Gmail messages match.'
    const found=await Promise.all(list.messages.map(m=>call(access,'google','/gmail/v1/users/me/messages/'+m.id+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date',o)))
    return found.map((m,i)=>(i+1)+'. '+header(m,'Subject')+'\n   From '+header(m,'From')+' · '+header(m,'Date')+'\n   '+clean(m.snippet)+'\n   ID '+m.id).join('\n')
  }
  if(op==='gmail_read'){
-   const id=need(args,'id','the message ID')
+   const id=need(args,'id','Give the message ID.')
    if(!/^[\w-]{6,64}$/.test(id))throw oops('Give the message ID from Gmail search.')
    const m=await call(access,'google','/gmail/v1/users/me/messages/'+id+'?format=full',o)
    return fit(['From: '+header(m,'From'),'To: '+header(m,'To'),header(m,'Cc')&&'Cc: '+header(m,'Cc'),'Date: '+header(m,'Date'),'Subject: '+header(m,'Subject')].filter(Boolean).join('\n')+'\n\n'+(gmailBody(m.payload)||clean(m.snippet)))
  }
  if(op==='gmail_draft'){
-   const to=addresses(args.to),subject=need(args,'subject','a subject').replace(/[\r\n]+/g,' '),body=String(args.body||'')
+   const to=addresses(args.to),subject=need(args,'subject','Give a subject.').replace(/[\r\n]+/g,' '),body=String(args.body||'')
    const raw=['To: '+to.join(', '),'Subject: '+mimeWord(subject),'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',Buffer.from(body,'utf8').toString('base64')].join('\r\n')
    const d=await call(access,'google','/gmail/v1/users/me/drafts',{...o,method:'POST',body:{message:{raw:b64url(raw)}}})
    return 'Saved a Gmail draft to '+to.join(', ')+' ("'+subject+'"). It has not been sent. Draft ID '+d.id+'.'
@@ -242,7 +242,7 @@ const who=r=>r?.emailAddress?(r.emailAddress.name?r.emailAddress.name+' <'+r.ema
 async function microsoft(op,args,access,signal){
  const o={signal}
  if(op==='files_search'){
-   const words=need(args,'query','words to search for')
+   const words=need(args,'query','Give words to search for.')
    let hits
    try{
      const data=await call(access,'microsoft','/search/query',{...o,method:'POST',body:{requests:[{entityTypes:['driveItem'],query:{queryString:words},from:0,size:10}]}})
@@ -265,19 +265,19 @@ async function microsoft(op,args,access,signal){
    return fit(meta.name+' ('+meta.webUrl+')\n\n'+await fileText(meta.name,meta.file?.mimeType,Buffer.from(await res.arrayBuffer())))
  }
  if(op==='mail_search'){
-   const q=need(args,'query','words to search for').replace(/"/g,'')
+   const q=need(args,'query','Give words to search for.').replace(/"/g,'')
    const data=await call(access,'microsoft','/me/messages?'+new URLSearchParams({$search:'"'+q+'"',$top:'10',$select:'id,subject,from,receivedDateTime,bodyPreview'}),o)
    if(!data.value?.length)return 'No Outlook messages match.'
    return data.value.map((m,i)=>(i+1)+'. '+m.subject+'\n   From '+who(m.from)+' · '+String(m.receivedDateTime||'').slice(0,16).replace('T',' ')+'\n   '+clean(m.bodyPreview).slice(0,200)+'\n   ID '+m.id).join('\n')
  }
  if(op==='mail_read'){
-   const id=need(args,'id','the message ID')
+   const id=need(args,'id','Give the message ID.')
    if(!/^[\w=+\/-]{10,400}$/.test(id))throw oops('Give the message ID from Outlook search.')
    const m=await call(access,'microsoft','/me/messages/'+encodeURIComponent(id)+'?$select=subject,from,toRecipients,ccRecipients,receivedDateTime,body',{...o,headers:{Prefer:'outlook.body-content-type="text"'}})
    return fit(['From: '+who(m.from),'To: '+(m.toRecipients||[]).map(who).join(', '),m.ccRecipients?.length&&'Cc: '+m.ccRecipients.map(who).join(', '),'Date: '+m.receivedDateTime,'Subject: '+m.subject].filter(Boolean).join('\n')+'\n\n'+(m.body?.contentType==='html'?htmlText(m.body.content):String(m.body?.content||'')))
  }
  if(op==='mail_draft'){
-   const to=addresses(args.to),subject=need(args,'subject','a subject')
+   const to=addresses(args.to),subject=need(args,'subject','Give a subject.')
    const d=await call(access,'microsoft','/me/messages',{...o,method:'POST',body:{subject,body:{contentType:'Text',content:String(args.body||'')},toRecipients:to.map(address=>({emailAddress:{address}}))}})
    return 'Saved an Outlook draft to '+to.join(', ')+' ("'+subject+'"). It has not been sent. Find it in Drafts'+(d.webLink?': '+d.webLink:'.')
  }
@@ -324,7 +324,7 @@ async function notionBlocks(access,id,signal,depth,budget){
 }
 async function notion(op,args,access,signal){
  if(op==='notion_search'){
-   const data=await call(access,'notion','/search',{signal,method:'POST',body:{query:need(args,'query','words to search for'),page_size:10}})
+   const data=await call(access,'notion','/search',{signal,method:'POST',body:{query:need(args,'query','Give words to search for.'),page_size:10}})
    if(!data.results?.length)return 'No Notion pages match. Pages must be shared with the integration (… → Connections in Notion).'
    return data.results.map((r,i)=>(i+1)+'. '+notionTitle(r)+' · '+(r.object==='database'?'database':'page')+' · edited '+String(r.last_edited_time||'').slice(0,10)+'\n   ID '+r.id+' · '+r.url).join('\n')
  }
@@ -362,7 +362,7 @@ const issueKey=s=>{const k=clean(s).toUpperCase();if(!/^[A-Z][A-Z0-9_]{0,30}-\d{
 async function atlassian(op,args,access,signal){
  const o={signal},browse=k=>access.base+'/browse/'+k
  if(op==='jira_search'){
-   const data=await call(access,'atlassian','/rest/api/3/search/jql?'+new URLSearchParams({jql:need(args,'jql','a JQL query'),maxResults:'20',fields:'summary,status,assignee,priority,issuetype,updated'}),o)
+   const data=await call(access,'atlassian','/rest/api/3/search/jql?'+new URLSearchParams({jql:need(args,'jql','Give a JQL query.'),maxResults:'20',fields:'summary,status,assignee,priority,issuetype,updated'}),o)
    if(!data.issues?.length)return 'No Jira issues match.'
    return data.issues.map(i=>i.key+' · '+i.fields.summary+' · '+(i.fields.status?.name||'')+' · '+(i.fields.assignee?.displayName||'unassigned')+(i.fields.priority?.name?' · '+i.fields.priority.name:'')+' · updated '+String(i.fields.updated||'').slice(0,10)+'\n   '+browse(i.key)).join('\n')
  }
@@ -376,16 +376,16 @@ async function atlassian(op,args,access,signal){
  if(op==='jira_create'){
    const project=clean(args.project).toUpperCase()
    if(!/^[A-Z][A-Z0-9_]{0,30}$/.test(project))throw oops('Give the project key, such as SUP.')
-   const r=await call(access,'atlassian','/rest/api/3/issue',{...o,method:'POST',body:{fields:{project:{key:project},summary:need(args,'summary','a summary').slice(0,250),issuetype:{name:clean(args.type)||'Task'},...(clean(args.description)?{description:adf(args.description)}:{})}}})
+   const r=await call(access,'atlassian','/rest/api/3/issue',{...o,method:'POST',body:{fields:{project:{key:project},summary:need(args,'summary','Give a summary.').slice(0,250),issuetype:{name:clean(args.type)||'Task'},...(clean(args.description)?{description:adf(args.description)}:{})}}})
    return 'Created '+r.key+': '+browse(r.key)
  }
  if(op==='jira_comment'){
    const key=issueKey(args.key)
-   await call(access,'atlassian','/rest/api/3/issue/'+key+'/comment',{...o,method:'POST',body:{body:adf(need(args,'comment','the comment'))}})
+   await call(access,'atlassian','/rest/api/3/issue/'+key+'/comment',{...o,method:'POST',body:{body:adf(need(args,'comment','Give the comment.'))}})
    return 'Commented on '+key+': '+browse(key)
  }
  if(op==='confluence_search'){
-   const words=need(args,'query','words to search for').replace(/["\\]/g,' ')
+   const words=need(args,'query','Give words to search for.').replace(/["\\]/g,' ')
    const data=await call(access,'atlassian','/wiki/rest/api/search?'+new URLSearchParams({cql:'type=page AND text ~ "'+words+'"',limit:'10'}),o)
    if(!data.results?.length)return 'No Confluence pages match.'
    return data.results.map((r,i)=>(i+1)+'. '+r.content?.title+(r.resultGlobalContainer?.title?' · '+r.resultGlobalContainer.title:'')+'\n   '+htmlText(r.excerpt||'').replace(/\s+/g,' ').slice(0,240)+'\n   ID '+r.content?.id+' · '+access.base+'/wiki'+(r.url||'')).join('\n')
@@ -404,7 +404,7 @@ const number=v=>{const n=Number(v);if(!Number.isInteger(n)||n<1)throw oops('Give
 async function github(op,args,access,signal){
  const o={signal}
  if(op==='github_search'){
-   const data=await call(access,'github','/search/issues?'+new URLSearchParams({q:need(args,'query','a GitHub search'),per_page:'10'}),o)
+   const data=await call(access,'github','/search/issues?'+new URLSearchParams({q:need(args,'query','Give a GitHub search.'),per_page:'10'}),o)
    if(!data.items?.length)return 'No GitHub issues or pull requests match.'
    return data.items.map(i=>(i.pull_request?'PR ':'Issue ')+i.repository_url.split('/').slice(-2).join('/')+'#'+i.number+' · '+i.title+' · '+i.state+' · '+(i.user?.login||'')+' · updated '+String(i.updated_at).slice(0,10)+'\n   '+i.html_url).join('\n')
  }
@@ -423,18 +423,18 @@ async function github(op,args,access,signal){
    return fit(data.html_url+'\n\n'+await fileText(data.name,'',bytes).catch(()=>{throw oops(path+' is not a text file.')}))
  }
  if(op==='github_code_search'){
-   const data=await call(access,'github','/search/code?'+new URLSearchParams({q:need(args,'query','a code search'),per_page:'10'}),o)
+   const data=await call(access,'github','/search/code?'+new URLSearchParams({q:need(args,'query','Give a code search.'),per_page:'10'}),o)
    if(!data.items?.length)return 'No code matches.'
    return data.items.map(i=>i.repository.full_name+' · '+i.path+'\n   '+i.html_url).join('\n')
  }
  if(op==='github_create_issue'){
    const repo=repoName(args.repo)
-   const i=await call(access,'github','/repos/'+repo+'/issues',{...o,method:'POST',body:{title:need(args,'title','a title').slice(0,250),body:String(args.body||'')}})
+   const i=await call(access,'github','/repos/'+repo+'/issues',{...o,method:'POST',body:{title:need(args,'title','Give a title.').slice(0,250),body:String(args.body||'')}})
    return 'Opened '+repo+'#'+i.number+': '+i.html_url
  }
  if(op==='github_comment'){
    const repo=repoName(args.repo),n=number(args.number)
-   const c=await call(access,'github','/repos/'+repo+'/issues/'+n+'/comments',{...o,method:'POST',body:{body:need(args,'body','the comment')}})
+   const c=await call(access,'github','/repos/'+repo+'/issues/'+n+'/comments',{...o,method:'POST',body:{body:need(args,'body','Give the comment.')}})
    return 'Commented on '+repo+'#'+n+': '+c.html_url
  }
 }

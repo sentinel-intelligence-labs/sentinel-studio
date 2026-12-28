@@ -9,7 +9,7 @@ if(typeof providerKey!=='function')var {providerKey,customModel,customEndpoint,c
 if(typeof mcpRequest!=='function')var {mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,builtinTool}=require('./web-tools')
 if(typeof checkSchedules!=='function')var {checkSchedules,startSchedules}=require('./schedules')
 if(typeof checkTriggers!=='function')var {checkTriggers,startTriggers,triggerState,triggerSlug}=require('./triggers')
-if(typeof checkChannels!=='function')var {channelKinds,checkChannels,channelRequirements,startChannels,channelState}=require('./channels')
+if(typeof checkChannels!=='function')var {channelKinds,checkChannels,channelRequirements,startChannels,channelState,chatWords}=require('./channels')
 // Node only: databases are reached from the Studio server and deployed agents, never from the page.
 if(typeof databaseRequest!=='function'&&typeof require==='function')var {databaseRequest,vectorDatabase}=require('./database')
 if(typeof connectorRequest!=='function'&&typeof require==='function')var {connectorRequest,connectorRequirements,connectorTokenStore}=require('./connectors')
@@ -81,7 +81,7 @@ function deploymentSpec(source,depth=0){
    }
    if(n.type==='skill'&&n.value==='Markdown instructions')item.guide=String(n.guide||'')
    if(n.type==='tool'&&n.value==='Paper search')item.focus=String(n.focus||'Recent research')
-   if(n.type==='tool'&&['Table lookup','Case check'].includes(n.value))item.table=String(n.table||'')
+   if(n.type==='tool'&&['Table','Table lookup','Case check'].includes(n.value))item.table=String(n.table||'')
    if(Array.isArray(n.bindings))item.bindings=n.bindings.filter(r=>edges.some(([a,b])=>a===r.from&&b===n.id)).map(r=>({from:r.from,field:String(r.field),label:String(r.label||'')}))
    if(n.type==='agent'){
      for(const key of ['behavior','reviewMode','reviewScope','caseType','paperCount','rounds','tasks','toolMode','calls','output','schema','parallel','observe','afterTools','autonomySteps','approvals','helperModel'])if(n[key]!=null&&n[key]!=='')item[key]=String(n[key])
@@ -282,7 +282,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
          }
          const i=e.input||{},where=e.branch?e.branch+' / ':'',detail=i.role||i.package||i.source||i.query||i.url||i.path||i.prompt||(e.name==='browser_type'?i.text:'')||(e.name==='run_python'?String(i.code||'').split('\n').find(l=>l.trim()&&!/^\s*(#|import |from )/.test(l))?.trim():'')
          const text=e.type==='tool'?where+(names[e.name]||e.name)+(detail?' · '+String(detail).slice(0,80):''):
-           e.type==='specialist'?e.name+' '+String(e.status).toLowerCase()+(e.detail?' · '+String(e.detail).slice(0,100):''):
+           e.type==='specialist'?e.name+' '+({Started:'started',Completed:'completed',Limited:'reached its limit'}[e.status]||'failed')+(e.detail?' · '+String(e.detail).slice(0,100):''):
            e.type==='result'&&e.error?where+'Problem · '+(String(e.text||'').split('\n').find(l=>l.trim())||'').replace(/^Error:\s*/,'').slice(0,120):
            e.type==='file'?'Shared · '+e.file.name:
            e.type==='background'?'Background job '+e.job+(e.status==='running'?' · running':' · finished, exit code '+e.exit):''
@@ -354,7 +354,7 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
      const review=crypto.randomUUID()
      state.until=Date.now()+600000
      pending.set(review,state)
-     return {review,draft:value.draft,prompt:value.prompt,name:value.name}
+     return {review,draft:value.draft,prompt:value.prompt,name:value.name,...(value.action?{action:value.action}:{})}
    }
    const reply={answer:value.answer,...(heard?{heard}:{}),...(value.facts?{memory:value.facts}:{})}
    if(value.memory.size){
@@ -767,7 +767,7 @@ function createAgentServer(env,folder){
    try{return active.workspaces?.read(id,rest.map(decodeURIComponent).join('/'))}catch{return null}
  }
  const publicBase=/^https:\/\/[^/\s]+\/?$/.test(env.PUBLIC_URL||'')?env.PUBLIC_URL:undefined
- const talk=()=>startChannels(active.project.channels,channelAsk,{env,state:channelState(path.join(folder,'channels.json')),files:sharedFor,base:publicBase,greeting:active.project.page?.greeting,report:(t,e)=>console.error(e.message)})
+ const talk=()=>startChannels(active.project.channels,channelAsk,{env,state:channelState(path.join(folder,'channels.json')),files:sharedFor,base:publicBase,greeting:active.project.page?.greeting,language:active.project.page?.language,report:(t,e)=>console.error(e.message)})
  let channels=talk()
  const visitors=new Map()
  const cleanup=setInterval(()=>{
@@ -1171,7 +1171,8 @@ function singleSignOn(env,secret,fetcher=fetch){
    async callback(req,res){
      const query=new URL(req.url,origin).searchParams
      const flow=open(cookies(req).sentinel_flow)
-     const fail=text=>{res.writeHead(403,{'Content-Type':'text/html;charset=utf-8','Set-Cookie':cookie('sentinel_flow','',0,'/auth')});res.end('<!doctype html><meta charset="utf-8"><title>Sign-in failed</title><p style="font:16px system-ui;margin:10vh auto;max-width:520px">'+text+' <a href="/login">Try again</a></p>')}
+     const words=chatWords('',(typeof acceptedLanguages==='function'?acceptedLanguages:require('./i18n').acceptedLanguages)(req.headers['accept-language']))
+     const fail=text=>{res.writeHead(403,{'Content-Type':'text/html;charset=utf-8','Set-Cookie':cookie('sentinel_flow','',0,'/auth')});res.end('<!doctype html><html lang="'+words.code+'"><meta charset="utf-8"><title>'+words('Sign-in failed')+'</title><p style="font:16px system-ui;margin:10vh auto;max-width:520px">'+words(text)+' <a href="/login">'+words('Try again')+'</a></p>')}
      if(!flow||!query.get('code')||query.get('state')!==flow.state)return fail('The sign-in link expired or was already used.')
      try{
        const c=await config()
@@ -1232,14 +1233,22 @@ function traceExporter(env,fetcher=fetch){
 // Script for an approved website: <script src="https://agent.example.com/widget.js" data-title="Ask us" defer></script>
 // The chat page design's colour and title carry over to the widget; a data-title on the script tag still wins.
 function chatWidget(design){
- const title=typeof design?.title==='string'&&design.title.trim()?design.title.trim().slice(0,60):'Chat with us'
+ const title=typeof design?.title==='string'&&design.title.trim()?design.title.trim().slice(0,60):''
+ // The widget's own words, in the design's language or in each one there is, for the reader's browser to choose from.
+ const said=['Chat with us','Close','Message','Send','Helpful','Not helpful','Replies are written by AI and may be wrong. Do not share sensitive information.','Could not reach the assistant. Try again later.',
+   'Too many messages. Wait a minute and try again.','Server busy. Try again shortly.','Server restarting. Try again shortly.','The daily spending limit for this agent has been reached. Try again tomorrow.']
+ const packs=typeof chatPageText==='object'?chatPageText:require('./i18n').chatPageText,only=design?.language
+ const table=Object.fromEntries((only?[only]:Object.keys(packs)).filter(c=>packs[c]).map(c=>[c,Object.fromEntries(said.filter(t=>packs[c][t]).map(t=>[t,packs[c][t]]))]))
  const code=`(()=>{
+${typeof pickLanguage==='function'?pickLanguage:require('./i18n').pickLanguage}
+const words=${JSON.stringify(table).replace(/</g,'\\u003c')},lang=pickLanguage(${JSON.stringify(only||'')},null,['en',...Object.keys(words)]),say=t=>words[lang]?.[t]||t
 const script=document.currentScript,base=new URL(script.src).origin,title=script.dataset.title||'Chat with us'
 const host=document.createElement('div');document.body.append(host)
 const root=host.attachShadow({mode:'open'})
-root.innerHTML='<style>:host{all:initial}*{box-sizing:border-box;font:15px system-ui}.open{position:fixed;right:20px;bottom:20px;background:#3267ef;color:#fff;border:0;border-radius:24px;padding:12px 18px;cursor:pointer;box-shadow:0 6px 24px #0003;z-index:2147483646}section{position:fixed;right:20px;bottom:76px;width:min(380px,calc(100vw - 40px));height:min(540px,calc(100vh - 110px));background:#fff;border-radius:14px;box-shadow:0 10px 40px #0004;display:flex;flex-direction:column;overflow:hidden;z-index:2147483647}section[hidden]{display:none}header{background:#3267ef;color:#fff;padding:12px 14px;font-weight:600;display:flex;justify-content:space-between}header button{background:none;border:0;color:#fff;cursor:pointer;font-size:18px}.log{flex:1;overflow:auto;padding:12px;background:#f6f8fc}.log p{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border-radius:10px;padding:10px;margin:8px 0;line-height:1.5;color:#172340}.log p.user{background:#e6eeff;margin-left:15%}.rate{display:flex;gap:6px;margin:-4px 0 8px}.rate button{border:1px solid #d6deed;background:#fff;border-radius:8px;cursor:pointer;padding:2px 8px}.rate button:disabled{opacity:.5}form{display:flex;gap:8px;padding:10px;border-top:1px solid #e3e8f2}textarea{flex:1;resize:none;border:1px solid #d6deed;border-radius:8px;padding:8px}form button{background:#3267ef;color:#fff;border:0;border-radius:8px;padding:0 14px;cursor:pointer}form button:disabled{opacity:.5}small{display:block;padding:0 12px 10px;color:#5a6a88;font-size:12px}</style><button class="open"></button><section hidden role="dialog"><header><span></span><button class="close" aria-label="Close">×</button></header><div class="log" aria-live="polite"></div><form><textarea rows="2" maxlength="8000" required aria-label="Message"></textarea><button>Send</button></form><small>Replies are written by AI and may be wrong. Do not share sensitive information.</small></section>'
+root.innerHTML='<style>:host{all:initial}*{box-sizing:border-box;font:15px system-ui}.open{position:fixed;right:20px;bottom:20px;background:#3267ef;color:#fff;border:0;border-radius:24px;padding:12px 18px;cursor:pointer;box-shadow:0 6px 24px #0003;z-index:2147483646}section{position:fixed;right:20px;bottom:76px;width:min(380px,calc(100vw - 40px));height:min(540px,calc(100vh - 110px));background:#fff;border-radius:14px;box-shadow:0 10px 40px #0004;display:flex;flex-direction:column;overflow:hidden;z-index:2147483647}section[hidden]{display:none}header{background:#3267ef;color:#fff;padding:12px 14px;font-weight:600;display:flex;justify-content:space-between}header button{background:none;border:0;color:#fff;cursor:pointer;font-size:18px}.log{flex:1;overflow:auto;padding:12px;background:#f6f8fc}.log p{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border-radius:10px;padding:10px;margin:8px 0;line-height:1.5;color:#172340}.log p.user{background:#e6eeff;margin-left:15%}.rate{display:flex;gap:6px;margin:-4px 0 8px}.rate button{border:1px solid #d6deed;background:#fff;border-radius:8px;cursor:pointer;padding:2px 8px}.rate button:disabled{opacity:.5}form{display:flex;gap:8px;padding:10px;border-top:1px solid #e3e8f2}textarea{flex:1;resize:none;border:1px solid #d6deed;border-radius:8px;padding:8px}form button{background:#3267ef;color:#fff;border:0;border-radius:8px;padding:0 14px;cursor:pointer}form button:disabled{opacity:.5}small{display:block;padding:0 12px 10px;color:#5a6a88;font-size:12px}</style><button class="open"></button><section hidden role="dialog"><header><span></span><button class="close" aria-label="Close">×</button></header><div class="log" aria-live="polite"></div><form><textarea rows="2" maxlength="8000" required aria-label="Message"></textarea><button>Send</button></form><small></small></section>'
 const $=s=>root.querySelector(s),panel=$('section'),log=$('.log'),entry=$('textarea'),send=$('form button')
-$('.open').textContent=title;$('header span').textContent=title
+$('.open').textContent=title;$('header span').textContent=title;send.textContent=say('Send');$('small').textContent=say('Replies are written by AI and may be wrong. Do not share sensitive information.')
+$('.close').setAttribute('aria-label',say('Close'));entry.setAttribute('aria-label',say('Message'))
 $('.open').onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden)entry.focus()}
 $('.close').onclick=()=>{panel.hidden=true}
 let session
@@ -1247,7 +1256,7 @@ function add(text,kind){const p=document.createElement('p');p.className=kind;p.t
 function rate(turn){
  const row=document.createElement('div');row.className='rate'
  for(const [rating,label] of [['up','👍'],['down','👎']]){
-  const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-label',rating==='up'?'Helpful':'Not helpful')
+  const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-label',say(rating==='up'?'Helpful':'Not helpful'))
   b.onclick=async()=>{row.querySelectorAll('button').forEach(x=>x.disabled=true);try{await fetch(base+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({turn,rating})})}catch{}}
   row.append(b)
  }
@@ -1263,13 +1272,13 @@ $('form').onsubmit=async e=>{
  try{
   const res=await fetch(base+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,session})})
   const data=await res.json()
-  wait.textContent=res.ok?data.answer:data.error
+  wait.textContent=res.ok?data.answer:say(data.error)
   if(res.ok){session=data.session||session;if(data.turn)rate(data.turn)}
- }catch{wait.textContent='Could not reach the assistant. Try again later.'}
+ }catch{wait.textContent=say('Could not reach the assistant. Try again later.')}
  finally{send.disabled=false;entry.focus()}
 }
 })()`
- return code.replace("script.dataset.title||'Chat with us'",()=>'script.dataset.title||'+JSON.stringify(title))
+ return code.replace("script.dataset.title||'Chat with us'",()=>'script.dataset.title||'+(title?JSON.stringify(title):"say('Chat with us')"))
 }
 
 if(typeof module!=='undefined')module.exports={localServices,deploymentSpec,runFailure,chatStream,runConversation,agentRunSpace,createAgent,pageDesign,generateForServer,conversationLog,webhookMessage,mcpTool,mcpAnswer,serverSettings,spendingLedger,readBody,createAgentServer,singleSignOn,traceExporter,chatWidget}

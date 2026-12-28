@@ -63,11 +63,10 @@ function currencyFromWords(text){
 const money=(v,code)=>(Math.abs(v)>=1||v===0?v.toLocaleString('en-US',{minimumFractionDigits:['JPY','KRW','IDR','HUF','ISK'].includes(code)?0:2,maximumFractionDigits:2}):Number(v.toPrecision(4)).toString())+' '+code
 async function exchange(input,get){
  const ask=answer=>({clarification:true,answer})
- const covered='The rates cover 30 currencies from the European Central Bank. Which of these should I use: '+Object.keys(currencies).join(', ')+'?'
  const code=c=>typeof c==='string'?currencyCode(c)||(c.length===3?{unsupported:c.toUpperCase()}:null):c
  const from=code(input.from),to=[...new Set((Array.isArray(input.to)?input.to:[input.to]).filter(Boolean).map(code))].slice(0,8)
  const unknown=[from,...to].find(c=>c?.unsupported)
- if(unknown)return ask(unknown.unsupported+' is not available. '+covered)
+ if(unknown)return ask(unknown.unsupported+' is not available. The rates cover 30 currencies from the European Central Bank. Which of these should I use: '+Object.keys(currencies).join(', ')+'?')
  if(!from)return ask('Which currency should I convert from? Try "100 USD to EUR" or "how many yen is 50 euros".')
  const targets=to.filter(c=>c&&c!==from)
  if(!targets.length)return ask('Which currency should I convert '+from+' to? Try "100 '+from+' to '+(from==='EUR'?'USD':'EUR')+'".')
