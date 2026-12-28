@@ -136,7 +136,7 @@ test('a published agent runs no command on the word of an email',async t=>{
  const send=async(approvals,overrides)=>{
    const spec=deploymentSpec({name:'Helper',nodes:[{id:'i',type:'input'},{type:'agent',id:'a',name:'Helper',model:'gpt-4.1',toolMode:'Autonomous',code:false,approvals,extensions:{shell:true}},{type:'output',id:'o'}],edges:[['i','a'],['a','o']]})
    Object.assign(spec,{threads:new Map(),pending:new Map(),workspaces,fileUrl:()=>'x'})
-   const replies=[{calls:[{name:'run_shell',input:{command:'echo ran-it'},id:'1'}]},{text:'Finished'}],steps=[]
+   const replies=[{calls:[{name:'run_shell',input:{command:'echo ran-it',shell:process.platform==='win32'?'powershell':'bash'},id:'1'}]},{text:'Finished'}],steps=[]
    let reviewed=0,seen=''
    await runConversation(spec,{message:'Run it'},new AbortController().signal,async r=>{
      if(r.helper||r.instructions===require('../web/runtime/engine').reviewInstructions){reviewed++;return {text:'{"allow":true,"reason":"asked"}'}}
