@@ -15,6 +15,7 @@ const email=(subject,body)=>['From: =?UTF-8?B?'+Buffer.from('Zoë Shop').toStrin
 function fakeServer(mail,{password='pw'}={}){
   const seen=[]
   const server=net.createServer(socket=>{
+    socket.on('error',()=>{}) // The reader may hang up first.
     socket.write('* OK ready\r\n')
     let buf=''
     socket.on('data',d=>{

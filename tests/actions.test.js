@@ -67,6 +67,7 @@ test('Slack, Teams and webhook actions post to their saved URLs only',async t=>{
 test('email actions speak SMTP with fixed recipients and a deployed agent sends after review',async t=>{
  const sessions=[]
  const server=net.createServer(socket=>{
+   socket.on('error',()=>{}) // The reader may hang up first.
    const log=[];sessions.push(log)
    let data=false,buffer=''
    socket.write('220 test ESMTP\r\n')
