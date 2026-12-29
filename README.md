@@ -31,7 +31,7 @@ Download the package for your computer from the [latest release](https://github.
 | macOS | `Sentinel-Studio-macOS-arm64.tar.gz` (Apple silicon) or `-x64` (Intel) | Unpack, double-click **Start Sentinel Studio.command**, then [allow it once](#first-start-on-a-mac) |
 | Linux | `Sentinel-Studio-Linux-x64.tar.gz` or `-arm64` | `tar -xzf`, then `./start-sentinel-studio.sh` |
 
-<a id="first-start-on-a-mac"></a>**First start on a Mac:** the package is not signed by Apple yet, so macOS blocks it the first time. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway** ([Apple's steps](https://support.apple.com/guide/mac-help/mh40616)). The button is there for about an hour after you tried to open the file.
+<a id="first-start-on-a-mac"></a>**First start on a Mac:** the package is not signed by Apple yet, so macOS blocks it the first time. In its message choose **Done**, not **Move to Trash**. Then open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway** ([Apple's steps](https://support.apple.com/guide/mac-help/mh40616)). The button is there for about an hour after you tried to open the file.
 
 <details>
 <summary>Run from source or Docker</summary>

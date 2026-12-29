@@ -11,7 +11,7 @@
 从[最新版本](https://github.com/sentinel-intelligence-labs/sentinel-studio/releases/latest)下载适合您电脑的安装包，并完整解压。
 
 - **Windows：** 双击 `Start Sentinel Studio.cmd`。
-- **macOS：** 双击 `Start Sentinel Studio.command`。安装包尚未经过 Apple 签名，所以 macOS 第一次会阻止它。请打开**系统设置 → 隐私与安全性**，向下滚动并选择**仍要打开**。这个按钮在您尝试打开文件后约一小时内有效。
+- **macOS：** 双击 `Start Sentinel Studio.command`。安装包尚未经过 Apple 签名，所以 macOS 第一次会阻止它。请在提示中选择**完成**，不要选择**移到废纸篓**，然后打开**系统设置 → 隐私与安全性**，向下滚动并选择**仍要打开**。这个按钮在您尝试打开文件后约一小时内有效。
 - **Linux：** 运行 `./start-sentinel-studio.sh`。
 
 Studio 会在自己的窗口中打开，或在浏览器中打开 http://127.0.0.1:4180。启动时可能会短暂出现一个终端窗口。关闭 Studio 就会停止它；如需让它继续运行，请参阅[保持 Studio 运行](#保持-studio-运行)。

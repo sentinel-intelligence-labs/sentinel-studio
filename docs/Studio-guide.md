@@ -11,7 +11,7 @@ English · [简体中文](Studio-guide.zh-CN.md)
 Download the package for your computer from the [latest release](https://github.com/sentinel-intelligence-labs/sentinel-studio/releases/latest) and unpack the whole folder.
 
 - **Windows:** double-click `Start Sentinel Studio.cmd`.
-- **macOS:** double-click `Start Sentinel Studio.command`. The package is not signed by Apple yet, so macOS blocks it the first time. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. The button is there for about an hour after you tried to open the file.
+- **macOS:** double-click `Start Sentinel Studio.command`. The package is not signed by Apple yet, so macOS blocks it the first time. In its message choose **Done**, not **Move to Trash**. Then open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. The button is there for about an hour after you tried to open the file.
 - **Linux:** run `./start-sentinel-studio.sh`.
 
 Studio opens in its own window, or in your browser at http://127.0.0.1:4180. A terminal window may show for a moment first. Closing Studio stops it; to let it carry on, see [Keep Studio running](#keep-studio-running).

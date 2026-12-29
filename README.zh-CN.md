@@ -31,7 +31,7 @@
 | macOS | `Sentinel-Studio-macOS-arm64.tar.gz`（Apple 芯片）或 `-x64`（Intel） | 解压，双击 **Start Sentinel Studio.command**，然后[允许一次](#mac-first-start) |
 | Linux | `Sentinel-Studio-Linux-x64.tar.gz` 或 `-arm64` | `tar -xzf`，然后运行 `./start-sentinel-studio.sh` |
 
-<a id="mac-first-start"></a>**在 Mac 上首次启动：** 安装包尚未经过 Apple 签名，所以 macOS 第一次会阻止它。请打开**系统设置 → 隐私与安全性**，向下滚动并选择**仍要打开**（[Apple 的步骤](https://support.apple.com/zh-cn/guide/mac-help/mh40616)）。这个按钮在您尝试打开文件后约一小时内有效。
+<a id="mac-first-start"></a>**在 Mac 上首次启动：** 安装包尚未经过 Apple 签名，所以 macOS 第一次会阻止它。请在提示中选择**完成**，不要选择**移到废纸篓**，然后打开**系统设置 → 隐私与安全性**，向下滚动并选择**仍要打开**（[Apple 的步骤](https://support.apple.com/zh-cn/guide/mac-help/mh40616)）。这个按钮在您尝试打开文件后约一小时内有效。
 
 <details>
 <summary>从源代码或 Docker 运行</summary>
