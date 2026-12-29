@@ -321,6 +321,7 @@ The deployed agent's server follows the same pattern. `createAgentServer` in [ag
 - `npm run check:browser` starts its own Studio with a temporary data folder for each journey. Run it from PowerShell on Windows. Never point the browser checks at your own Studio: they create projects.
 - `npm run package` builds the Windows, macOS and Linux packages in `dist/` on any system. It copies the `web/` and `backend/` folders whole, so new files are included. CI builds them all, starts the Linux one, and builds and checks the Docker image.
 - `node tests/mac-start.cjs <unpacked macOS package>` opens the package on a Mac's desktop, closes it again and checks its windows. The macOS workflow runs it every day. It uses the account's own Studio data and port, so close your Studio first.
+- `xvfb-run node tests/linux-start.cjs <unpacked Linux package>` does the same on a Linux desktop, from a terminal and from the applications menu. The Tests workflow runs it on every push; the file lists the programs it needs.
 
 ## Releasing
 

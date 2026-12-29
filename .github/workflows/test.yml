@@ -52,22 +52,43 @@ jobs:
           for i in $(seq 1 30); do docker logs own | grep -q 'Sentinel Studio http' && break; sleep 1; done
           docker logs own | grep -q 'Sentinel Studio http'
           if docker logs own 2>&1 | grep -q ci-access-token; then echo 'The chosen token is in the log'; exit 1; fi
-  # Every package builds, and the Linux one starts from its own launcher.
+  # Every package builds, and the Linux ones start from their own launcher, each on its own kind of processor.
   packages:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { edition: Linux-x64, os: ubuntu-latest }
+          - { edition: Linux-arm64, os: ubuntu-24.04-arm, only: Linux-arm64 }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: node scripts/package.cjs
-      - name: Start the Linux package
+      - run: node scripts/package.cjs ${{ matrix.only }}
+      - name: Start the Linux package without a screen
         run: |
-          mkdir pkg && tar -xzf dist/Sentinel-Studio-Linux-x64.tar.gz -C pkg
-          cd pkg/Sentinel-Studio-Linux-x64
+          mkdir pkg && tar -xzf dist/Sentinel-Studio-${{ matrix.edition }}.tar.gz -C pkg
+          cd pkg/Sentinel-Studio-${{ matrix.edition }}
           STUDIO_NO_OPEN=1 PORT=4190 STUDIO_DATA=$RUNNER_TEMP/data ./start-sentinel-studio.sh &
           for i in $(seq 1 30); do curl -s http://127.0.0.1:4190/studio-status | grep -q pilot-1 && exit 0; sleep 1; done
           exit 1
+      # On a desktop, from a terminal and from the applications menu: Studio's window shows, the terminal is free again,
+      # and closing Studio stops it. After a failure the run's page has the screenshots. Chrome is only on the x64 runner.
+      - name: Start the Linux package on a desktop
+        if: matrix.edition == 'Linux-x64'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -q -y --no-install-recommends xvfb openbox xterm wmctrl xdotool imagemagick libglib2.0-bin
+          mkdir "$HOME/My Apps" && tar -xzf dist/Sentinel-Studio-Linux-x64.tar.gz -C "$HOME/My Apps"
+          xvfb-run -a -s '-screen 0 1280x900x24' node tests/linux-start.cjs "$HOME/My Apps/Sentinel-Studio-Linux-x64" linux-start
+      - uses: actions/upload-artifact@v7
+        if: failure() && matrix.edition == 'Linux-x64'
+        with:
+          name: linux-start
+          path: linux-start
+          if-no-files-found: ignore
+          retention-days: 7
   # SQL tools against real PostgreSQL, MySQL and SQL Server with the driver versions Studio pins, and OCR with the
   # pinned Tesseract engine, installed the way Studio installs it on first use.
   integrations:
