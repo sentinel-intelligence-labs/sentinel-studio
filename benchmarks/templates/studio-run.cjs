@@ -13,7 +13,7 @@ const questions=JSON.parse(fs.readFileSync(path.join(__dirname,file),'utf8'))
 const only=process.env.ONLY?process.env.ONLY.split(',').map(Number):questions.map((_,i)=>i+1)
 ;(async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-bench-'))
- const server=spawn(process.execPath,['server.js'],{cwd:repo,env:{...process.env,STUDIO_DATA:dir,STUDIO_URL:'',PORT:'0'},windowsHide:true,stdio:['ignore','pipe','inherit']})
+ const server=spawn(process.execPath,['server.js'],{cwd:repo,env:{...process.env,STUDIO_DATA:dir,PORT:'0'},windowsHide:true,stdio:['ignore','pipe','inherit']})
  const [line]=await once(server.stdout,'data'),port=new URL(String(line).trim().split(' ').pop()).port
  const browser=await chromium.launch({channel:'chrome'})
  try{

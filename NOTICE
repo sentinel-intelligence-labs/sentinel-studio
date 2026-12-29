@@ -3,8 +3,6 @@ Copyright 2026 Sentinel Intelligence Ltd
 
 Licensed under the Apache License, Version 2.0 (see LICENSE). Third-party files
 in web/vendor keep their own licenses, which are next to them in that folder.
-Sentinel Studio Pro, the paid add-on installed in a pro folder, is not part of
-this repository and has its own commercial license.
 
 This product includes software developed by third parties:
 - Lucide icons (web/vendor/icons.js), licensed under the ISC License,

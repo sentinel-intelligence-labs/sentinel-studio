@@ -55,7 +55,7 @@ async function main(){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-i18n-'))
  // An empty releases folder, so Studio does not copy local deployments from an older data folder.
  fs.mkdirSync(path.join(dir,'releases'))
- const server=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,STUDIO_DATA:dir,STUDIO_URL:'',STUDIO_NO_OPEN:'1',PORT:'0'},windowsHide:true,stdio:['ignore','pipe','inherit']})
+ const server=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'..'),env:{...process.env,STUDIO_DATA:dir,STUDIO_NO_OPEN:'1',PORT:'0'},windowsHide:true,stdio:['ignore','pipe','inherit']})
  const stopped=once(server,'exit')
  try{
    const [line]=await Promise.race([once(server.stdout,'data'),stopped.then(()=>{throw Error('Studio failed to start')})])

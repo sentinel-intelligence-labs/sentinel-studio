@@ -6,7 +6,7 @@ async function check(name){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-check-'))
  fs.mkdirSync(path.join(dir,'releases'))
  // STUDIO_CATALOG=local: templates come from this checkout's catalog/, not from GitHub.
- const env={...process.env,STUDIO_DATA:dir,STUDIO_URL:'',PORT:'0',STUDIO_CATALOG:'local'}
+ const env={...process.env,STUDIO_DATA:dir,PORT:'0',STUDIO_CATALOG:'local'}
  const server=spawn(process.execPath,['server.js'],{env,windowsHide:true,stdio:['ignore','pipe','inherit']})
  const stopped=once(server,'exit')
  try{

@@ -38,7 +38,7 @@ if(suite!=='legacy'){
 async function main(){
  if(process.argv[3]&&!cases.some(([name])=>name===process.argv[3]))throw Error('Unknown case: '+process.argv[3])
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-quality-'))
- const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',STUDIO_URL:'',STUDIO_DATA:dir,STUDIO_CATALOG:'local'},windowsHide:true,stdio:['ignore','pipe','inherit']})
+ const child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',STUDIO_DATA:dir,STUDIO_CATALOG:'local'},windowsHide:true,stdio:['ignore','pipe','inherit']})
  const exited=once(child,'exit')
  try{
    const url=String((await Promise.race([once(child.stdout,'data'),exited.then(()=>{throw Error('Studio failed to start')})]))[0]).trim().split(' ').pop()

@@ -1,4 +1,4 @@
-// Reads connected knowledge sources for the desktop edition: a folder on this computer (including
+// Reads connected knowledge sources: a folder on this computer (including
 // OneDrive, Google Drive or Dropbox folders synced to it) or web pages. Text files and pages come back
 // as text; PDF, Office files and images come back as base64 for the browser's document readers and OCR.
 const fs=require('node:fs'),path=require('node:path')

@@ -117,7 +117,7 @@ function allowedHere(){if(!chatAllowed.has(messages))chatAllowed.set(messages,ne
 // Desktop only. Persist a pointer, never prompt contents. An ordinary message starts fresh.
 const resumeRequests=new WeakMap()
 function recoveryKey(n){
- if(!diskSession||teamSession||!graph.id||graph.nodes.filter(a=>a.type==='agent').length!==1||graph.nodes.some(a=>['action','function','approval','decision'].includes(a.type)))return ''
+ if(!diskSession||!graph.id||graph.nodes.filter(a=>a.type==='agent').length!==1||graph.nodes.some(a=>['action','function','approval','decision'].includes(a.type)))return ''
  return 'studio-resume:'+graph.id+':'+n.id
 }
 function rememberCheckpoint(key,id,model){
@@ -417,13 +417,7 @@ function run(target,view){
  let levels,problemNode,missingModel,warning=''
  try{levels=createWorkflow(project).plan()}catch(e){warning=e.message;problemNode=node(e.nodeId);missingModel=e.code==='MODEL_REQUIRED'&&problemNode}
  const agents=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type))
- const needsSetup=agents.find(n=>{
-   const service=provider(modelFor(n))
-   if(service==='Local')return false
-   if(location.protocol==='file:')return true
-   return teamSession&&(service==='On device'||(service==='Custom'?!modelConnected(modelFor(n)):!keys.has(service)))
- })
- if(needsSetup)warning=location.protocol==='file:'?'Start the Studio server to run AI models.':provider(needsSetup.model)==='On device'?'This agent uses a model on a person’s computer. Select an available model for the team server.':provider(modelFor(needsSetup))==='Custom'?'The '+modelId(modelFor(needsSetup)).split(':')[0]+' endpoint that '+needsSetup.name+' uses is not set up on this server.':'Add a '+provider(needsSetup.model)+' key for '+needsSetup.name+' before running.'
+ if(location.protocol==='file:'&&agents.some(n=>provider(modelFor(n))!=='Local'))warning='Start the Studio server to run AI models.'
  const cloud=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))
  const online=agents.flatMap(n=>attached(n.id)).filter(onlineTool)
  const names=cloud.map(n=>n.name+' → '+providerName(provider(modelFor(n)))+' / '+modelId(modelFor(n)))
@@ -458,7 +452,7 @@ function run(target,view){
  }
  if($('testTune'))$('testTune').onclick=()=>{const box=$('testTuneBox');box.hidden=!box.hidden;$('testTune').setAttribute('aria-expanded',String(!box.hidden));if(!box.hidden)testChoices(project)}
  if($('attachData'))dataAttachments(project)
- const setupCheck=!warning&&!teamSession&&location.protocol!=='file:'?connectNotice(p,agents,()=>{
+ const setupCheck=!warning&&location.protocol!=='file:'?connectNotice(p,agents,()=>{
    if(!busy&&session()===current)run(single?node(scope):undefined)
  }):null
  if($('testCasesBox'))$('testCasesBox').setupCheck=setupCheck
@@ -497,10 +491,6 @@ function run(target,view){
    if(missingModel){
      $('back').textContent='Set up model'
      $('back').onclick=()=>setupModel(missingModel,()=>{if(session()===current)run(single?target:undefined)})
-   }
-   if(needsSetup&&teamSession){
-     $('back').textContent='Set up model'
-     $('back').onclick=()=>{show(needsSetup.id);setupModel(needsSetup)}
    }
    return
  }

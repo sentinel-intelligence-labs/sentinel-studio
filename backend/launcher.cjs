@@ -1,7 +1,6 @@
 const http=require('node:http')
 const {config}=require('./config'),port=config.port
 const url='http://127.0.0.1:'+port
-delete process.env.STUDIO_URL
 // A downloaded update goes in place before Studio's own files load.
 const path=require('node:path'),fs=require('node:fs'),root=path.join(__dirname,'..')
 try{require('./updates').applyStaged(root,{log:console.log})}

@@ -294,7 +294,7 @@ installSandbox(require('node:path').join(__dirname,'sandbox')${code?'':',{data:f
  'Caddyfile':'# Serves the agent over HTTPS with an automatic certificate. Set DOMAIN in .env.\n{$DOMAIN} {\n\treverse_proxy agent:8080\n}\n'}
 }
 
-const desktopPublishing=()=>!teamSession&&location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname)
+const desktopPublishing=()=>location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname)
 // The chat page's Tools and skills, with the automations people see there but cannot change.
 const pageChoices=project=>{const offered=createWorkflow.adjustable(project),notes=automationNotes(project);return offered&&notes.length?{...offered,automations:notes}:offered}
 async function releaseRequest(data){
@@ -672,7 +672,7 @@ function deployPanel(content,tab='Deploy'){
  fit()
  return p
 }
-function deploy(standalone,localDraft={}){
+function deploy(localDraft={}){
  if(busy)return
  if(prefillRelease(graph))save()
  let spec
@@ -684,12 +684,11 @@ function deploy(standalone,localDraft={}){
      if(graph.offline)return security()
      if(!missing)return checkWorkflow()
      const project=graph
-     setupModel(missing,()=>{if(graph===project)deploy(standalone,localDraft)},{publishing:true})
+     setupModel(missing,()=>{if(graph===project)deploy(localDraft)},{publishing:true})
    }
    return
  }
  const {project,requirements}=spec
- if(teamSession&&standalone!==true)return teamReleases(project)
  const notes=project.nodes.filter(n=>n.type==='knowledge')
  const origin=location.protocol==='file:'?'http://127.0.0.1:4180':location.origin
  const settings=requirements.map(k=>({STUDIO_MCP_TOOLS:'Approved read-only MCP tool names',STUDIO_MCP_URL:'MCP server URL',TAVILY_API_KEY:'Tavily web research key',HF_TOKEN:'Hugging Face token',OPENAI_API_KEY:'OpenAI API key',ANTHROPIC_API_KEY:'Claude API key',GEMINI_API_KEY:'Gemini API key',OPENROUTER_API_KEY:'OpenRouter API key',DEEPSEEK_API_KEY:'DeepSeek API key',LOCAL_MODEL_URL:'A local inference server on the remote host',LOCAL_TRANSCRIBE_URL:'A whisper.cpp server for audio (/inference)',LOCAL_EMBED_URL:'A llama.cpp embedding server for search by meaning',LOCAL_RERANK_URL:'A llama.cpp reranking server for search by meaning',LOCAL_IMAGE_URL:'A stable-diffusion.cpp server for images',TELEGRAM_BOT_TOKEN:'Telegram bot token',SLACK_BOT_TOKEN:'Slack bot token',SLACK_APP_TOKEN:'Slack app token',WHATSAPP_TOKEN:'WhatsApp access token',WHATSAPP_PHONE_ID:'WhatsApp phone number ID',WHATSAPP_APP_SECRET:'Meta app secret',WHATSAPP_VERIFY_TOKEN:'WhatsApp webhook verify token',TEAMS_APP_ID:'Teams bot app ID',TEAMS_APP_PASSWORD:'Teams bot client secret',TEAMS_TENANT_ID:'Teams bot tenant ID'}[k]||(/^CUSTOM_(.+)_URL$/.test(k)?'The '+k.slice(7,-4)+' model server: its OpenAI-compatible address, and CUSTOM_'+k.slice(7,-4)+'_KEY if it needs a key':/^STUDIO_MCP_SERVER_(.+)_URL$/.test(k)?'The '+k.slice(18,-4)+' MCP server: its address, or '+k.replace(/_URL$/,'_COMMAND')+' to run it as a program on the server':/^STUDIO_DB_(.+)_URL$/.test(k)?'The '+k.slice(10,-4)+' database connection string; '+k.replace(/_URL$/,'_WRITE')+'=1 lets approved tools change data':{GITHUB_TOKEN:'GitHub token',STUDIO_GOOGLE_CLIENT_ID:'Google OAuth client ID',STUDIO_GOOGLE_CLIENT_SECRET:'Google OAuth client secret',STUDIO_GOOGLE_REFRESH_TOKEN:'Google sign-in (refresh token)',STUDIO_MICROSOFT_CLIENT_ID:'Microsoft app client ID',STUDIO_MICROSOFT_REFRESH_TOKEN:'Microsoft sign-in (refresh token)',STUDIO_NOTION_TOKEN:'Notion integration secret',STUDIO_ATLASSIAN_URL:'Atlassian site address',STUDIO_ATLASSIAN_EMAIL:'Atlassian account email',STUDIO_ATLASSIAN_TOKEN:'Atlassian API token'}[k])))
@@ -750,7 +749,7 @@ function deploy(standalone,localDraft={}){
        try{runtime=await runtimeSources()}catch(e){status.textContent=e.message;return}
        // The engines of databases saved in Keys & connections decide which drivers the package installs.
        let databases={}
-       if(spec.requirements.some(k=>/^STUDIO_DB_/.test(k))&&!teamSession)databases=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:'{"action":"list"}'}).then(r=>r.json()).then(d=>Object.fromEntries((d.databases||[]).map(x=>[x.name,x.engine]))).catch(()=>({}))
+       if(spec.requirements.some(k=>/^STUDIO_DB_/.test(k)))databases=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:'{"action":"list"}'}).then(r=>r.json()).then(d=>Object.fromEntries((d.databases||[]).map(x=>[x.name,x.engine]))).catch(()=>({}))
        if(!setup.isConnected||current!==generation)return
        a.href=URL.createObjectURL(zipFiles(packageFiles(spec,origin,{testCases:withTests?project.testCases:[],prices:workspace.prices||{},pdfjs,runtime,databases})))
        a.download=(project.name.replace(/[^a-z0-9_-]+/gi,'-').slice(0,60)||'agent')+'-server.zip'
@@ -778,7 +777,7 @@ function deploy(standalone,localDraft={}){
    const save=document.createElement('button')
    save.className='outline';save.textContent='Manage connections'
    key.closest('label').after(save)
-   save.onclick=()=>{key.value='';connections(()=>{deploy(true);$('existing')?.click()},'servers')}
+   save.onclick=()=>{key.value='';connections(()=>{deploy();$('existing')?.click()},'servers')}
    picker.onchange=()=>{url.value=picker.value;key.value='';reset()}
 
    let target,version,revision=0
@@ -837,192 +836,6 @@ function deploy(standalone,localDraft={}){
  $('fresh').onclick=()=>select(false)
  $('existing').onclick=()=>select(true)
  select(desktopPublishing()&&!requirements.some(k=>/^STUDIO_MCP_/.test(k))?'desktop':false)
-}
-
-async function teamReleases(project){
- dialog('Team releases','<div id="releasePanel"><p>Loading releases…</p></div>')
- const root=$('releasePanel')
- const request=async data=>{
-   const res=await fetch('/team-releases',{method:'POST',headers:studioHeaders(),body:JSON.stringify(data)})
-   const result=await res.json()
-   if(!res.ok||result.error)throw Error(result.error||'Request failed')
-   return result
- }
- function screen(){
-   root.replaceChildren()
-   const status=add('p','','danger')
-   status.setAttribute('role','alert')
-   return status
- }
- function add(tag,text,cls='',parent=root){
-   const el=document.createElement(tag)
-   el.textContent=text;el.className=cls;parent.append(el)
-   return el
- }
- function button(label,fn,parent=root,primary=false){
-   const b=add('button',label,primary?'primary':'',parent)
-   b.onclick=async()=>{
-     const status=root.querySelector('[role=alert]')
-     status.textContent=''
-     b.disabled=true
-     try{await fn()}catch(e){status.textContent=e.message;status.scrollIntoView({block:'nearest'})}
-     finally{b.disabled=false}
-   }
- }
- function field(label,limit=500){
-   const el=add('textarea','')
-   el.placeholder=label;el.setAttribute('aria-label',label);el.maxLength=limit
-   return el
- }
- function chat(r){
-   screen()
-   button('Back to releases',()=>list())
-   add('h3',r.name+' · v'+r.version)
-   add('p','Messages may reach configured models and tools. Use approved data only.')
-   const history=add('div','','teamHistory')
-   const input=field('Message',16000),actions=add('div','','teamActions')
-   let session
-   async function turn(data){
-     const busy=add('p','Running…', '',history)
-     input.disabled=true
-     actions.inert=true
-     try{
-       const result=await request({action:'chat',id:r.id,session,...data})
-       if(data.message)add('p','You · '+data.message,'',history)
-       actions.replaceChildren()
-       input.value=''
-       if(result.review){
-         add('p',result.prompt||'Review this draft','',history)
-         add('pre',result.draft,'',history)
-         for(const approved of [true,false])button(approved?'Approve draft':'Decline',()=>turn({review:result.review,approved}),actions)
-       }else{
-         session=result.session
-         add('pre',result.answer,'',history)
-         if(result.turn){
-           const rate=add('div','','teamActions',history)
-           for(const [rating,label] of [['up','👍 Helpful'],['down','👎 Not helpful']])button(label,async()=>{
-             await request({action:'feedback',id:r.id,turn:result.turn,rating})
-             rate.replaceChildren(add('small','Thanks for the feedback.','',rate))
-           },rate)
-         }
-         send()
-       }
-     }finally{
-       busy.remove();actions.inert=false;input.disabled=false
-       history.scrollTop=history.scrollHeight
-     }
-   }
-   function send(){button('Send',()=>turn({message:input.value}),actions,true)}
-   send()
- }
- async function monitor(items,days=1,id=''){
-   const {counts,recent,policy}=await request({action:'operations',days,id})
-   screen()
-   button('Back to releases',()=>list())
-   add('h3','Operations')
-   const controls=add('div','','opsControls')
-   const range=add('select','','',controls),version=add('select','','',controls)
-   range.setAttribute('aria-label','Reporting period')
-   version.setAttribute('aria-label','Release version')
-   for(const n of [1,7,30])range.add(new Option(n===1?'Last 24 hours':'Last '+n+' days',n))
-   const names=new Map(items.map(r=>[r.id,r.name+' · v'+r.version+' · '+r.author]))
-   version.add(new Option('All releases',''))
-   for(const [key,name] of names)version.add(new Option(name,key))
-   range.value=days;version.value=id
-   const refresh=()=>monitor(items,Number(range.value),version.value)
-   range.onchange=version.onchange=()=>refresh().catch(e=>root.querySelector('[role=alert]').textContent=e.message)
-   button('Refresh',refresh,controls)
-   const sum=(key,outcome)=>counts.reduce((n,c)=>n+(!outcome||c.outcome===outcome?c[key]:0),0)
-   const total=sum('n'),blocked=sum('n','blocked'),ran=total-blocked
-   const incomplete=sum('missingUsage')+sum('unpriced')
-   const cost=sum('models')&&incomplete===sum('models')?'Unavailable':'$'+sum('usd').toFixed(6)+(incomplete?' *':'')
-   const grid=add('div','','opsGrid')
-   for(const [label,value] of [
-     ['Chat requests',total],['Failed',sum('n','failed')],['Blocked',blocked],
-     ['Mean runtime',ran?Math.round((sum('ms')-sum('ms','blocked'))/ran)+' ms':'—'],
-     ['Model calls',sum('models')],['Tool calls',sum('tools')],
-     ['Input tokens',sum('input')],['Output tokens',sum('output')],['Est. cost · USD',cost]
-   ]){
-     const tile=add('div','','',grid)
-     add('span',label,'',tile);add('strong',String(value),'',tile)
-   }
-   if(!total)add('p','No chat requests in this period.')
-   if(incomplete)add('p','Partial totals. '+sum('missingUsage')+' calls lack token counts and '+sum('unpriced')+' lack pricing. Cost includes priced calls only.','danger')
-   const config=add('details','')
-   add('summary','Server limits and prices','',config)
-   add('p','Project limits can be stricter. Prices are USD per million tokens. Change team-policy.json on the server and restart to update these settings.','',config)
-   add('pre',Object.keys(policy).length?JSON.stringify(policy,null,2):'No additional team limits or prices configured.','',config)
-   add('h3','Recent activity')
-   add('p','Up to 100 chat requests and release decisions. Chat content is excluded.')
-   button('Download report',()=>{
-     const a=document.createElement('a')
-     a.href=URL.createObjectURL(new Blob([JSON.stringify({generated:new Date(),days,id,counts,recent,policy},null,2)],{type:'application/json'}))
-     a.download='team-operations.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
-   })
-   button('Download chats',async()=>{
-     const {enabled,entries}=await request({action:'transcripts',days,id})
-     if(!entries.length)throw Error(enabled?'No chats in this period.':'Transcripts are turned off. Set transcriptDays in team-policy.json to record them.')
-     const a=document.createElement('a')
-     a.href=URL.createObjectURL(new Blob([entries.map(e=>JSON.stringify(e)).join('\n')+'\n'],{type:'application/x-ndjson'}))
-     a.download='team-transcripts.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
-   })
-   add('p','Chats contain what people typed. Protect downloaded files. In Studio, open Test settings and choose Import chats to turn them into tests.')
-   for(const e of recent){
-     const card=add('div','','teamCard')
-     add('strong',(e.state||({ok:'Completed',failed:'Failed',blocked:'Blocked'})[e.outcome])+' · '+(names.get(e.release)||e.release),'',card)
-     add('p',new Date(e.at).toLocaleString()+' · '+e.user,'',card)
-     if(e.type==='team-chat')add('p',e.ms+' ms · '+e.models+' model calls · '+e.tools+' tool calls · '+(e.missingUsage?'Partial usage · ':'')+e.input+' in / '+e.output+' out','',card)
-   }
- }
- async function list(data={action:'list'}){
-   const {review,items}=await request(data)
-   screen()
-   if(review)button('Operations',()=>monitor(items))
-   add('p',teamSession.name+' · '+(review?'Reviewer':'Builder')+' · A second person must approve each version before the team can use it.')
-   if(project){
-     add('h3','Submit '+project.name)
-     root.append(readiness(project))
-     add('p','Reviewers can read the connected workflow, including instructions and notes. Remove secrets before submitting. Approval replaces your live version with the same name.')
-     const note=field('What changed and how did you test it?')
-     button('Submit for review',async()=>{
-       const submitted=project
-       project=null
-       try{await list({action:'submit',project:submitted,note:note.value})}catch(e){project=submitted;throw e}
-     },root,true)
-     button('Standalone server options',()=>deploy(true))
-   }
-   if(!items.length)add('p','No releases yet. Open a project and choose Deploy to submit one.')
-   for(const r of items){
-     const card=add('div','','teamCard')
-     add('strong',r.name+' · v'+r.version,'',card)
-     add('p',r.state+' · '+r.author,'',card)
-     if(r.events)add('p',r.events[0].note,'',card)
-     if(r.requirements.length)add('p','Server services · '+r.requirements.join(', '),'',card)
-     if(r.state==='Live')button('Open chat',()=>chat(r),card,true)
-     if(r.events)button('Inspect release',async()=>{
-       const snapshot=await request({action:'inspect',id:r.id})
-       screen()
-       button('Back to releases',()=>list())
-       add('h3',r.name+' · v'+r.version)
-       for(const e of r.events)add('p',e.state+' · '+e.user+' · '+new Date(e.at).toLocaleString()+' '+e.note)
-       if(r.missing.length)add('p','Administrator must set '+r.missing.map(k=>'TEAM_AGENT_'+k).join(', '),'danger')
-       add('p','Submitted workflow · '+snapshot.project.nodes.length+' blocks')
-       for(const n of snapshot.project.nodes)add('div',n.type+' · '+(n.name||n.id))
-       add('pre',JSON.stringify(snapshot.project,null,2),'teamHistory')
-       const mine=r.author===teamSession.name
-       if(!['Pending','Live'].includes(r.state))return
-       const reason=field('Decision note (required for rejection)')
-       const decide=action=>list({action,id:r.id,note:reason.value})
-       if(r.state==='Live')button('Pause release',()=>decide('pause'))
-       else if(mine)button('Withdraw submission',()=>decide('withdraw'))
-       else if(review){
-         button('Approve and publish',()=>decide('approve'),root,true)
-         button('Reject',()=>decide('reject'))
-       }
-     },card)
-   }
- }
- try{await list()}catch(e){screen().textContent=e.message}
 }
 
 // Deployment checks want a model call cap and test questions. Fill them in once, so Deploy works in one click;
@@ -1118,7 +931,7 @@ function readiness(project){
  return box
 }
 async function checkLocalRequirements(project,body,active,{action,status,retry,step,localDraft}){
- const reconnect=n=>setupModel(node(n.id),()=>{if(active())deploy(false,localDraft)},{publishing:true})
+ const reconnect=n=>setupModel(node(n.id),()=>{if(active())deploy(localDraft)},{publishing:true})
  const missingKey=project.nodes.find(n=>{
    if(!n.model||!['agent','decision'].includes(n.type))return false
    const p=provider(n.model)
@@ -1209,7 +1022,7 @@ function launchChecklist(project,test,current){
  const add=(ok,text,optional)=>items.push('<li class="'+(ok?'ok':optional?'optional':'todo')+'">'+icon(ok?'CircleCheck':optional?'Circle':'CircleDot',15)+'<span>'+text+'</span></li>')
  const ai=project.nodes.filter(n=>['agent','decision'].includes(n.type)&&modelFor(n)!==models[0])
  const cloudProviders=[...new Set(ai.map(n=>provider(modelFor(n))).filter(p=>!['On device','Local'].includes(p)))]
- if(!teamSession)for(const p of cloudProviders)add(hasKey(p),hasKey(p)?esc(p)+' key ready on this computer':'Add your '+esc(p)+' key in Models, or set it on the server you deploy to')
+ for(const p of cloudProviders)add(hasKey(p),hasKey(p)?esc(p)+' key ready on this computer':'Add your '+esc(p)+' key in Models, or set it on the server you deploy to')
  const cases=(graph.testCases||[]).filter(c=>c.input?.trim()).length
  add(cases>0,cases>=5?cases+' test cases':cases?cases+' test question'+(cases===1?'':'s')+' · add more realistic ones under Test cases':'Add test questions under Test cases (optional)',true)
  add(current&&!test.failed&&test.passed>0,!current?'Run the tests on this version (optional)':test.failed?test.failed+' test'+(test.failed===1?'':'s')+' failing: fix them or adjust the expectations':'All graded tests pass',!current)

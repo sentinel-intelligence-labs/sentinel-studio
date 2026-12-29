@@ -1,17 +1,15 @@
-const teamSession=window.studioTeam
-// Desktop edition: projects live in the Studio data folder on this computer.
-const diskSession=teamSession?undefined:window.studioDisk
+// Projects live in the Studio data folder on this computer. session.js sets studioDisk; without the server it is null.
+const diskSession=window.studioDisk
 const schemaVersion=1
-const studioHeaders=()=>({'Content-Type':'application/json',...(teamSession?{'X-Studio-User':teamSession.name}:{})})
+const studioHeaders=()=>({'Content-Type':'application/json'})
 let firstRun=false,migrating=false,dirty=false,writing=false,blocked=false,queued='',lastSaved='',saveTimer
 function emptyTab(){return {...starter(true),placeholder:true}}
 function loadProjects(){
  let data,reason='Could not load your saved workspace. Reload Studio or export any new work before leaving.'
  try{
-   if(teamSession===undefined)throw Error('Workspace unavailable')
+   if(diskSession===undefined)throw Error('Workspace unavailable')
    if(diskSession?.error){reason=diskSession.error;throw Error(reason)}
-   if(teamSession)data=teamSession.workspace
-   else if(diskSession?.workspace)data=diskSession.workspace
+   if(diskSession?.workspace)data=diskSession.workspace
    else{
      const saved=localStorage.getItem('studio-tabs'),old=localStorage.getItem('sentinel-v1')
      data=saved?JSON.parse(saved):old?{projects:[JSON.parse(old)],index:0}:null
@@ -82,7 +80,7 @@ function saveProblem(reason,retry=false){
 }
 function markSaved(){
  dirty=false;$('saveWarning').hidden=true
- $('saved').innerHTML=icon('CloudCheck',16)+(teamSession?'Saved to server':diskSession?'Saved on this computer':'Saved in browser')
+ $('saved').innerHTML=icon('CloudCheck',16)+(diskSession?'Saved on this computer':'Saved in browser')
 }
 // Typing saves after a short pause, so a large workspace is not copied on every keystroke.
 function persistProjects(){
@@ -95,11 +93,11 @@ function writeProjects(){
  saveTimer=undefined
  if(blocked)return
  const text=JSON.stringify(workspace)
- if(teamSession||diskSession){
+ if(diskSession){
    queued=text
    if(!writing&&text===lastSaved){markSaved();return}
    $('saved').textContent='Saving…'
-   void syncTeam()
+   void syncDisk()
    return
  }
  try{
@@ -135,33 +133,30 @@ async function diskText(text){
  for(const old of storedDocuments.keys())if(!texts.has(old))storedDocuments.delete(old)
  return JSON.stringify(data)
 }
-async function syncTeam(){
+async function syncDisk(){
  if(writing||blocked||!dirty)return
- const text=queued,remote=teamSession||diskSession
+ const text=queued
  writing=true
  try{
-   const save=async()=>fetch('/workspace',{method:'POST',headers:{...studioHeaders(),'If-Match':remote.version},body:await diskText(text),signal:AbortSignal.timeout(15000)})
+   const save=async()=>fetch('/workspace',{method:'POST',headers:{...studioHeaders(),'If-Match':diskSession.version},body:await diskText(text),signal:AbortSignal.timeout(15000)})
    let result=await save()
    // The documents folder lost a text Studio thought it had: store them again.
-   if(result.status===422&&diskSession){storedDocuments.clear();result=await save()}
-   if(result.status===409||result.status===401){
-     blocked=true
-     return saveProblem(result.status===409?'Another window saved a newer workspace. Download your changes, then reload.':'Your session ended. Download your changes, then sign in again.')
-   }
+   if(result.status===422){storedDocuments.clear();result=await save()}
+   if(result.status===409){blocked=true;return saveProblem('Another window saved a newer workspace. Download your changes, then reload.')}
    if(result.status===413){blocked=true;return saveProblem('Workspace too large. Back up your projects and reduce the notes.',true)}
    if(!result.ok)throw Error()
-   remote.version=(await result.json()).version
+   diskSession.version=(await result.json()).version
    lastSaved=text
    migrating=false
    if(queued===text)markSaved()
- }catch{blocked=true;saveProblem(diskSession?'Cannot save to the Studio data folder. Check that Studio is running and the folder is writable, then retry.':'Cannot reach Studio. Check your connection and retry.',true)}
- finally{writing=false;if(!blocked&&dirty&&queued!==lastSaved)void syncTeam()}
+ }catch{blocked=true;saveProblem('Cannot save to the Studio data folder. Check that Studio is running and the folder is writable, then retry.',true)}
+ finally{writing=false;if(!blocked&&dirty&&queued!==lastSaved)void syncDisk()}
 }
-// Browser storage is written at once when the page goes away; a disk or server save still pending asks first.
-window.addEventListener('pagehide',()=>{if(saveTimer&&!teamSession&&!diskSession){clearTimeout(saveTimer);writeProjects()}})
-window.addEventListener('beforeunload',e=>{if(saveTimer&&!teamSession&&!diskSession){clearTimeout(saveTimer);writeProjects()}if(dirty){e.preventDefault();e.returnValue=true}})
+// Browser storage is written at once when the page goes away; a disk save still pending asks first.
+window.addEventListener('pagehide',()=>{if(saveTimer&&!diskSession){clearTimeout(saveTimer);writeProjects()}})
+window.addEventListener('beforeunload',e=>{if(saveTimer&&!diskSession){clearTimeout(saveTimer);writeProjects()}if(dirty){e.preventDefault();e.returnValue=true}})
 window.addEventListener('storage',e=>{
- if(!teamSession&&!diskSession&&e.key==='studio-tabs'&&e.newValue!==lastSaved){
+ if(!diskSession&&e.key==='studio-tabs'&&e.newValue!==lastSaved){
    blocked=true
    saveProblem('This workspace changed in another browser tab. Back up any edits and reload.')
  }
@@ -179,12 +174,10 @@ function myProjects(){
  const rows=items.map((g,i)=>g.placeholder?'':'<div class="projectRow"><button title="'+esc(g.name)+'" data-open="'+i+'">'+icon('Workflow')+'<span>'+esc(g.name)+'</span><small>'+agents(g)+' · '+(i<open?'Open tab':'Saved')+'</small></button>'+
    '<button class="ghost" title="Rename project" aria-label="Rename '+esc(g.name)+'" data-rename="'+i+'">'+icon('Pencil',15)+'</button>'+
    (i>=open?'<button aria-label="Delete '+esc(g.name)+'" title="Delete project" class="danger" data-delete="'+i+'">'+icon('Trash2',16)+'</button>':'')+'</div>').join('')
- dialog('My projects',(teamSession?'<p class="eyebrow">Team workspace · '+esc(teamSession.name)+'</p>':'')+
-   '<div class="projectTools"><label class="librarySearch">'+icon('Search',16)+'<input id="findProject" type="search" aria-label="Find a project" placeholder="Find a project"></label><button id="newProjectTab" class="primary">'+icon('Plus',15)+'Blank canvas</button></div>'+
+ dialog('My projects','<div class="projectTools"><label class="librarySearch">'+icon('Search',16)+'<input id="findProject" type="search" aria-label="Find a project" placeholder="Find a project"></label><button id="newProjectTab" class="primary">'+icon('Plus',15)+'Blank canvas</button></div>'+
    '<div id="projectList"><p id="noProjects" hidden>No matching projects.</p>'+(rows||'<p>Your projects will appear here.</p>')+'</div>'+
-   '<p class="storageHint">'+(teamSession?'Projects are saved to your personal workspace on this server.':diskSession?'Projects save automatically to workspace.json in '+esc(diskSession.folder)+'. The previous save is kept as workspace.previous.json.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.')+'</p>'+
-   '<div class="projectActions"><button id="importProject" class="outline">'+icon('FolderOpen',16)+'Open file or backup…</button><button id="exportAll" class="outline" '+(rows?'':'disabled')+'>'+icon('Download',16)+'Export projects</button>'+
-   (teamSession?'<button id="teamReleases" class="outline">Team releases</button><button id="logout" class="outline" title="Sign out '+esc(teamSession.name)+'">Sign out</button>':'')+'</div>')
+   '<p class="storageHint">'+(diskSession?'Projects save automatically to workspace.json in '+esc(diskSession.folder)+'. The previous save is kept as workspace.previous.json.':'Projects are saved in this browser. Download a backup before changing browsers or clearing data.')+'</p>'+
+   '<div class="projectActions"><button id="importProject" class="outline">'+icon('FolderOpen',16)+'Open file or backup…</button><button id="exportAll" class="outline" '+(rows?'':'disabled')+'>'+icon('Download',16)+'Export projects</button></div>')
  const d=$('modal')
  $('newProjectTab').onclick=()=>{d.close();blankProject()}
  const filter=$('findProject')
@@ -217,21 +210,14 @@ function myProjects(){
  })
  $('importProject').onclick=()=>{d.close();$('importFile').click()}
  $('exportAll').onclick=backupProjects
- if($('teamReleases'))$('teamReleases').onclick=()=>teamReleases()
- if($('logout'))$('logout').onclick=async()=>{
-   await syncTeam()
-   if(dirty&&!confirm('Some changes are not saved. Sign out and discard unsaved edits?'))return
-   dirty=false
-   const form=document.createElement('form');form.method='POST';form.action='/logout';document.body.append(form);form.submit()
- }
  d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{d.close();openSaved(+b.dataset.open)})
  d.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
    const index=+b.dataset.delete-workspace.projects.length
    dialog('Delete saved project?','<p>This permanently removes '+esc(workspace.closed[index].name)+' from this workspace. Back up any work you want to keep first.</p>','Delete project',()=>{
-     if(!teamSession)for(const m of workspace.closed[index].nodes.filter(n=>n.type==='memory')){
+     for(const m of workspace.closed[index].nodes.filter(n=>n.type==='memory')){
        try{localStorage.removeItem('studio-memory:'+m.id)}catch{}
      }
-     if(!teamSession)for(const n of workspace.closed[index].nodes.filter(n=>n.behavior==='Supervisor')){
+     for(const n of workspace.closed[index].nodes.filter(n=>n.behavior==='Supervisor')){
        try{localStorage.removeItem(teamKey(workspace.closed[index],n))}catch{}
      }
      workspace.closed.splice(index,1);save();setTimeout(myProjects)
@@ -830,7 +816,7 @@ function installedHere(){
  return advice?.models?.length?[...new Set([advice.installed&&'device:'+advice.installed,...advice.models].filter(Boolean))]:advice?.recommended?['device:'+advice.recommended]:[]
 }
 function planningModels(){
- return [...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>n.type==='agent').map(n=>n.model)),...(!teamSession?installedHere():[]),...newestLive.values()].filter(m=>m&&m!==models[0]&&(!teamSession||provider(m)!=='On device')))]
+ return [...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(p=>p.nodes.filter(n=>n.type==='agent').map(n=>n.model)),...installedHere(),...newestLive.values()].filter(m=>m&&m!==models[0]))]
 }
 function planningControls(source=null){
  // Only models that can run now: cloud models with a key, and the model on this computer.
@@ -907,13 +893,13 @@ function servers(){
 // open: 'api' or 'servers' expands that section, for callers that send people here for one thing.
 function connections(onReturn,open){
  const connected=[...['Anthropic','Gemini','OpenAI','DeepSeek','OpenRouter','Hugging Face'].filter(hasKey).map(providerName),...[...customEndpoints].map(n=>n.replace(/_/g,' ')+' (custom endpoint)')]
- dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p>'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No cloud model keys yet. Models on this computer need none.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your account on this computer.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession&&!teamSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Hosts your HTTP tools may call, and their secrets. Secrets are never saved in projects.</p><label class="field">Approved hosts<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea><small>One per line, *.example.com includes subdomains.</small></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name<input id="credName" maxlength="40" placeholder="CRM"><small>Used as the credential name in tools.</small></label><label class="field">Header<input id="credHeader" maxlength="60" placeholder="X-API-Key"><small>Optional, Bearer token in Authorization if blank.</small></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay '+(diskSession&&!teamSession?'on this computer':'on the server')+' and are never saved in projects.</p>'+(diskSession&&!teamSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name<input id="mcpName" maxlength="40" placeholder="GITHUB"><small>Letters, numbers or _.</small></label><label class="field">Connects through<select id="mcpKind"><option value="url">A web address (Streamable HTTP)</option><option value="command">A program on this computer (stdio)</option></select></label><div id="mcpUrlFields"><label class="field">Address<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token<input id="mcpToken" type="password" autocomplete="off"><small>Optional, sent as a Bearer token. Leave it empty to sign in if the server asks.</small></label></div><div id="mcpCommandFields" hidden><label class="field">Command<input id="mcpCommand" autocomplete="off" placeholder="npx -y @modelcontextprotocol/server-filesystem C:/Shared"><small>The program and its arguments.</small></label><label class="field">Variables<textarea id="mcpEnv" rows="2" autocomplete="off" placeholder="GITHUB_PERSONAL_ACCESS_TOKEN=..."></textarea><small>Optional, KEY=value per line, saved encrypted.</small></label><p class="hint">Studio starts the program when an agent first uses it and stops it after ten idle minutes. It runs with your account’s access, so add only servers you trust. npx works without installing Node: Studio downloads npm the first time. Python servers run with uvx once uv is installed.</p></div><button class="outline" id="saveMcp">Save server</button></details>':'<p>The server administrator sets STUDIO_MCP_SERVER_NAME_URL (and optionally _TOKEN), or STUDIO_MCP_SERVER_NAME_COMMAND (and optionally _ENV) for a program, for each server.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details>'+
-   accountsSection(open)+'<details class="hubSection" '+(open==='databases'?'open':'')+'><summary>Databases</summary><p>Let agents look up data in PostgreSQL, MySQL or MariaDB, SQL Server or SQLite. Connection strings stay '+(diskSession&&!teamSession?'encrypted on this computer':'on the server')+' and are never saved in projects. Agents only read, in a read-only transaction, unless you allow changes.</p>'+
-   (diskSession&&!teamSession?'<div id="dbList"></div><details><summary>Add a database</summary><label class="field">Name<input id="dbName" maxlength="40" placeholder="SALES"><small>Letters, numbers or _.</small></label>'+
+ dialog('Keys & connections','<div id="connectionHub"><h3>AI models</h3><p>'+(connected.length?'Connected: '+esc(connected.join(', '))+'.':'No cloud model keys yet. Models on this computer need none.')+(workspace.defaultModel?' New agents use '+esc(modelLabel(workspace.defaultModel))+'.':'')+'</p><p>'+(diskSession?'Keys you choose to remember are encrypted for your account on this computer.':'Keys last until you reload Studio.')+'</p><button class="outline" id="hubModels">'+(connected.length?'Change models or keys':'Connect a model')+'</button>'+'<details class="hubSection" '+(open==='services'?'open':'')+'><summary>Search and data services</summary><p>Optional keys for services agents use. Without one, a service still works with lower limits.</p><div id="serviceList"></div></details>'+(diskSession?'<details class="hubSection" '+(open==='api'?'open':'')+'><summary>Slack, Teams, email and APIs</summary><p>Hosts your HTTP tools may call, and their secrets. Secrets are never saved in projects.</p><label class="field">Approved hosts<textarea id="apiHosts" rows="3" placeholder="api.example.com&#10;hooks.slack.com"></textarea><small>One per line, *.example.com includes subdomains.</small></label><button class="outline" id="saveHosts">Save hosts</button><div id="credList"></div><details><summary>Add a secret</summary><label class="field">Name<input id="credName" maxlength="40" placeholder="CRM"><small>Used as the credential name in tools.</small></label><label class="field">Header<input id="credHeader" maxlength="60" placeholder="X-API-Key"><small>Optional, Bearer token in Authorization if blank.</small></label><label class="field">Secret<input id="credSecret" type="password" autocomplete="off"></label><button class="outline" id="saveCred">Save secret</button></details><p id="apiStatus" role="status"></p></details>':'')+'<details class="hubSection" '+(open==='mcp'?'open':'')+'><summary>MCP servers</summary><p>Connect MCP servers, then import the tools your agents may use. Addresses and tokens stay on this computer and are never saved in projects.</p>'+(diskSession?'<div id="mcpList"></div><details><summary>Add an MCP server</summary><label class="field">Name<input id="mcpName" maxlength="40" placeholder="GITHUB"><small>Letters, numbers or _.</small></label><label class="field">Connects through<select id="mcpKind"><option value="url">A web address (Streamable HTTP)</option><option value="command">A program on this computer (stdio)</option></select></label><div id="mcpUrlFields"><label class="field">Address<input id="mcpUrl" type="url" placeholder="https://mcp.example.com/mcp"></label><label class="field">Token<input id="mcpToken" type="password" autocomplete="off"><small>Optional, sent as a Bearer token. Leave it empty to sign in if the server asks.</small></label></div><div id="mcpCommandFields" hidden><label class="field">Command<input id="mcpCommand" autocomplete="off" placeholder="npx -y @modelcontextprotocol/server-filesystem C:/Shared"><small>The program and its arguments.</small></label><label class="field">Variables<textarea id="mcpEnv" rows="2" autocomplete="off" placeholder="GITHUB_PERSONAL_ACCESS_TOKEN=..."></textarea><small>Optional, KEY=value per line, saved encrypted.</small></label><p class="hint">Studio starts the program when an agent first uses it and stops it after ten idle minutes. It runs with your account’s access, so add only servers you trust. npx works without installing Node: Studio downloads npm the first time. Python servers run with uvx once uv is installed.</p></div><button class="outline" id="saveMcp">Save server</button></details>':'<p>Start the Studio server to set this up.</p>')+'<button id="hubDiscover" class="outline">Import tools</button><p id="mcpStatus" role="status"></p></details>'+
+   accountsSection(open)+'<details class="hubSection" '+(open==='databases'?'open':'')+'><summary>Databases</summary><p>Let agents look up data in PostgreSQL, MySQL or MariaDB, SQL Server or SQLite. Connection strings stay encrypted on this computer and are never saved in projects. Agents only read, in a read-only transaction, unless you allow changes.</p>'+
+   (diskSession?'<div id="dbList"></div><details><summary>Add a database</summary><label class="field">Name<input id="dbName" maxlength="40" placeholder="SALES"><small>Letters, numbers or _.</small></label>'+
      '<label class="field">Connection string, or the full path of a SQLite file<input id="dbUrl" type="password" autocomplete="off" placeholder="postgres://reader:password@db.example.com:5432/sales"></label>'+
      '<p class="hint">Examples: postgres://user:password@host:5432/name?sslmode=require · mysql://user:password@host:3306/name · sqlserver://user:password@host:1433/name · C:/Data/shop.db. Studio downloads the driver the first time. Use a database user that may only read what agents need.</p>'+
      '<label class="check"><input type="checkbox" id="dbWrite"> Allow tools that change data · each change waits for the agent\'s Approvals setting</label><button class="outline" id="saveDb">Save and test</button></details>':
-     '<p>The server administrator sets STUDIO_DB_NAME_URL to each database’s connection string, and STUDIO_DB_NAME_WRITE=1 to allow changes.</p>')+
+     '<p>Start the Studio server to set this up.</p>')+
    '<button id="hubDatabaseTools" class="outline">Add database tools</button><p id="dbStatus" role="status"></p></details><details class="hubSection" '+(open==='servers'?'open':'')+'><summary>Deployment servers</summary><p>Save the address only. Deploy checks the server with a token before you can replace a workflow.</p><div id="destList"></div><label class="field">Name<input id="destName" maxlength="50" placeholder="Staging"></label><label class="field">Server address<input id="destOrigin" type="url" placeholder="https://agent.example.com"></label><button class="outline" id="saveDest">Save server</button><p id="destError" role="alert"></p></details></div>')
  if(typeof onReturn==='function'){
    const back=document.createElement('button')

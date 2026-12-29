@@ -56,7 +56,6 @@ backend/                  Node only
   sources.js              Connected folders and web pages (desktop)
   functions.cjs           Optional Python and JavaScript steps
   sandbox.js              Installs the desktop code sandbox for autonomous agents and opens their workspaces
-pro/                      Not in this repository: Sentinel Studio Pro, the commercial team edition (see Paid editions below)
 web/                      Browser editor, plain scripts that share one global scope
   index.html              Loads the scripts below, in order
   home.js                 My projects
@@ -124,21 +123,11 @@ Studio's security checks are in two files. Change a rule there, and every place 
 Three protections stay with the code they protect:
 - **Key encryption**, in [backend/keys.js](../backend/keys.js), uses Windows DPAPI, or AES-256-GCM with a key in the macOS Keychain or the Linux Secret Service (a 0600 key file where there is none).
 - **Platforms**, in [backend/platform.js](../backend/platform.js): the per-platform pins in local-models.json (`runtimes` keyed like `linux-x64`), unpacking zip and tar archives (a built-in unzip on Linux) and finding programs such as Homebrew's whisper-server.
-- **Team sign-in** is in Sentinel Studio Pro, which wraps `server.js` (see [Paid editions](#paid-editions)).
 - **The deployed agent's access tokens and single sign-on** are in `createAgentServer` in [agent-server.js](../web/runtime/agent-server.js). Token checks use `sameSecret`.
 
 The "Allow online requests?" prompt, which also covers MCP and API tools, is product behaviour in `runner.js`, not a rule in these files.
 
 Errors in requests: a body that is not a JSON object gets 400 before any route runs. Routes answer their own errors with a short message. Anything they miss is logged in the Studio window and answered with 500 by `safeHandle`, and a rejected promise nobody handled is logged by `keepRunning`. Neither stops Studio, so one failing request never takes deployed agents down. `tests/server.test.js` checks both on every route.
-
-## Paid editions
-
-This repository is Apache 2.0. Team and Enterprise features are Sentinel Studio Pro, a separate private package under a commercial license; the editions are compared on the [website](https://sentinel-intelligence.ai/en/studio/#editions).
-
-- **The pro folder.** Pro installs into a `pro` folder next to `server.js`, which this repository ignores. The team edition starts with `node pro/start-team.cjs`. Without the folder, Studio runs as the desktop edition, with nothing missing and no reminders.
-- **Sign-in** comes from Pro wrapping the requests `server.js` handles, so the open code needs no team code.
-- **The license check** is in Pro: a signed license file checked on the server, without internet. The open code has no license check.
-- **Basic safety** (approvals, allowed tools and websites, the code sandbox, encrypted keys) stays in the open code.
 
 ## Add a built-in tool
 
@@ -321,9 +310,8 @@ Requests from the editor are `POST` with JSON, same origin. `handle` in [server.
 
 To add a request:
 - Write an `async function myRoute(c)`. The context `c` holds `json(status, object)`, `res`, the parsed body as `data`, its common fields (`provider`, `model`, `action`, `input` and so on) and `secret(name, given, variable)` for keys.
-- Add the function to `routes`. Add it to `windowsOnly` if the team edition should refuse it, and to `bodyLimits` if it takes more than 600 KB.
+- Add the function to `routes`. Add it to `bodyLimits` if it takes more than 600 KB.
 - Use `stopOnClose(res)` as the signal for anything slow.
-- Desktop-only features check `desktop&&!teamOrigin`.
 
 The deployed agent's server follows the same pattern. `createAgentServer` in [agent-server.js](../web/runtime/agent-server.js) checks its settings in `serverSettings`, keeps spending in `spendingLedger`, and passes each request to a named route function.
 
@@ -331,7 +319,8 @@ The deployed agent's server follows the same pattern. `createAgentServer` in [ag
 
 - `node --test` runs everything in `tests/`. A test that needs Python is skipped when Python is missing.
 - `npm run check:browser` starts its own Studio with a temporary data folder for each journey. Run it from PowerShell on Windows. Never point the browser checks at your own Studio: they create projects.
-- `npm run package` builds the Windows, macOS, Linux and Team packages in `dist/` on any system. It copies the `web/` and `backend/` folders whole, so new files are included. CI builds them all, starts the Linux one, and builds and checks the Docker image.
+- `npm run package` builds the Windows, macOS and Linux packages in `dist/` on any system. It copies the `web/` and `backend/` folders whole, so new files are included. CI builds them all, starts the Linux one, and builds and checks the Docker image.
+- `node tests/mac-start.cjs <unpacked macOS package>` opens the package on a Mac's desktop, closes it again and checks its windows. The macOS workflow runs it every day. It uses the account's own Studio data and port, so close your Studio first.
 
 ## Releasing
 

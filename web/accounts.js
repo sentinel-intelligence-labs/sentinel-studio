@@ -7,9 +7,8 @@ const accountPermissions={
 }
 // The section in Keys & connections.
 function accountsSection(open){
- const local=diskSession&&!teamSession
- return '<details class="hubSection" '+(open==='accounts'?'open':'')+'><summary>Accounts</summary><p>Let agents use Google Drive and Gmail, OneDrive, SharePoint and Outlook, Notion, Jira and Confluence, and GitHub. Sign-ins stay '+(local?'encrypted on this computer':'on the server')+' and are never saved in projects. Tools that create something, such as a draft, an issue or a comment, wait for a person to approve each run.</p>'+
-   (local?'<div id="acctList"></div>':'<p>The server administrator sets the account settings, such as STUDIO_GOOGLE_REFRESH_TOKEN or STUDIO_NOTION_TOKEN. The Deploy guide lists them.</p>')+
+ return '<details class="hubSection" '+(open==='accounts'?'open':'')+'><summary>Accounts</summary><p>Let agents use Google Drive and Gmail, OneDrive, SharePoint and Outlook, Notion, Jira and Confluence, and GitHub. Sign-ins stay encrypted on this computer and are never saved in projects. Tools that create something, such as a draft, an issue or a comment, wait for a person to approve each run.</p>'+
+   (diskSession?'<div id="acctList"></div>':'<p>Start the Studio server to set this up.</p>')+
    '<button id="hubAccountTools" class="outline">Add account tools</button><p id="acctStatus" role="status"></p></details>'
 }
 async function accountCall(body){
@@ -134,8 +133,7 @@ async function accountTools(preset){
  }catch{}
  function choices(){
    const service=select.value,s=connectorServices[service],k=known[service],allowed=k?.permissions
-   const local=diskSession&&!teamSession
-   box.innerHTML=(k&&!k.configured?'<p class="hint">'+esc(s.name)+' is not connected yet. '+(local?'Connect it in Keys & connections, under Accounts.':'Ask the server administrator to set '+s.settings.join(', ')+'.')+' A deployed agent needs '+esc(s.settings.join(', '))+'.</p>'+(local?'<button class="outline" id="acctConnect">Open Keys & connections</button>':''):'')+
+   box.innerHTML=(k&&!k.configured?'<p class="hint">'+esc(s.name)+' is not connected yet. Connect it in Keys & connections, under Accounts. A deployed agent needs '+esc(s.settings.join(', '))+'.</p><button class="outline" id="acctConnect">Open Keys & connections</button>':'')+
      Object.entries(s.operations).map(([op,o])=>{
        const missing=allowed&&o.scope&&!allowed.includes(o.scope)
        return '<label class="check toolPick"><input type="checkbox" data-op="'+op+'"'+(o.effects==='write'||missing?'':' checked')+'><span><b>'+esc(o.name)+'</b><small>'+esc(o.description)+(o.effects==='write'?' Waits for the agent\'s Approvals setting.':'')+(missing?' · sign in again and allow this first':'')+'</small></span></label>'

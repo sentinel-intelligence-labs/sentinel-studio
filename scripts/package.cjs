@@ -1,8 +1,8 @@
 // Builds the Studio packages in dist/: Windows x64 (zip), macOS (Apple silicon and Intel) and Linux (x64 and arm64)
-// as .tar.gz, each with the Node.js runtime it needs, and the Team edition when Sentinel Studio Pro is in pro/.
+// as .tar.gz, each with the Node.js runtime it needs.
 // Runs on any system with Node 24: the archives are written here, so file modes are right wherever it runs.
 //   node scripts/package.cjs                 every package
-//   node scripts/package.cjs linux-x64 Team  only those
+//   node scripts/package.cjs linux-x64 macos-arm64  only those
 //   node scripts/package.cjs --sign key.pem --notes "What changed"   also writes dist/release.json and its signature
 //   node scripts/package.cjs --sign key.ppk --no-build   signs the packages already in dist
 //   node scripts/package.cjs --verify        checks dist/release.json, its signature and every package
@@ -94,10 +94,8 @@ async function nodeRuntime(target){
  return {node:read(t.bin),license:read('LICENSE'),bin:path.basename(t.bin)}
 }
 function walk(dir){return fs.readdirSync(path.join(root,dir),{withFileTypes:true}).flatMap(d=>d.isDirectory()?walk(dir+'/'+d.name):[dir+'/'+d.name])}
-function appFiles(team){
- const files=[...common,...fs.readdirSync(path.join(root,'backend')).filter(f=>fs.statSync(path.join(root,'backend',f)).isFile()).map(f=>'backend/'+f),...walk('web'),...walk('catalog')]
- if(team)files.push(...fs.readdirSync(path.join(root,'pro')).filter(f=>/\.(js|cjs|md)$/.test(f)).map(f=>'pro/'+f))
- return files
+function appFiles(){
+ return [...common,...fs.readdirSync(path.join(root,'backend')).filter(f=>fs.statSync(path.join(root,'backend',f)).isFile()).map(f=>'backend/'+f),...walk('web'),...walk('catalog')]
 }
 // Where each file goes in the package: guides beside the README, the launcher and START HERE at the top.
 function placed(file){
@@ -105,26 +103,23 @@ function placed(file){
  return file
 }
 async function build(edition,preview){
- const team=edition==='Team'
  const t=targets[edition],top='Sentinel-Studio-'+edition
  const entries=[]
  const add=(name,data,mode=0o644)=>entries.push({name:top+'/'+name,data,mode})
- for(const file of appFiles(team)){
+ for(const file of appFiles()){
    let data=fs.readFileSync(path.join(root,file))
    if(/^README(\.[\w-]+)?\.md$/.test(file))data=Buffer.from(data.toString('utf8').replaceAll('(docs/Studio-guide.','(Studio-guide.').replaceAll('(docs/Developer-guide.md','(https://github.com/sentinel-intelligence-labs/sentinel-studio/blob/main/docs/Developer-guide.md'))
    add(placed(file),data)
  }
- if(t){
-   const {node,license,bin}=await nodeRuntime(edition)
-   add('runtime/'+bin,node,0o755);add('runtime/LICENSE',license)
-   // Launchers for macOS and Linux need Unix line endings, whatever the checkout used.
-   const launcher=fs.readFileSync(path.join(root,'scripts',t.launcher))
-   add(t.launcher,t.format==='zip'?launcher:Buffer.from(launcher.toString('utf8').replace(/\r\n/g,'\n')),0o755)
-   add('START HERE.txt',Buffer.from(startHere(edition)))
- }
+ const {node,license,bin}=await nodeRuntime(edition)
+ add('runtime/'+bin,node,0o755);add('runtime/LICENSE',license)
+ // Launchers for macOS and Linux need Unix line endings, whatever the checkout used.
+ const launcher=fs.readFileSync(path.join(root,'scripts',t.launcher))
+ add(t.launcher,t.format==='zip'?launcher:Buffer.from(launcher.toString('utf8').replace(/\r\n/g,'\n')),0o755)
+ add('START HERE.txt',Buffer.from(startHere(edition)))
  fs.mkdirSync(dist,{recursive:true})
- const file=path.join(dist,top+(preview?'-'+preview:'')+(t?.format==='zip'||team?'.zip':'.tar.gz'))
- if(t?.format==='zip'||team)writeZip(file,entries);else writeTarGz(file,entries)
+ const file=path.join(dist,top+(preview?'-'+preview:'')+(t.format==='zip'?'.zip':'.tar.gz'))
+ if(t.format==='zip')writeZip(file,entries);else writeTarGz(file,entries)
  console.log(path.relative(root,file)+'  '+sha256(fs.readFileSync(file)))
 }
 function startHere(edition){
@@ -204,13 +199,9 @@ async function main(){
  }
  if(key&&skip)return signRelease(key,notes,passphrase)
  const asked=args
- const editions=[...Object.keys(targets),'Team'].filter(e=>!asked.length||asked.some(a=>e.toLowerCase()===a.toLowerCase()))
- if(!editions.length)throw Error('Choose from: '+[...Object.keys(targets),'Team'].join(', '))
- for(const edition of editions){
-   // The team edition is Sentinel Studio Pro, a separate private repository checked out in the pro folder.
-   if(edition==='Team'&&!fs.existsSync(path.join(root,'pro','team.js'))){console.log('Skipping the team edition: Sentinel Studio Pro is not in the pro folder.');continue}
-   await build(edition,preview)
- }
+ const editions=Object.keys(targets).filter(e=>!asked.length||asked.some(a=>e.toLowerCase()===a.toLowerCase()))
+ if(!editions.length)throw Error('Choose from: '+Object.keys(targets).join(', '))
+ for(const edition of editions)await build(edition,preview)
  if(key)signRelease(key,notes,passphrase)
 }
 module.exports={writeTarGz,writeZip,untarEntry,targets,signRelease}

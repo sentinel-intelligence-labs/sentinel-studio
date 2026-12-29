@@ -13,7 +13,7 @@ async function libraryEntries(){
  try{({items,official}=await requestCatalog('list',{quick:true}))}catch(e){problem=e.message}
  let templates=[]
  if(userTemplatesHere())try{templates=(await userTemplates('list')).templates||[]}catch{}
- if(diskSession&&!teamSession)try{mcpServers=new Set(((await mcpCall({action:'list'})).mcp||[]).map(s=>s.name))}catch{}
+ if(diskSession)try{mcpServers=new Set(((await mcpCall({action:'list'})).mcp||[]).map(s=>s.name))}catch{}
  const lang=(document.documentElement.lang||'en').toLowerCase()
  const taken={tools:new Set(),names:new Set(),files:new Set()}
  const entries=items.filter(i=>catalogKinds[i.kind]).map(i=>{
@@ -101,7 +101,7 @@ async function libraryDetails(e){
    e.mine?'<span>'+icon('UserRound',13)+'Yours</span>':e.reviewed?'':'<span class="community">Community item, not reviewed by Studio</span>',
    e.author&&e.author!=='Sentinel Studio'?'<span>'+'By {}'.replace('{}',esc(e.author))+'</span>':'',
    e.state==='installed'?'<span class="catalogState">Installed</span>':e.state==='update'?'<span class="catalogState update">Update available</span>':''].join('')
- const connector=e.kind==='connector',connects=connector&&diskSession&&!teamSession
+ const connector=e.kind==='connector',connects=connector&&diskSession
  const placing=!connector&&e.kind!=='template'&&canvas
  const main=connector?(connects?(e.state==='none'?'Connect':'Choose tools'):''):e.kind==='template'?'Open as new project':placing?'Add to canvas':''
  const extra=[]
@@ -120,7 +120,7 @@ async function libraryDetails(e){
    (effects.length?'<section class="libraryEffects"><h3>What it can do</h3><ul>'+effects.map((parts,i)=>'<li>'+icon('CircleCheck',15)+'<div>'+parts.map(p=>'<span>'+esc(p)+'</span>').join(' ')+'</div>'+(placing&&tools.length>1?'<button class="outline" data-place="'+i+'">Add</button>':'')+'</li>').join('')+'</ul></section>':'')+
    (guide?'<label class="field">Instructions<textarea rows="10" readonly id="librarySkill"></textarea></label>':'')+
    (e.state==='update'?'<p class="hint">You have an older version. Using it here updates it.</p>':'')+
-   (connector?(connects?'':'<p class="hint">'+'On a server, the administrator sets STUDIO_MCP_SERVER_{}_URL to its address.'.replace('{}',esc(mcpServerName(e.item.name)))+'</p>'):placing?'<p class="hint">'+(agentName?'Connects to {}.'.replace('{}',esc(agentName)):'Select an agent first to connect it.')+'</p>':e.kind!=='template'?'<p class="hint">Open a project to add it to the canvas.</p>':'')+
+   (connector?(connects?'':'<p class="hint">'+'Start the Studio server to set this up.'+'</p>'):placing?'<p class="hint">'+(agentName?'Connects to {}.'.replace('{}',esc(agentName)):'Select an agent first to connect it.')+'</p>':e.kind!=='template'?'<p class="hint">Open a project to add it to the canvas.</p>':'')+
    '<div class="actions">'+extra.map(([id,label])=>'<button class="outline" id="'+id+'">'+label+'</button>').join('')+(main?'<button class="primary" id="libraryMain">'+main+'</button>':'')+'</div>')
  $('modal').querySelector('.heading>.flex').prepend($('libraryBack'))
  if(guide)$('librarySkill').value=guide

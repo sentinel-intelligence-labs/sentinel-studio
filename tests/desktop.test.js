@@ -41,7 +41,6 @@ test('workspace store requires the current version and keeps the previous copy',
 
 test('desktop editor serves and saves the workspace from its data folder',async()=>{
   const start=await session()
-  assert.equal(start.studioTeam,null)
   assert.equal(start.studioDisk.workspace,null)
   assert.deepEqual(start.studioDisk.keys,[])
   const saved=await call('/workspace',{body:workspace('Disk'),headers:{'if-match':start.studioDisk.version}})

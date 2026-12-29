@@ -1,4 +1,4 @@
-# Only what the Studio image needs. pro/ (the private Pro edition), local models, data and keys stay out.
+# Only what the Studio image needs. Local models, data and keys stay out.
 *
 !server.js
 !package.json

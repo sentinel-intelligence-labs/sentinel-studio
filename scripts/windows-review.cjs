@@ -66,7 +66,7 @@ async function main(){
    const port=socket.address().port
    await new Promise(resolve=>socket.close(resolve))
    const child=spawn(path.join(cwd,'runtime/node.exe'),['backend/launcher.cjs'],{cwd,windowsHide:true,stdio:['ignore','pipe','inherit'],
-    env:{...process.env,PORT:String(port),STUDIO_NO_OPEN:'1',STUDIO_DATA:data,STUDIO_LOCAL_FOLDER:path.join(temp,'models'),STUDIO_CATALOG:'local',STUDIO_BACKGROUND:'0',STUDIO_URL:''}})
+    env:{...process.env,PORT:String(port),STUDIO_NO_OPEN:'1',STUDIO_DATA:data,STUDIO_LOCAL_FOLDER:path.join(temp,'models'),STUDIO_CATALOG:'local',STUDIO_BACKGROUND:'0'}})
    const exit=once(child,'exit')
    let page
    try{

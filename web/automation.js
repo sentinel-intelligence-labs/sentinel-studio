@@ -1,7 +1,7 @@
 function teamKey(project,n){return 'studio-team:'+project.id+':'+n.id}
 function teamSettings(n,p){
  const box=p.querySelector('[data-block="teamMemory"]')?.parentElement
- if(!box||!n.teamMemory||n.noMemory||teamSession)return
+ if(!box||!n.teamMemory||n.noMemory)return
  const key=teamKey(graph,n)
  try{
    const active=localStorage.getItem(key)!==null

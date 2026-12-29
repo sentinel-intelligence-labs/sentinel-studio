@@ -1,4 +1,4 @@
-// Desktop workspace file. Same version protocol as the team server: a write must name the version it replaces.
+// The workspace file. A write must name the version it replaces.
 // Long document texts in knowledge blocks are kept apart, in documents/<sha256>.txt, each written once: the workspace
 // names them with "valueRef" in place of "value", so an autosave does not send or write them again. Loading puts the
 // texts back, so the rest of Studio sees whole blocks. Documents no saved copy names are removed after a while.

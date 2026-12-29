@@ -7,7 +7,7 @@
 //   agent.fields     structured output, one "name (text|list|number|yes/no): description" per line
 //   agent.hideEvidence  leave tool results out of the answer, for drafts people send on
 //   agent.tests      test cases for Test → Run tests; match is Contains, Excludes, Equals, In order, Valid JSON or AI judge
-const userTemplatesHere=()=>!teamSession&&location.protocol==='http:'
+const userTemplatesHere=()=>location.protocol==='http:'
 // The templates people saved or imported, for Templates. The catalog's are in the Library (library.js).
 async function templateCatalog(){
  if(!userTemplatesHere())return []
@@ -30,7 +30,7 @@ function checkTemplate(t){
 async function everydayModel(){
  const preferred=workspace.defaultModel
  if(preferred&&(provider(preferred)==='On device'||hasKey(provider(preferred))))return preferred
- if(!teamSession&&location.protocol!=='file:'){
+ if(location.protocol!=='file:'){
    try{
      const response=await fetch('/device',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'status'}),signal:AbortSignal.timeout(2500)})
      // The model Studio recommends among those installed, as for new agents elsewhere.

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test.tap
+      - run: node --test --test-timeout=240000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test.tap
       - name: Report failing tests
         if: failure()
         shell: bash
@@ -26,3 +26,21 @@ jobs:
       - name: Check every script parses
         shell: bash
         run: for f in server.js backend/*.js backend/*.cjs web/*.js web/runtime/*.js; do node --check "$f"; done
+      # The package built from this code, opened on the Mac's desktop as a double-click does: Studio's window shows, the
+      # Terminal window closes, and closing Studio stops it. After a failure the run's page has the screenshots. In this
+      # job rather than its own, so a run needs one Mac.
+      - name: Start the package
+        if: "!cancelled()"
+        run: |
+          node scripts/package.cjs macOS-x64
+          mkdir "$HOME/studio" && tar -xzf dist/Sentinel-Studio-macOS-x64.tar.gz -C "$HOME/studio"
+          # GitHub allows Terminal more than a new Mac does.
+          tccutil reset AppleEvents com.apple.Terminal
+          node tests/mac-start.cjs "$HOME/studio/Sentinel-Studio-macOS-x64" mac-start
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: mac-start
+          path: mac-start
+          if-no-files-found: ignore
+          retention-days: 7

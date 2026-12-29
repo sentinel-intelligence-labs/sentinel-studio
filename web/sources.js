@@ -43,7 +43,7 @@ async function syncSource(n,s,signal){
 function renderSources(n){
  const box=$('sourceBox')
  if(!box)return
- const list=n.sources||[],desktop=diskSession&&!teamSession
+ const list=n.sources||[],desktop=diskSession
  // One place to add notes: files from anywhere, and on the desktop a folder or a website that stays in sync.
  box.innerHTML='<div class="field"><span>Add</span><div class="addRow"><button class="outline" id="addFiles" type="button" aria-haspopup="menu">'+icon('FileUp',15)+'Files or folder</button>'+
    (desktop?'<button class="outline" id="showPage" type="button" aria-expanded="false">'+icon('ArrowUpRight',15)+'Web page</button>':'')+
@@ -112,7 +112,7 @@ function renderSources(n){
 // Refreshes due sources in the open project in the background. Runs only while Studio is open.
 let sourceSync=false
 async function refreshSources(){
- if(sourceSync||busy||!diskSession||teamSession||document.hidden)return
+ if(sourceSync||busy||!diskSession||document.hidden)return
  sourceSync=true
  try{
    const project=graph

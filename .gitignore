@@ -21,6 +21,3 @@ benchmarks/templates/usage.jsonl
 benchmarks/templates/storm-work*/
 benchmarks/templates/*-charts/
 benchmarks/templates/*-files/
-
-# Sentinel Studio Pro, the paid add-on, is a separate private repository checked out here
-pro/

@@ -83,8 +83,8 @@ async function importMcpTools(pick){
    const {servers}=await requestMcp({servers:true},null,AbortSignal.timeout(10000))
    if(!servers.length){
      select.closest('.field').hidden=true;$('confirm').closest('.actions').hidden=true
-     box.innerHTML='<p>'+(diskSession&&!teamSession?'Add an MCP server in Keys & connections first.':'Ask the server administrator to set STUDIO_MCP_SERVER_NAME_URL or _COMMAND for each server.')+'</p>'+(diskSession&&!teamSession?'<button class="outline" id="mcpConnect">Open Keys & connections</button>':'')
-     if($('mcpConnect'))$('mcpConnect').onclick=()=>connections(null,'mcp')
+     box.innerHTML='<p>Add an MCP server in Keys & connections first.</p><button class="outline" id="mcpConnect">Open Keys & connections</button>'
+     $('mcpConnect').onclick=()=>connections(null,'mcp')
      return
    }
    select.innerHTML=servers.map(s=>'<option>'+esc(s)+'</option>').join('')
@@ -147,8 +147,8 @@ async function databaseTools(){
  }catch(e){box.textContent=e.message;return}
  if(!found.length){
    select.closest('.field').hidden=true;$('confirm').closest('.actions').hidden=true
-   box.innerHTML='<p>'+(diskSession&&!teamSession?'Add a database in Keys & connections first.':'Ask the server administrator to set STUDIO_DB_NAME_URL for each database.')+'</p>'+(diskSession&&!teamSession?'<button class="outline" id="dbConnect">Open Keys & connections</button>':'')
-   if($('dbConnect'))$('dbConnect').onclick=()=>connections(null,'databases')
+   box.innerHTML='<p>Add a database in Keys & connections first.</p><button class="outline" id="dbConnect">Open Keys & connections</button>'
+   $('dbConnect').onclick=()=>connections(null,'databases')
    return
  }
  select.innerHTML=found.map(d=>'<option>'+esc(d.name)+'</option>').join('')

@@ -1,1 +1,1 @@
-window.studioTeam=null
+window.studioDisk=null

@@ -3,11 +3,15 @@ const assert=require('node:assert/strict')
 const http=require('node:http'),net=require('node:net'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process')
 const {openWindows,pageScript}=require('../backend/open-windows')
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
+// A slow computer gets time: only what must not happen is checked after a fixed wait.
+const stops=async s=>{for(const end=Date.now()+10000;!s.stopped&&Date.now()<end;)await wait(20);assert.equal(s.stopped,1)}
 
-async function studio(t,{keep=()=>false,times={closed:150,lost:900,first:900}}={}){
+async function studio(t,{keep=()=>false,times={closed:150,lost:2000,first:10000}}={}){
   const server=http.createServer((req,res)=>res.end('ok'))
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
-  t.after(()=>{server.closeAllConnections();server.close()})
+  // The windows are closed too: one left open by a failed test would keep the whole run waiting.
+  const sockets=new Set();server.on('connection',k=>{sockets.add(k);k.on('close',()=>sockets.delete(k))})
+  t.after(()=>{server.close();for(const k of sockets)k.destroy()})
   const port=server.address().port,s={port,stopped:0}
   s.windows=openWindows(server,{port,keep,stop:()=>{s.stopped++},times})
   s.open=async()=>{const w=new WebSocket('ws://127.0.0.1:'+port+'/window',{headers:{Origin:'http://127.0.0.1:'+port}});await new Promise((r,j)=>{w.onopen=r;w.onerror=()=>j(Error('refused'))});return w}
@@ -19,18 +23,16 @@ test('Studio stops shortly after its last window closes, not before',async t=>{
   assert.equal(s.windows.count(),2)
   one.close();await wait(300)
   assert.equal(s.stopped,0,'another window is open')
-  two.close();await wait(400)
-  assert.equal(s.stopped,1)
+  two.close();await stops(s)
 })
 
 test('reloading the page does not stop Studio, however slowly it loads',async t=>{
-  const s=await studio(t),page=await s.open()
-  page.close();await wait(80)
-  for(let i=0;i<4;i++){await fetch('http://127.0.0.1:'+s.port+'/app.js').then(r=>r.text());await wait(80)}
-  const again=await s.open();await wait(400)
+  const s=await studio(t,{times:{closed:1500,lost:10000,first:10000}}),page=await s.open()
+  page.close()
+  for(let i=0;i<5;i++){await wait(400);await fetch('http://127.0.0.1:'+s.port+'/app.js').then(r=>r.text())}
+  const again=await s.open();await wait(1700)
   assert.equal(s.stopped,0)
-  again.close();await wait(400)
-  assert.equal(s.stopped,1)
+  again.close();await stops(s)
 })
 
 test('a window that disappears without a goodbye gets longer to come back',async t=>{
@@ -40,8 +42,7 @@ test('a window that disappears without a goodbye gets longer to come back',async
   assert.match(String(answer),/^HTTP\/1\.1 101 [\s\S]*Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK\+xOo=/)
   raw.destroy();await wait(500)
   assert.equal(s.stopped,0)
-  await wait(700)
-  assert.equal(s.stopped,1)
+  await stops(s)
 })
 
 test('Studio set to keep running stays on, and stops with its window once that is turned off',async t=>{
@@ -52,14 +53,12 @@ test('Studio set to keep running stays on, and stops with its window once that i
   assert.equal(s.stopped,0)
   const back=await s.open();keep=false;await wait(200)
   assert.equal(s.stopped,0,'its window is still open')
-  back.close();await wait(300)
-  assert.equal(s.stopped,1)
+  back.close();await stops(s)
 })
 
 test('Studio that never gets a window stops, instead of running unseen',async t=>{
   const s=await studio(t,{times:{closed:50,lost:50,first:150}})
-  await wait(400)
-  assert.equal(s.stopped,1)
+  await stops(s)
 })
 
 test('only Studio’s own pages count as windows',async t=>{
@@ -89,7 +88,7 @@ test('the start script starts Studio without a terminal and ends; closing Studio
   fs.writeFileSync(stub,"const cp=require('node:child_process'),real=cp.spawn;cp.spawn=(program,args,o)=>{const url=(args||[]).map(String).find(a=>a.includes('http://127.0.0.1'));if(!url)return real(program,args,o);require('node:fs').appendFileSync("+JSON.stringify(opened)+",url+'\\n');return real(process.execPath,['-e',''],o)}")
   const probe=net.createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r))
   const env={...process.env,PORT:String(port),STUDIO_DATA:path.join(dir,'data'),STUDIO_UPDATES:'off',STUDIO_CATALOG:'local',HOME:dir,APPDATA:path.join(dir,'AppData'),NODE_OPTIONS:'--require "'+stub.replaceAll('\\','/')+'"',DISPLAY:':99'}
-  for(const k of ['STUDIO_NO_OPEN','STUDIO_BACKGROUND','STUDIO_URL','STUDIO_RESTARTABLE','TERM_PROGRAM'])delete env[k]
+  for(const k of ['STUDIO_NO_OPEN','STUDIO_BACKGROUND','STUDIO_RESTARTABLE','TERM_PROGRAM'])delete env[k]
   const at='http://127.0.0.1:'+port,up=()=>fetch(at+'/studio-status').then(r=>r.ok).catch(()=>false)
   const start=()=>new Promise(r=>{
     const file=path.join(root,scripts[process.platform])

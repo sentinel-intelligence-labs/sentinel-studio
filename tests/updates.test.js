@@ -1,4 +1,4 @@
-// Signed updates of the packaged desktop edition: check, download, put in place at the next start, and go back.
+// Signed updates of the downloaded package: check, download, put in place at the next start, and go back.
 const test=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto')
 const {compareVersions,verifyManifest,signManifest,archiveFiles,applyStaged,updater}=require('../backend/updates')

@@ -168,16 +168,15 @@ test('a deployment keeps the search setting and asks for the embedding and reran
   assert.match((await agent.chat('Where can I leave my car?')).answer,/garage costs 5 euros/)
 })
 
-test('the editor server checks search requests and the team edition refuses them',async()=>{
+test('the editor server checks search requests',async()=>{
   const handle=require('../server')
   const host='127.0.0.1:'+(process.env.PORT||4180)
-  const send=async(payload,team)=>{
-    const req=Object.assign(Readable.from([JSON.stringify(payload)]),{method:'POST',url:'/search',headers:{host,origin:team||'http://'+host,'content-type':'application/json'},socket:{remoteAddress:'127.0.0.1'}})
+  const send=async payload=>{
+    const req=Object.assign(Readable.from([JSON.stringify(payload)]),{method:'POST',url:'/search',headers:{host,origin:'http://'+host,'content-type':'application/json'},socket:{remoteAddress:'127.0.0.1'}})
     const result={}
-    await handle(req,{writeHead(status){result.status=status},end(body){result.data=JSON.parse(body)},on(){}},team)
+    await handle(req,{writeHead(status){result.status=status},end(body){result.data=JSON.parse(body)},on(){}})
     return result
   }
   assert.deepEqual(await send({passages:'notes',query:'q'}),{status:400,data:{error:'Check the passages and the question.'}})
   assert.deepEqual(await send({passages:[{text:'a',source:'b'}],query:7}),{status:400,data:{error:'Check the passages and the question.'}})
-  assert.equal((await send({passages:[],query:'q'},'https://team.example')).data.error,'Use Studio on your computer to search documents by meaning.')
 })

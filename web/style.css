@@ -362,11 +362,10 @@ dialog:has(#recipe),dialog:has(#harness){width:min(740px,95vw)}
 
 .opArgs textarea{width:100%;min-width:0;font:13px/1.5 Consolas,monospace;background:#132442;color:#f0f3f9;padding:12px;border-radius:8px}#codeSetup{margin:12px 0;background:#f0f3f9;border-radius:10px;padding:10px}#codeSetup button{display:inline-flex;margin:3px}#codeSetup button[hidden]{display:none}
 
-#releasePanel .teamCard{border:1px solid #dfe5ef;border-radius:12px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
 #releasePanel button{margin:6px 6px 6px 0;padding:9px 12px;border:1px solid #cbd8eb;border-radius:8px}
 #releasePanel textarea{width:100%;min-height:72px;padding:10px;border:1px solid #cbd8eb;border-radius:8px}
-#releasePanel pre,#releasePanel .teamHistory{white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f3f9;padding:12px;border-radius:8px;max-height:32vh;overflow:auto;font-size:13px}
-#releasePanel .teamHistory:empty,#releasePanel [role=alert]:empty{display:none}
+#releasePanel pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f3f9;padding:12px;border-radius:8px;max-height:32vh;overflow:auto;font-size:13px}
+#releasePanel [role=alert]:empty{display:none}
 
 #releasePanel .opsControls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 #releasePanel .opsControls select{max-width:100%;min-width:100px;flex:1;border:1px solid #cbd8eb;border-radius:8px;padding:8px}

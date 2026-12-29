@@ -9,7 +9,6 @@
   },
   "scripts": {
     "start": "node server.js",
-    "start:team": "node pro/start-team.cjs",
     "test": "node --test",
     "check:hosting": "node scripts/check-hosting.cjs",
     "check:windows": "node scripts/windows-review.cjs",

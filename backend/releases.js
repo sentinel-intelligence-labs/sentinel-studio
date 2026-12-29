@@ -1,4 +1,4 @@
-// Desktop-only publisher. Never mounts on the hosted team server.
+// Publishes agents on this computer.
 const {replaceFile}=require('./replace-file')
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {localServices,attachmentParts,chatStream,deploymentSpec,runConversation,generateForServer,agentMessages,agentReply,mcpAnswer,checkAttachments,acceptedInputs,hasAudio,startSchedules,nextRun,webhookMessage,speechSettings,synthesizeSpeech}=require('../web/runtime/remote')
@@ -79,7 +79,6 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
    }
    // Autonomous agents work in Studio's workspaces; shared files download from Studio's /agent-files route.
    if(spec.autonomous){
-     if(!workspaces)throw Error('Autonomous agents need the Studio desktop edition.')
      const ws=workspaces()
      if(spec.autonomous.code&&!ws.ready())throw Error('Install the code sandbox in the agent settings before publishing.')
      Object.assign(spec,{workspaces:ws,fileUrl:(id,name)=>{if(owner){if(runOwners.size>=5000)runOwners.delete(runOwners.keys().next().value);runOwners.set(id,owner)}return '/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/')}})

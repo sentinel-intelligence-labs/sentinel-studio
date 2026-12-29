@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: 24
       # The product has no runtime dependencies. Playwright is only needed for the optional browser smoke checks.
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test.tap
+      - run: node --test --test-timeout=240000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=test.tap
       # Failing tests as annotations, so they show on the run's page without opening the log.
       - name: Report failing tests
         if: failure()

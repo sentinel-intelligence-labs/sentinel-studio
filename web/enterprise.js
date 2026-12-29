@@ -123,7 +123,7 @@ function paperDesk(){
 async function selectWriter(writer){
  const preferred=workspace.defaultModel
  if(preferred&&(hasKey(provider(preferred))||provider(preferred)==='Local'))writer.model=preferred
- else if(!teamSession&&location.protocol!=='file:'){
+ else if(location.protocol!=='file:'){
    try{
      const response=await fetch('/device',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action:'status'}),signal:AbortSignal.timeout(2500)})
      const data=await response.json(),installed=data.models.filter(m=>m.installed)
@@ -165,7 +165,7 @@ function researchDialog(){
      info.innerHTML='<p>Searches OpenAlex and Crossref. No account needed.</p><div class="teamPreview">'+['Surveys','Recent research','Evaluations'].map(name=>'<div>'+icon('BookOpenText',16)+name+'</div>').join('')+'</div><p>Internet required. Review the question and press Send to start.</p>'
      return
    }
-   const options=[...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(g=>g.nodes.map(n=>n.model)),...newestLive.values(),...(!teamSession?installedHere():[])].filter(m=>m&&m!=='Local search'))]
+   const options=[...new Set([workspace.defaultModel,...(workspace.presets||[]).map(p=>p.model),...workspace.projects.flatMap(g=>g.nodes.map(n=>n.model)),...newestLive.values(),...installedHere()].filter(m=>m&&m!=='Local search'))]
    info.innerHTML='<p>Uses your configured AI model and Tavily to generate a report. Up to 6 tasks, 12 searches and 21 model calls. Provider charges may apply.</p><label class="field">Team model<select id="researchModel">'+options.map(m=>'<option value="'+esc(m)+'">'+esc(modelLabel(m))+'</option>').join('')+'</select></label><label class="field">Tavily key<input type="password" id="tavily" autocomplete="off" placeholder="Use session or server key"><small>Session only.</small></label>'
  }
  $('researchMode').onchange=change;change()

@@ -1,4 +1,4 @@
-// Workspaces and code sandbox for autonomous agents (desktop edition). The workspaces and the sandbox itself are
+// Workspaces and code sandbox for autonomous agents. The workspaces and the sandbox itself are
 // agentWorkspaces in web/runtime/workspace.js, shared with deployed agents. Here Studio installs the files: the same
 // pinned wasmtime and python.wasm as code steps, plus the hash-checked Python packages.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')

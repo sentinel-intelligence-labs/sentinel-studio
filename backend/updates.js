@@ -1,4 +1,4 @@
-// Studio updates for the packaged desktop edition. Each release publishes release.json, listing every package with its
+// Studio updates for the downloaded package. Each release publishes release.json, listing every package with its
 // size and SHA-256, and release.json.sig, an Ed25519 signature of those exact bytes made with Sentinel's release key.
 // Studio checks the signature against the public keys below, downloads the package for this computer, checks its
 // SHA-256, and unpacks it into .update/ready in the install folder. The launcher puts it in place at the next start

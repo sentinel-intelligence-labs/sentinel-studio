@@ -4,8 +4,7 @@ const {config}=require('./backend/config')
 const port=config.port
 // Commands of agents, in Studio and in agents shared from this computer, read it from the environment.
 if(config.shellVariables)process.env.SHELL_VARIABLES=config.shellVariables
-const hosted=!!process.env.STUDIO_URL
-const local=hosted?null:require('./backend/local')
+const local=require('./backend/local')
 
 // Local deployments live in the data folder so they survive installing a new version. Older versions kept them next to the app.
 function releaseFolder(){
@@ -20,7 +19,7 @@ function releaseFolder(){
 const networkPort=config.sharePort
 let network
 function shareOnNetwork(){
- if(network||hosted||!keepRunning.on)return
+ if(network||!keepRunning.on)return
  network=require('node:http').createServer((req,res)=>releases.network(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500);res.end()}))
  network.on('error',e=>{console.error('Network sharing is unavailable: '+e.message);network=null})
  network.listen(networkPort,'0.0.0.0',()=>console.log('Sharing local agents on port '+networkPort))
@@ -32,12 +31,11 @@ const remote=require('./web/runtime/remote'),{chatCompletion,providerKey,usageTo
 // MCP servers started with npx get npm first when Studio's Node has none; they stop when Studio exits.
 require('./web/runtime/mcp-stdio').setMcpPrepare(args=>require('./backend/npm').prepareMcpProgram(args))
 remote.setDatabaseDrivers((name,version)=>require('./backend/drivers').loadDriver(name,version))
-// Desktop keeps projects and remembered keys in a per-user folder that survives installing a new version.
-// The team server has its own storage.
+// Projects and remembered keys are kept in a per-user folder that survives installing a new version.
 const dataDir=config.dataFolder
-const desktop=hosted?null:{store:require('./backend/storage').workspaceStore(dataDir),keys:require('./backend/keys').keyStore(dataDir)}
-if(desktop)desktop.connections=require('./backend/connections').connections(dataDir,desktop.keys)
-const releases=hosted?null:require('./backend/releases')(local,releaseFolder(),async()=>{await desktop.keys.ready;return {...desktop.connections.env(),connectorStore:desktop.connections.accountStore}},()=>shareOnNetwork(),()=>sandbox(),()=>stopWhenClosed.on)
+const desktop={store:require('./backend/storage').workspaceStore(dataDir),keys:require('./backend/keys').keyStore(dataDir)}
+desktop.connections=require('./backend/connections').connections(dataDir,desktop.keys)
+const releases=require('./backend/releases')(local,releaseFolder(),async()=>{await desktop.keys.ready;return {...desktop.connections.env(),connectorStore:desktop.connections.accountStore}},()=>shareOnNetwork(),()=>sandbox(),()=>stopWhenClosed.on)
 // Autonomous agents' workspaces and code sandbox, created on first use.
 let agentSandboxes
 const sandbox=()=>agentSandboxes??=require('./backend/sandbox').sandboxes(config.localFolder)
@@ -89,24 +87,23 @@ function failure(provider,model,status,data){
 
 // ---- Pages and files
 
-// The desktop page's remembered projects and keys. The team edition keeps its own.
-async function sessionScript({res,teamOrigin}){
+// The page's remembered projects and keys.
+async function sessionScript({res}){
  res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'})
- if(!desktop||teamOrigin)return res.end('window.studioTeam=null')
  let disk
  try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN',Telegram:'TELEGRAM_BOT_TOKEN','Slack bot':'SLACK_BOT_TOKEN','Slack app':'SLACK_APP_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),customEndpoints:[...new Set([...desktop.connections.summary().models.map(m=>m.name),...require('./backend/connections').customServers(process.env)])],folder:dataDir}}
  catch{disk={error:'Could not read workspace.json in the Studio data folder. Restore workspace.previous.json or move the file aside, then reload.'}}
- return res.end('window.studioTeam=null;window.studioDisk=JSON.parse('+JSON.stringify(JSON.stringify(disk))+')'+(stopWhenClosed.on?'\n'+require('./backend/open-windows').pageScript:''))
+ return res.end('window.studioDisk=JSON.parse('+JSON.stringify(JSON.stringify(disk))+')'+(stopWhenClosed.on?'\n'+require('./backend/open-windows').pageScript:''))
 }
 async function hfModels({res,json}){
  res.setHeader('Cache-Control','no-store')
  try{return json(200,{models:await liveModels()})}
  catch{return json(503,{error:'Could not load the Hugging Face catalog.'})}
 }
-// GET addresses answered before Studio's files. Network sharing is for local deployments on the desktop.
+// GET addresses answered before Studio's files. Network sharing is for local deployments.
 const pageRoutes={
  '/studio-status':({json})=>json(200,{studio:'pilot-1',version:require('./backend/updates').currentVersion(__dirname)}),
- '/network':({json,teamOrigin})=>!teamOrigin&&releases?json(200,{addresses:networkAddresses(),listening:!!network}):json(403,{error:'Request denied'}),
+ '/network':({json})=>json(200,{addresses:networkAddresses(),listening:!!network}),
  '/session.js':sessionScript,
  '/hf-models':hfModels}
 // Files an autonomous agent shared. The run id in the address is random and unguessable.
@@ -151,9 +148,8 @@ function stopOnClose(res){
  res.on('close',()=>abort.abort())
  return abort.signal
 }
-// Settings for actions, HTTP tools and MCP servers. On the desktop, Connections join the server environment.
-async function serviceEnv(teamOrigin){
- if(!desktop||teamOrigin)return process.env
+// Settings for actions, HTTP tools and MCP servers: Keys & connections, joined to Studio's environment.
+async function serviceEnv(){
  await desktop.keys.ready
  const env=desktop.connections.env()
  rememberSecrets(env)
@@ -165,7 +161,6 @@ function modelProblem(provider,model){
  if(typeof model!=='string'||!model.match(/^[\w./:-]{1,150}$/))return 'Check the model ID in Models.'
 }
 const notConnected=provider=>(provider==='Anthropic'?'Claude':provider)+' isn’t connected yet. Open Models and add your key.'
-const deviceOnly='On-device models run in Studio on your own computer. Choose a hosted model instead.'
 // Any number of tools, each with its own id. Tool plugins send their input schema, which the provider receives as is.
 function toolsProblem(tools,format){
  const param=p=>typeof p?.name==='string'&&/^[A-Za-z_][\w-]{0,63}$/.test(p.name)&&(p.description===undefined||typeof p.description==='string'&&p.description.length<=300)
@@ -177,30 +172,27 @@ const settingsProblem=(limit,temperature)=>(limit!==undefined&&(!Number.isIntege
 
 // ---- Settings: connections, sources, keys and model lists
 
-async function changeConnections({req,json,data,teamOrigin}){
- if(!desktop||teamOrigin)return json(403,{error:'Connections are managed by the server administrator.'})
+async function changeConnections({req,json,data}){
  await desktop.keys.ready
  // Google and Microsoft send the browser back to this Studio after sign-in.
  if(data?.action==='oauth-start'||data?.action==='mcp-signin')data.redirect='http://localhost:'+(port||req.socket.localPort)+'/oauth/callback'
  try{return json(200,await desktop.connections.change(data))}
  catch(e){return json(422,{error:e.message})}
 }
-async function readSources({res,json,data,action,teamOrigin}){
- if(!desktop||teamOrigin||hosted)return json(403,{error:'Connected folders and web pages are available in the desktop edition. Upload documents instead.'})
+async function readSources({res,json,data,action}){
  const signal=stopOnClose(res),{path:folder,url,pages}=data,sources=require('./backend/sources')
  try{return json(200,action==='pick'?{path:await sources.pickFolder(signal)}:action==='folder'?await sources.readFolder(folder,signal):await sources.readPages(url,pages,signal))}
  catch(e){return json(422,{error:signal.aborted?'Stopped.':e.message})}
 }
-async function changeKeys({json,action,provider,key,teamOrigin}){
- if(!desktop||teamOrigin)return json(403,{error:'Keys can only be remembered by the desktop edition.'})
+async function changeKeys({json,action,provider,key}){
  try{return json(200,await desktop.keys.change(action,provider,key))}
  catch(e){return json(422,{error:e.message})}
 }
-async function listModels({json,provider,key,secret,data,teamOrigin}){
+async function listModels({json,provider,key,secret,data}){
  // A custom endpoint lists what its server offers at /models, next to /chat/completions.
  if(provider==='Custom'){
    let endpoint
-   try{endpoint=remote.customEndpoint(await serviceEnv(teamOrigin),String(data.name||'')+':x')}catch(e){return json(400,{error:e.message})}
+   try{endpoint=remote.customEndpoint(await serviceEnv(),String(data.name||'')+':x')}catch(e){return json(400,{error:e.message})}
    try{
      const response=await fetch(endpoint.url.replace(/\/chat\/completions$/,'/models'),{headers:endpoint.key?{Authorization:'Bearer '+endpoint.key}:{},redirect:'error',signal:AbortSignal.timeout(15000)})
      const body=await response.json().catch(()=>({}))
@@ -254,8 +246,7 @@ async function listModels({json,provider,key,secret,data,teamOrigin}){
 
 // ---- Code blocks and autonomous agents
 
-async function runFunction({res,json,data,action,input,teamOrigin}){
- if(teamOrigin||hosted)return json(403,{error:'Use the desktop edition for code blocks.'})
+async function runFunction({res,json,data,action,input}){
  const runtime=require('./backend/functions.cjs'),signal=stopOnClose(res)
  try{
    if(action==='status')return json(200,{ready:runtime.ready()})
@@ -309,17 +300,17 @@ function approvedComputer(signal,line){
  return ({signal:taskSignal,approve})=>require('./web/runtime/computer').createComputer({signal:taskSignal,approve:approve||ask})
 }
 async function runAgent(c){
- const {res,json,data:b,action,teamOrigin,provider,key,instructions,history,limit,temperature,saved,secret}=c
+ const {res,json,data:b,action,provider,key,instructions,history,limit,temperature,saved,secret}=c
  let {model}=c
  let {images}=c
- const sb=sandbox(),supported=!!require('./web/runtime/workspace').sandboxPins().wasmtime[process.platform+'-'+process.arch]&&!teamOrigin&&!hosted
- if(action==='checkpoint'&&!teamOrigin&&!hosted){
+ const sb=sandbox(),supported=!!require('./web/runtime/workspace').sandboxPins().wasmtime[process.platform+'-'+process.arch]
+ if(action==='checkpoint'){
    const state=typeof b.resume==='string'&&sb.validId(b.resume)&&sb.loadState(b.resume)
    return json(200,{available:!!state})
  }
  if(action==='status')return json(200,{code:supported&&sb.ready(),data:supported&&sb.dataReady(),supported,browser:supported&&!!require('./web/runtime/browser').findBrowser()})
  if(action==='install'){
-   if(!supported)return json(403,{error:teamOrigin||hosted?'The code sandbox runs in Studio on your computer.':'The code sandbox is not available for this operating system.'})
+   if(!supported)return json(403,{error:'The code sandbox is not available for this operating system.'})
    try{await sb.prepare();return json(200,{code:true,data:sb.dataReady(),supported})}catch(e){return json(422,{error:e.message})}
  }
  // A message the person adds while an autonomous task runs: the agent reads it at its next step.
@@ -343,12 +334,11 @@ async function runAgent(c){
  if(problem)return json(400,{error:problem})
  const {task,skills=[],blocks=[],documents=[],files,turns,toolLimit,code:allowCode}=b
  const device=provider==='On device'
- if(device&&teamOrigin)return json(400,{error:deviceOnly})
  const wrongModel=modelProblem(provider,model)
  if(wrongModel)return json(400,{error:wrongModel})
  let token=device?'':provider==='Custom'?'':await secret(provider,key,providerKey(provider)),url
  if(provider==='Custom'){
-   try{({url,key:token,model}=remote.customEndpoint(await serviceEnv(teamOrigin),model))}catch(e){return json(400,{error:e.message})}
+   try{({url,key:token,model}=remote.customEndpoint(await serviceEnv(),model))}catch(e){return json(400,{error:e.message})}
  }else if(!device&&!token)return json(400,{error:notConnected(provider)})
  // The project's image engine, checked the same way as in a deployment.
  const draw=b.draw&&remote.imageMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['images'],draw:b.draw.engine,drawModel:b.draw.model}]})
@@ -356,12 +346,12 @@ async function runAgent(c){
  const film=b.film&&remote.videoMaker({nodes:[{type:'agent',toolMode:'Autonomous'},{type:'output',returns:['videos'],film:b.film.engine,filmModel:b.film.model}]})
  // A test run goes on until it ends or the person stops it (closing the chat stops it too).
  const signal=stopOnClose(res)
- const env=await serviceEnv(teamOrigin)
+ const env=await serviceEnv()
  const hooks={builtin:(name,input)=>remote.builtinTool(name,input,signal),
    search:(q,s,focus)=>focus==='News search'?remote.newsSearch(q,signal):remote.paperSearch(q,focus,signal),
-   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal),database:(request,input)=>remote.databaseRequest(env,request,input,signal),connector:(request,input)=>remote.connectorRequest(env,request,input,signal,accountStore(teamOrigin)),
-   // Code tools run in the sandbox on this computer; a team server has no sandbox.
-   ...(teamOrigin||hosted?{}:{script:(op,source,input,s)=>require('./backend/functions.cjs').run(op,source,input,s||signal)})}
+   mcp:(name,input)=>remote.mcpRequest(env,name,input,signal),http:(tool,input)=>remote.httpTool(env,tool,input,signal),database:(request,input)=>remote.databaseRequest(env,request,input,signal),connector:(request,input)=>remote.connectorRequest(env,request,input,signal,desktop.connections.accountStore),
+   // Code tools run in the sandbox on this computer.
+   script:(op,source,input,s)=>require('./backend/functions.cjs').run(op,source,input,s||signal)}
  // Service keys: one entered for this session, else one saved on this computer, else the server environment.
  const services=b.serviceKeys
  if(services!==undefined&&!(services&&typeof services==='object'&&Object.entries(services).every(([k,v])=>k==='Tavily'&&(v==null||typeof v==='string'&&v.length<=400))))return json(400,{error:'Check the service keys.'})
@@ -395,7 +385,7 @@ async function runAgent(c){
    const result=await require('./web/runtime/autonomy').agentTask({task,images,history:history||[],instructions:instructions||'',skills,blocks,documents,files,extensions:b.extensions,hasRules:b.hasRules===true,...(require('./web/runtime/engine').approvalModes.includes(b.approvals)?{approvals:b.approvals}:{}),...(b.approvalRules?{approvalRules:require('./web/runtime/engine').approvalRules(b.approvalRules)}:{}),...(b.planFirst===true?{planFirst:true}:{}),...(typeof b.resume==='string'?{resume:b.resume}:{}),...(b.share===false?{share:false}:{}),...(draw?{draw}:{}),...(film?{film}:{}),toolLimit,steps:turns,code:allowCode!==false&&supported,provider,model,...(typeof b.zone==='string'?{zone:b.zone.slice(0,64)}:{})},
      {turn:r=>{line({event:{type:'model'}});return turn(r)},workspaces:sb,
      // Images the agent creates, with the engine the project's Chat output names: the keys in Studio, or Z-Image here.
-     generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,...(teamOrigin?{}:{imageUrl:signal=>require('./backend/imagegen').url(signal)})},signal),
+     generateImage:(request,how,signal)=>remote.generateImage(request,how,{OPENAI_API_KEY:typeof b.imageKey==='string'&&how.engine==='OpenAI'&&b.imageKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.imageKey==='string'&&how.engine==='Gemini'&&b.imageKey||saved('Gemini')||undefined,imageUrl:signal=>require('./backend/imagegen').url(signal)},signal),
      // Videos the agent creates, with the key entered in Studio or saved on this computer.
      generateVideo:(request,how,signal)=>remote.generateVideo(request,how,{OPENAI_API_KEY:typeof b.filmKey==='string'&&how.engine==='OpenAI'&&b.filmKey||saved('OpenAI')||undefined,GEMINI_API_KEY:typeof b.filmKey==='string'&&how.engine==='Gemini'&&b.filmKey||saved('Gemini')||undefined},signal),
      vision:device?async id=>((await local.status()).models||[]).find(m=>m.id===id)?.vision==='ready':undefined,tavily,hooks,signal,shell,browser,computer,ask:askPerson(signal,line),inbox:()=>inbox.splice(0),emit:event=>line({event}),fileUrl:(id,name)=>'/agent-files/'+id+'/'+name.split('/').map(encodeURIComponent).join('/'),limits:{window:device?local.contextFor(model):remote.contextTokens(provider,model)}})
@@ -410,16 +400,16 @@ async function runAgent(c){
 
 // ---- Tools a test run calls one at a time
 
-async function sendAction({res,json,data,input,teamOrigin}){
+async function sendAction({res,json,data,input}){
  const signal=stopOnClose(res),n=data.node
  if(!n||typeof n!=='object')return json(400,{error:'Choose an action.'})
  const node=Object.fromEntries(['name','value','credential','to','subject'].map(k=>[k,typeof n[k]==='string'?n[k].slice(0,500):'']))
- const env=await serviceEnv(teamOrigin)
+ const env=await serviceEnv()
  try{return json(200,await remote.sendAction(env,node,typeof input==='string'?input.slice(0,200000):'',signal))}
  catch(e){return json(502,{error:signal.aborted?'Stopped.':e.message})}
 }
-async function callHttpTool({res,json,data:{tool},input,teamOrigin}){
- const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
+async function callHttpTool({res,json,data:{tool},input}){
+ const signal=stopOnClose(res),env=await serviceEnv()
  try{return json(200,await remote.httpTool(env,tool&&typeof tool==='object'?tool:{},input,signal))}
  catch(e){return json(502,{error:signal.aborted?'Stopped.':e.message})}
 }
@@ -429,8 +419,8 @@ async function callBuiltinTool({res,json,data:{name},input}){
  try{return json(200,await remote.builtinTool(name,input,signal))}
  catch(e){return json(502,{error:signal.aborted?'Stopped.':e.message})}
 }
-async function callMcp({res,json,data,input,teamOrigin}){
- const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
+async function callMcp({res,json,data,input}){
+ const signal=stopOnClose(res),env=await serviceEnv()
  try{return json(200,await remote.mcpRequest(env,data.name,input,signal))}
  catch(e){return json(502,{error:/^(MCP |Use HTTPS|Set STUDIO_|Select an approved|Choose an MCP|Provide the inputs|The MCP server program|Close the quote|Enter the program|Write the MCP server|An MCP server can)|reported an error: |is set by Studio for MCP/.test(e.message)?e.message:'Could not connect to the configured MCP service.'})}
 }
@@ -466,8 +456,8 @@ function languageScript({req,res,json}){
  return send('studioCatalog('+data(code)+','+data(packs[code])+')\n')
 }
 // SQL tools: the server holds the connection string, so a page only names the database.
-async function callDatabase({res,json,data,input,teamOrigin}){
- const signal=stopOnClose(res),env=await serviceEnv(teamOrigin)
+async function callDatabase({res,json,data,input}){
+ const signal=stopOnClose(res),env=await serviceEnv()
  // The databases this server knows, with their engine and whether tools may change them; never their addresses.
  if(data?.list===true)return json(200,{databases:Object.keys(env).map(k=>k.match(/^STUDIO_DB_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean).sort().map(name=>{
    let engine='unknown'
@@ -481,16 +471,15 @@ async function callDatabase({res,json,data,input,teamOrigin}){
  catch(e){return json(502,{error:e.message})}
 }
 // Connected accounts: Google, Microsoft 365, Notion, Jira and Confluence, GitHub. The server holds the sign-ins.
-const accountStore=teamOrigin=>!teamOrigin&&desktop?desktop.connections.accountStore:undefined
-async function callConnector({res,json,data,input,teamOrigin}){
- const signal=stopOnClose(res),env=await serviceEnv(teamOrigin),r=data?.request
- // Which services this server can use, and for Google and Microsoft what the sign-in allows; never a secret.
+async function callConnector({res,json,data,input}){
+ const signal=stopOnClose(res),env=await serviceEnv(),r=data?.request
+ // Which services this Studio can use, and for Google and Microsoft what the sign-in allows; never a secret.
  if(data?.list===true){
-   const accounts=!teamOrigin&&desktop?desktop.connections.summary().accounts:{}
+   const accounts=desktop.connections.summary().accounts
    return json(200,{services:Object.entries(remote.connectorServices).map(([service,s])=>({service,name:s.name,configured:remote.connectorRequirements(service).every(k=>String(env[k]||'').trim()),...(accounts[service]?.permissions?.length?{permissions:accounts[service].permissions}:{})}))})
  }
  if(!r||typeof r!=='object'||typeof r.service!=='string'||typeof r.operation!=='string')return json(400,{error:'Check the account tool.'})
- try{return json(200,await remote.connectorRequest(env,{service:r.service,operation:r.operation},input&&typeof input==='object'&&!Array.isArray(input)?input:{},signal,accountStore(teamOrigin)))}
+ try{return json(200,await remote.connectorRequest(env,{service:r.service,operation:r.operation},input&&typeof input==='object'&&!Array.isArray(input)?input:{},signal,desktop.connections.accountStore))}
  catch(e){return json(502,{error:signal.aborted?'Stopped.':e.message})}
 }
 // The browser returns here from Google or Microsoft after the person signs in.
@@ -500,7 +489,6 @@ async function oauthCallback({req,res}){
    res.writeHead(ok?200:400,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'",'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
    res.end('<!doctype html><html lang="'+words.code+'"><meta charset="utf-8"><title>Sentinel Studio</title><body style="font:16px system-ui;margin:15vh auto;max-width:34em;padding:0 1em"><h1 style="font-size:1.3em">'+words(ok?'Connected':'Not connected')+'</h1><p>'+words(text).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c])+'</p>')
  }
- if(!desktop)return page(false,'Accounts are connected in Studio on your computer.')
  await desktop.keys.ready
  const r=await desktop.connections.finishSignIn(new URL(req.url,'http://127.0.0.1').searchParams,AbortSignal.timeout(30000))
  return page(r.ok,r.text)
@@ -527,11 +515,9 @@ function userTemplates({json,data,action}){
  }catch(e){return json(400,{error:e.message})}
 }
 // The community catalog: lists shared templates, tool files and skills, and reads one checked against its hash.
-async function communityCatalog({json,data,action,teamOrigin}){
+async function communityCatalog({json,data,action}){
  // The template gallery reads Studio's own catalog, quickly; browsing and other catalogs wait longer.
  const quick=data.quick===true,signal=AbortSignal.timeout(quick?6000:30000)
- // A team server shows the templates of Studio's own catalog; other catalogs and installing are for the desktop.
- if((teamOrigin||hosted)&&data.source)return json(403,{error:'Use Studio on your computer to browse other catalogs.'})
  try{
    const store=require('./backend/catalog').catalog({root:__dirname,cache:require('node:path').join(dataDir,'catalog-cache'),local:process.env.STUDIO_CATALOG==='local'})
    if(action==='list')return json(200,await store.list(data.source,signal,{quick}))
@@ -556,13 +542,13 @@ async function imagegenCommand({json,action}){
  catch(e){return json(400,{error:e.message})}
 }
 // The Test panel's audio, as text, the same way a deployment transcribes it before the run.
-async function transcribe({res,json,data,key,saved,teamOrigin}){
+async function transcribe({res,json,data,key,saved}){
  if(!Array.isArray(data.audio)||!data.audio.length||!data.audio.every(a=>remote.attachmentKind(String(a?.type||''))==='audio'))return json(400,{error:'Attach audio to transcribe.'})
  const project={nodes:[{type:'input',accepts:['audio'],transcribe:data.transcribe}]}
  const signal=stopOnClose(res)
  try{
    const list=remote.checkAttachments(data.audio,project)
-   const env={OPENAI_API_KEY:typeof key==='string'&&key||saved('OpenAI')||undefined,...(teamOrigin?{}:{speechUrl:(id,signal)=>require('./backend/speech').url(id,signal)})}
+   const env={OPENAI_API_KEY:typeof key==='string'&&key||saved('OpenAI')||undefined,speechUrl:(id,signal)=>require('./backend/speech').url(id,signal)}
    return json(200,{heard:await remote.transcribeAudio(list,project,env,signal)})
  }catch(e){return json(400,{error:e.message})}
 }
@@ -585,8 +571,7 @@ async function deviceCommand({json,data,action,model,setup,source}){
 
 // ---- Model answers for the Test panel's model steps
 
-async function generateOnDevice({res,json,teamOrigin,model,instructions,input,passages,history,images,temperature,limit,format}){
- if(teamOrigin)return json(400,{error:deviceOnly})
+async function generateOnDevice({res,json,model,instructions,input,passages,history,images,temperature,limit,format}){
  const signal=stopOnClose(res)
  const user=(passages?'Reference material:\n'+passages+'\n\n':'')+input
  try{
@@ -599,7 +584,7 @@ async function generateOnDevice({res,json,teamOrigin,model,instructions,input,pa
  }catch(e){return json(503,{error:e.message})}
 }
 async function generate(c){
- const {res,json,provider,key,instructions,input,passages,history,temperature,limit,tools,format,images,stream,secret,teamOrigin}=c
+ const {res,json,provider,key,instructions,input,passages,history,temperature,limit,tools,format,images,stream,secret}=c
  let {model}=c
  if(provider==='On device')return generateOnDevice(c)
  const problem=modelProblem(provider,model)
@@ -607,7 +592,7 @@ async function generate(c){
  // A custom endpoint's address and key come from Keys & connections or the server environment, as in a deployment.
  let token,url
  if(provider==='Custom'){
-   try{({url,key:token,model}=remote.customEndpoint(await serviceEnv(teamOrigin),model))}catch(e){return json(400,{error:e.message})}
+   try{({url,key:token,model}=remote.customEndpoint(await serviceEnv(),model))}catch(e){return json(400,{error:e.message})}
  }else{
    token=await secret(provider,key,providerKey(provider))
    if(!token)return json(400,{error:notConnected(provider)})
@@ -642,13 +627,12 @@ async function generate(c){
 // ---- The route table
 
 // The settings routes carry no model output settings, so they skip that check.
-// Signed updates of the packaged desktop edition (backend/updates.js): checked at start and daily, downloaded in the
+// Signed updates of the downloaded package (backend/updates.js): checked at start and daily, downloaded in the
 // background when updates is auto, and put in place by the launcher at the next start.
 let studioUpdates
 const updates=()=>studioUpdates??=require('./backend/updates').updater({mode:config.updates,...(config.updateSource?{source:config.updateSource}:{})})
-if(desktop)updates().start()
-async function changeUpdates({json,action,teamOrigin}){
- if(!desktop||teamOrigin)return json(403,{error:'The server administrator updates this Studio.'})
+updates().start()
+async function changeUpdates({json,action}){
  const u=updates()
  try{
    if(action==='status')return json(200,u.status())
@@ -668,8 +652,7 @@ async function changeUpdates({json,action,teamOrigin}){
  return json(400,{error:'Choose an update action.'})
 }
 // Settings → Keep Studio running: after the last window closes, start at sign-in, or quit. Also Settings → Add to Start menu.
-function runInBackground({json,data,action,teamOrigin}){
- if(!desktop||teamOrigin)return json(403,{error:'The server administrator runs this Studio.'})
+function runInBackground({json,data,action}){
  const b=require('./backend/background').background({root:__dirname})
  try{
    if(action==='status')return json(200,b.status())
@@ -683,28 +666,23 @@ function runInBackground({json,data,action,teamOrigin}){
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels,'/updates':changeUpdates,'/background':runInBackground}
 const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
  '/research':research,'/user-templates':userTemplates,'/catalog':communityCatalog,'/skill-link':skillLink,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
-// Features that run on this computer, which the team edition refuses.
-// Features that use this computer's own hardware or files: Studio on a person's computer, not the team server.
-const windowsOnly={'/device':'Use Studio on your computer for on-device models.','/imagegen':'Use Studio on your computer to create images locally.',
- '/user-templates':'Use Studio on your computer to save templates.','/speech':'Use Studio on your computer for local speech to text.',
- '/search':'Use Studio on your computer to search documents by meaning.'}
 // Request size limits. Autonomous runs and audio may carry attached files, and searches a project's documents, so
 // /agent, /transcribe and /search accept more.
 const bodyLimits={'/agent':40e6,'/ocr':28e6,'/transcribe':40e6,'/search':40e6,'/generate':15e6,'/user-templates':2.5e6}
 
-async function handle(req,res,teamOrigin){
+async function handle(req,res){
  const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(obj))}
- const host=req.headers.host,c={req,res,json,host,teamOrigin}
- if(!teamOrigin&&!security.localOnly(req,port||req.socket.localPort))return json(403,{error:'Local access only'})
- if(!teamOrigin&&containerAccess&&!containerAccess.allowed(req,res))return
- if(!teamOrigin&&releases&&(req.url==='/releases'||req.url.startsWith('/apps/')))return releases(req,res)
- if(!teamOrigin&&security.fromAnotherSite(req))return json(403,{error:'Local access only'})
+ const host=req.headers.host,c={req,res,json,host}
+ if(!security.localOnly(req,port||req.socket.localPort))return json(403,{error:'Local access only'})
+ if(containerAccess&&!containerAccess.allowed(req,res))return
+ if(req.url==='/releases'||req.url.startsWith('/apps/'))return releases(req,res)
+ if(security.fromAnotherSite(req))return json(403,{error:'Local access only'})
  if(req.method==='GET'){
    res.setHeader(...security.sameOriginOnly)
    if(Object.hasOwn(pageRoutes,req.url))return pageRoutes[req.url](c)
    if(req.url.startsWith('/agent-files/'))return agentFile(c)
    if(req.url.startsWith('/i18n/'))return languageScript(c)
-   if(!teamOrigin&&/^\/oauth\/callback(\?|$)/.test(req.url))return oauthCallback(c)
+   if(/^\/oauth\/callback(\?|$)/.test(req.url))return oauthCallback(c)
    const asset=security.webFile(webRoot,req.url)
    if(asset){
      const [file,type]=asset
@@ -712,10 +690,9 @@ async function handle(req,res,teamOrigin){
      return res.end(fs.readFileSync(file))
    }
  }
- if(desktop&&!teamOrigin&&req.url==='/workspace'&&req.method==='POST')return saveWorkspace(c)
- if(desktop&&!teamOrigin&&req.url==='/documents'&&req.method==='POST')return saveDocument(c)
- if(!Object.hasOwn(routes,req.url)||!security.sameOrigin(req,teamOrigin||'http://'+host))return json(403,{error:'Request denied'})
- if(teamOrigin&&windowsOnly[req.url])return json(403,{error:windowsOnly[req.url]})
+ if(req.url==='/workspace'&&req.method==='POST')return saveWorkspace(c)
+ if(req.url==='/documents'&&req.method==='POST')return saveDocument(c)
+ if(!Object.hasOwn(routes,req.url)||!security.sameOrigin(req,'http://'+host))return json(403,{error:'Request denied'})
  try{
    let body=''
    req.setEncoding('utf8')
@@ -731,9 +708,9 @@ async function handle(req,res,teamOrigin){
    const problem=toolsProblem(tools,format)
    if(problem)return json(400,{error:problem})
    if(!Object.hasOwn(settingsRoutes,req.url)&&settingsProblem(limit,temperature))return json(400,{error:'Check the model output settings.'})
-   const saved=name=>!teamOrigin&&desktop?.keys.get(name)
+   const saved=name=>desktop.keys.get(name)
    // A key entered for this request, else one saved on this computer, else the server environment.
-   const secret=async(name,given,variable)=>{if(desktop)await desktop.keys.ready;return given||saved(name)||(!teamOrigin&&process.env[variable])}
+   const secret=async(name,given,variable)=>{await desktop.keys.ready;return given||saved(name)||process.env[variable]}
    Object.assign(c,{data,provider,model,key,instructions,input,passages,history,action,limit,temperature,focus,stream,tools,format,options,setup,source,images,saved,secret})
    return await routes[req.url](c)
  }catch(e){
@@ -744,22 +721,21 @@ async function handle(req,res,teamOrigin){
 }
 // Node ignores the promise a request handler returns, so an error outside a route's own checks would otherwise end
 // Studio, and every agent it runs. It is logged and the request gets a 500 instead.
-function safeHandle(req,res,...rest){
- return Promise.resolve().then(()=>handle(req,res,...rest)).catch(e=>{
+function safeHandle(req,res){
+ return Promise.resolve().then(()=>handle(req,res)).catch(e=>{
    console.error('Studio request '+req.url.split('?')[0]+' failed: '+hideSecrets(String(e?.stack||e)))
    try{if(res.headersSent)res.end();else{res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'Studio could not finish this request.'}))}}catch{}
  })
 }
-// Studio in a container (STUDIO_CONTAINER=1 without the team edition) listens on every interface inside it, so each
-// browser signs in first.
-const containerAccess=!hosted&&process.env.STUDIO_CONTAINER==='1'?require('./backend/container-access').containerAccess(process.env.STUDIO_ACCESS_TOKEN):null
+// Studio in a container (STUDIO_CONTAINER=1) listens on every interface inside it, so each browser signs in first.
+const containerAccess=process.env.STUDIO_CONTAINER==='1'?require('./backend/container-access').containerAccess(process.env.STUDIO_ACCESS_TOKEN):null
 module.exports=safeHandle
 // A promise rejected with no handler, such as in a background schedule or chat app, is logged instead of stopping
 // Studio and every agent it runs. Agents shared on the network are served again. Called by the launcher and when
 // server.js runs directly.
 function keepRunning(){
  if(keepRunning.on)return;keepRunning.on=true
- try{if(releases?.shared())shareOnNetwork()}catch{}
+ try{if(releases.shared())shareOnNetwork()}catch{}
  process.on('unhandledRejection',e=>console.error('Studio kept running after an unhandled error: '+hideSecrets(String(e?.stack||e))))
 }
 module.exports.keepRunning=keepRunning
@@ -771,14 +747,11 @@ function stopWhenClosed(server){
 }
 module.exports.stopWhenClosed=stopWhenClosed
 if(require.main===module){
- // The team edition is Sentinel Studio Pro, a separate commercial package installed in the pro folder.
- if(hosted&&!fs.existsSync(require('node:path').join(__dirname,'pro','team.js'))){console.error('The team edition needs Sentinel Studio Pro in the pro folder. See https://sentinel-intelligence.ai/en/studio/#editions.');process.exit(1)}
- const handler=hosted?require('./pro/team').teamHandler(safeHandle,process.env.STUDIO_URL):safeHandle
  keepRunning()
  const bind=process.env.STUDIO_CONTAINER==='1'?'0.0.0.0':'127.0.0.1'
- const server=http.createServer(handler)
+ const server=http.createServer(safeHandle)
  server.listen(port,bind,()=>{
-   const address=process.env.STUDIO_URL||'http://127.0.0.1:'+server.address().port
+   const address='http://127.0.0.1:'+server.address().port
    console.log('Sentinel Studio '+(containerAccess?containerAccess.link(address):address))
  })
 }

@@ -134,7 +134,7 @@ function team(){
 // What Studio recommends for this computer's graphics card: the best model already installed, and the best that fits.
 let deviceAdvice=null
 async function adviseDevice(){
- if(location.protocol!=='http:'||typeof teamSession!=='undefined'&&teamSession)return
+ if(location.protocol!=='http:')return
  try{
    const r=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'})})
    const data=r.ok?await r.json():null
@@ -409,7 +409,6 @@ function builtinTemplates(){
  ['Zap','Text tools','Count words or choose another text tool.'],
  
  ['Cpu','On-device assistant','Generate text with your selected on-device model. Set up the model in Models → Local models.']]
- if(teamSession)data.pop()
  data.push(['ListFilter','Smart museum','Route questions by topic, then review the answer.'],['Wrench','City weather','Get current weather from Open-Meteo using a city name.'])
  data.push(['ListFilter','CSV quality check','Profile missing values, duplicates and numeric ranges locally.'])
  data.push(...starterKits.map(k=>['BookOpen',k.name,k.goal]))
@@ -490,7 +489,7 @@ const savedKeys=new Set(diskSession?.keys||[])
 // Names of providers whose key is set in the Studio server's environment. Never values.
 const envKeys=new Set(diskSession?.envKeys||[])
 // Custom model endpoints by name: saved in Keys & connections, or set in the server environment (CUSTOM_NAME_URL).
-const customEndpoints=new Set(diskSession?.customEndpoints||teamSession?.customEndpoints||[])
+const customEndpoints=new Set(diskSession?.customEndpoints||[])
 const hasKey=p=>p==='Custom'?customEndpoints.size>0:keys.has(p)||savedKeys.has(p)||envKeys.has(p)
 // Whether a model can run here: its provider's key, or for a custom endpoint, that endpoint.
 const modelConnected=v=>provider(v)==='Custom'?customEndpoints.has(modelId(v).split(':')[0]):hasKey(provider(v))
@@ -548,7 +547,7 @@ async function saveServiceKey(name,key,remember){
 function askForServices(g){
  const needed=servicesFor(g).filter(s=>!hasKey(s)&&!(workspace.withoutKeys||[]).includes(s))
  if(!needed.length)return Promise.resolve()
- const disk=diskSession&&!teamSession
+ const disk=diskSession
  return new Promise(resolve=>{
    dialog(needed.length>1?'Add keys for better results?':'Add a '+serviceInfo[needed[0]].label.replace(/ API key$/,' key')+' for better results?',
      '<div id="serviceAsk">'+needed.map(name=>{const i=serviceInfo[name];return '<h3>'+esc(name)+' · '+esc(i.purpose)+'</h3><p>'+esc(i.without)+'</p><label class="field">'+esc(i.label)+' · <a href="'+i.link+'" target="_blank" rel="noopener noreferrer">get one</a><input type="password" autocomplete="off" data-service="'+esc(name)+'"></label>'}).join('')+
@@ -572,7 +571,7 @@ function askForServices(g){
 function serviceSettings(){
  const box=$('serviceList')
  if(!box)return
- const disk=diskSession&&!teamSession
+ const disk=diskSession
  box.replaceChildren(...Object.entries(serviceInfo).map(([name,i])=>{
    const row=document.createElement('div')
    row.className='serviceRow'
@@ -620,8 +619,8 @@ if(typeof addEventListener==='function')addEventListener('load',()=>setTimeout((
 // The model a new agent starts on: the default model when it can run here, else one installed on this computer, else
 // the newest model of a connected provider, else the model Studio recommends installing.
 function startingModel(){
- const d=workspace.defaultModel,local=typeof deviceAdvice==='undefined'||teamSession?null:deviceAdvice
- if(d&&(provider(d)==='On device'?!teamSession:cloudModel(d)&&hasKey(provider(d))))return d
+ const d=workspace.defaultModel,local=typeof deviceAdvice==='undefined'?null:deviceAdvice
+ if(d&&(provider(d)==='On device'||cloudModel(d)&&hasKey(provider(d))))return d
  if(local?.installed)return 'device:'+local.installed
  const live=[...newestLive.values()][0]
  if(live)return live
@@ -924,7 +923,7 @@ function setupModel(target=node(selected),afterClose,{publishing=false}={}){
  let saving
  const agents=graph.nodes.filter(n=>['agent','decision'].includes(n.type))
  const agent=target===null?null:agents.includes(target)?target:agents[0]
- const choices=teamSession?['Local','API']:['Local','On device','API']
+ const choices=['Local','On device','API']
  // Hugging Face is no longer offered for new choices. An agent that already uses it keeps it in the list, and its
  // projects and deployments still run.
  const providers=Object.keys(providerInfo).filter(c=>c!=='Hugging Face'||agents.some(n=>provider(modelFor(n))==='Hugging Face')||provider(workspace.defaultModel||models[0])==='Hugging Face')
@@ -1050,7 +1049,7 @@ function setupModel(target=node(selected),afterClose,{publishing=false}={}){
    <label class="field" for="key">API key · <a href="${p.link}" target="_blank" rel="noopener noreferrer">Get a key</a></label>
    <div class="row keyRow"><input id="key" type="password" autocomplete="off" aria-label="API key" placeholder="${remembered?'Saved on this computer · leave blank to keep':keys.has(c)?'Key set · leave blank to keep':fromEnv?'Using '+p.env+' from the Studio server':'Paste your key'}">
    <button id="setPrice" class="outline" title="Optional: your price per million tokens, for costs in runs and deployments">Set your price (optional)</button></div>
-   <p class="hint keyNote">Charges go to your ${providerName(c)} account. Keys never go into saved projects${teamSession?'; requests go through the Studio host':''}.</p>
+   <p class="hint keyNote">Charges go to your ${providerName(c)} account. Keys never go into saved projects.</p>
    <div class="priceFields" hidden><label class="field">Input price, $ per 1M tokens<input id="priceIn" type="number" min="0" step="any"></label><label class="field">Output price, $ per 1M tokens<input id="priceOut" type="number" min="0" step="any"></label><label class="field">Cached input price, $ per 1M tokens (optional)<input id="priceCached" type="number" min="0" step="any"></label></div>
    ${diskSession?`<label class="check"><input id="rememberKey" type="checkbox" ${remembered||!keys.has(c)?'checked':''}> Remember on this computer (encrypted for your account)</label>`:''}
    ${keys.has(c)?'<button id="forget" class="danger">Forget session key</button>':''}
@@ -1145,7 +1144,7 @@ function setupModel(target=node(selected),afterClose,{publishing=false}={}){
      <label class="field">API key (optional)<input id="endpointKey" type="password" autocomplete="off" placeholder="Leave blank if the server needs none"></label>
      <button id="saveEndpoint" class="outline">Save endpoint</button>
    </div>
-   <p class="hint">Any OpenAI-compatible chat API: Ollama (http://127.0.0.1:11434/v1), LM Studio (http://127.0.0.1:1234/v1), vLLM, llama.cpp, Azure OpenAI, Mistral, Groq or a company gateway. Plain http works only for a server on this computer. ${editable?'Studio saves the address in Keys & connections and the key encrypted on this computer.':'Your Studio administrator sets these up.'} Deployments read CUSTOM_NAME_URL and CUSTOM_NAME_KEY.</p>
+   <p class="hint">Any OpenAI-compatible chat API: Ollama (http://127.0.0.1:11434/v1), LM Studio (http://127.0.0.1:1234/v1), vLLM, llama.cpp, Azure OpenAI, Mistral, Groq or a company gateway. Plain http works only for a server on this computer. ${editable?'Studio saves the address in Keys & connections and the key encrypted on this computer.':'Start the Studio server to set this up.'} Deployments read CUSTOM_NAME_URL and CUSTOM_NAME_KEY.</p>
    <label class="field">Model<select id="modelPick"></select></label>
    <label class="field" id="modelIdField" hidden>Model ID<input type="text" id="modelName" value="${esc(kept?.[2]||'')}" autocomplete="off"></label>
    <p id="availability" class="hint" aria-live="polite"></p>
@@ -1239,9 +1238,9 @@ function setupModel(target=node(selected),afterClose,{publishing=false}={}){
    drafts.clear()
  },{once:true})
 }
-// Opt-in local memory stays outside project JSON, deployment bundles and team workspaces.
+// Opt-in local memory stays outside project JSON and deployment bundles.
 function deviceMemory(project,history,write=false){
- if(teamSession||project!==graph)return history
+ if(project!==graph)return history
  const next=new Map(history)
  savedTeams(project,next,write)
  for(const m of project.nodes.filter(n=>n.type==='memory')){
@@ -1263,10 +1262,10 @@ function deviceMemory(project,history,write=false){
  return next
 }
 // Facts the agents remember about the person testing (Memory block → Remember facts). Like the chat page, Studio keeps
-// them in this browser, outside the project, exports and deployments. Team workspaces keep them until the page closes.
+// them in this browser, outside the project, exports and deployments.
 const factsKept=new Map()
 function savedFacts(project){
- if(factsKept.has(project.id)||teamSession)return factsKept.get(project.id)||[]
+ if(factsKept.has(project.id))return factsKept.get(project.id)
  try{
    const list=JSON.parse(localStorage.getItem('studio-facts:'+project.id)||'[]')
    return Array.isArray(list)?list.filter(f=>typeof f==='string').slice(-30):[]
@@ -1275,7 +1274,7 @@ function savedFacts(project){
 function saveFacts(project,list){
  list=list.map(f=>String(f).trim().slice(0,200)).filter(Boolean).slice(-30)
  factsKept.set(project.id,list)
- if(!teamSession)try{list.length?localStorage.setItem('studio-facts:'+project.id,JSON.stringify(list)):localStorage.removeItem('studio-facts:'+project.id)}catch{toast('Could not save what the agent remembers in this browser.')}
+ try{list.length?localStorage.setItem('studio-facts:'+project.id,JSON.stringify(list)):localStorage.removeItem('studio-facts:'+project.id)}catch{toast('Could not save what the agent remembers in this browser.')}
 }
 function showFacts(m){
  const box=$('factsList')
@@ -1292,7 +1291,6 @@ function memorySettings(m){
  if(!box)return
  box.innerHTML=(m.facts?'<div id="factsList"></div>':'')+'<div id="deviceTurns"></div>'
  showFacts(m)
- if(teamSession)return
  const key='studio-memory:'+m.id,turns=$('deviceTurns')
  try{
    const enabled=localStorage.getItem(key)!==null
@@ -1361,7 +1359,7 @@ function openGuide(){window.open(projectSite+'/blob/main/'+(studioLanguage.trans
 // submits it there, and nothing from their projects is included.
 async function reportProblem(){
  const about=[]
- if(!teamSession&&location.protocol==='http:'){
+ if(location.protocol==='http:'){
    const [version,system]=await Promise.all([updateCall('status').then(s=>s.current).catch(()=>''),backgroundCall('status').then(s=>({win32:'Windows',darwin:'macOS',linux:'Linux'})[s.platform]).catch(()=>'')])
    if(version)about.push('Studio '+version)
    if(system)about.push(system)
@@ -1375,7 +1373,7 @@ const menus={
  File:[['Sparkles','Create an agent…',()=>describeBuild()],['LayoutTemplate','Templates…',templates],['Library','Library…',()=>openLibrary()],['Plus','Blank canvas',blankProject],'-',
    ['FolderOpen','My projects…',myProjects],['FolderOpen','Open file…',()=>$('importFile').click()],['BookOpen','New agent from SKILL.md…',importSkill],['Upload','Import from Flowise or Agent Builder…',importForeign],'-',
    ['Pencil','Rename',rename],['Copy','Duplicate',duplicateProject],['Download','Export…',saveAs],['Files','Compare with file…',compareWithFile],
-   ...(!teamSession&&location.protocol==='http:'?['-',['Upload','Local deployments',()=>deploymentManager()]]:[])],
+   ...(location.protocol==='http:'?['-',['Upload','Local deployments',()=>deploymentManager()]]:[])],
  Edit:[['Undo2','Undo',()=>restore(undo,redo)],['Redo2','Redo',()=>restore(redo,undo)],'-',['CircleCheck','Check workflow',()=>checkWorkflow()],['WandSparkles','Improve with AI…',()=>$('improveDesign').disabled?toast('Choose a model for an agent first.'):improveDesign()],['Layers','Group agents…',groupAgents],['Workflow','Auto arrange',arrange]],
  View:[['Plus','Zoom in',()=>$('plus').click()],['Minus','Zoom out',()=>$('minus').click()],['Maximize','Fit to view',fit],'-',
    ['Search','Find a block',findBlock],[()=>$('compactView').getAttribute('aria-pressed')==='true'?'Check':'Layers','Hide resources attached to agents',()=>$('compactView').click()],
@@ -1386,11 +1384,11 @@ const menus={
  Help:[['Sparkles','Quick start',guide],['CircleHelp','Canvas guide',tips],['BookOpen','Studio guide',openGuide],'-',['Flag','Report a problem',reportProblem]]
 }
 menus.Settings.push('-',['Settings2','Language',languageSettings],['Moon','Appearance',appearanceSettings])
-if(!teamSession&&location.protocol==='http:')menus.Help.push('-',['Download','Updates',studioUpdates])
-if(!teamSession&&location.protocol==='http:')menus.Settings.push(['Power','Keep Studio running',backgroundSettings])
+if(location.protocol==='http:')menus.Help.push('-',['Download','Updates',studioUpdates])
+if(location.protocol==='http:')menus.Settings.push(['Power','Keep Studio running',backgroundSettings])
 // Settings → Add to Start menu (Applications on a Mac): starts Studio without looking for its folder. Choosing it again
 // removes it. Only the downloaded package on this computer offers it. After an hour with Studio, it is mentioned once.
-if(!teamSession&&location.protocol==='http:')setTimeout(async()=>{
+if(location.protocol==='http:')setTimeout(async()=>{
  let s
  try{s=await backgroundCall('status')}catch{return}
  if(!s.packaged)return
@@ -1441,7 +1439,7 @@ function backgroundSettings(){
  }
  draw()
 }
-// Help → Updates: signed updates of the packaged desktop edition (backend/updates.js).
+// Help → Updates: signed updates of the downloaded package (backend/updates.js).
 async function updateCall(action){
  const r=await fetch('/updates',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action})})
  const data=await r.json().catch(()=>({}))
@@ -1484,7 +1482,7 @@ function studioUpdates(){
  draw()
 }
 // Once per version: say when an update is ready or has just been put in place.
-if(!teamSession&&location.protocol==='http:')setTimeout(async()=>{
+if(location.protocol==='http:')setTimeout(async()=>{
  try{
    const s=await updateCall('status'),seen=localStorage.getItem('studioUpdateSeen')
    const note=s.ready&&!s.ready.rollback?['ready:'+s.ready.version,'Version '+s.ready.version+' is ready. Restart from Help → Updates.']:s.applied&&!s.applied.rollback?['applied:'+s.applied.version,'Updated to '+s.applied.version+'.']:null
@@ -1544,7 +1542,6 @@ function initWorkspace(){
    }
    if(location.hash!=='#local')return
    history.replaceState(null,'',location.pathname)
-   if(teamSession)return
    const i=workspace.projects.findIndex(g=>g.name==='On-device assistant'&&g.nodes.some(m=>m.type==='agent'&&provider(modelFor(m))==='On device'))
    if(i<0)newProject(localAssistant())
    else activate(i)
