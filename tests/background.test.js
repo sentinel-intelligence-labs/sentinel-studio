@@ -9,14 +9,14 @@ function setup(t,platform,file,extra={}){
   fs.mkdirSync(root,{recursive:true});fs.mkdirSync(home)
   fs.writeFileSync(path.join(root,file),'')
   const spawned=[],exits=[]
-  const b=background({root,platform,home,env:{APPDATA:path.join(home,'AppData','Roaming')},spawn:(cmd,args,options)=>{spawned.push({cmd,args,options});return {unref(){}}},exit:code=>exits.push(code),...extra})
+  const b=background({root,platform,home,env:{APPDATA:path.join(home,'AppData','Roaming')},spawn:(cmd,args,options)=>{spawned.push({cmd,args,options});return {unref(){}}},exit:code=>exits.push(code),data:path.join(home,'data'),...extra})
   return {b,root,home,spawned,exits}
 }
 
 test('Windows: a Startup-folder shortcut runs Studio’s node.exe, which starts Studio hidden, and turns off again',t=>{
   const made=[]
   const {b,root,home}=setup(t,'win32','Start Sentinel Studio.cmd',{shortcut:s=>{made.push(s);fs.writeFileSync(s.file,Buffer.concat([Buffer.from('L'),Buffer.from(s.target+' '+s.args,'utf16le')]))}})
-  assert.deepEqual(b.status(),{packaged:true,atLogin:false,elsewhere:false,inApps:false,background:false,platform:'win32'})
+  assert.deepEqual(b.status(),{packaged:true,atLogin:false,elsewhere:false,inApps:false,background:false,keep:false,platform:'win32'})
   b.setAtLogin(true)
   const startup=path.join(home,'AppData','Roaming','Microsoft','Windows','Start Menu','Programs','Startup')
   assert.equal(b.entry,path.join(startup,'Sentinel Studio.lnk'))
@@ -42,12 +42,13 @@ test('Windows: the VBScript entry of earlier versions still counts, and turning 
   assert.deepEqual([fs.existsSync(legacy),fs.existsSync(b.entry)],[false,false])
 })
 
-test('the Windows starter starts Studio hidden through its start script',t=>{
+test('Windows: Studio starts hidden with its own node.exe, which runs it again after an update',t=>{
   const {b,root,spawned,exits}=setup(t,'win32','Start Sentinel Studio.cmd')
   b.startHidden()
   assert.equal(spawned.length,1)
-  assert.deepEqual(spawned[0].args,['/d','/s','/c','""'+path.join(root,'Start Sentinel Studio.cmd')+'""'])
-  assert.deepEqual([spawned[0].options.windowsHide,spawned[0].options.env.STUDIO_BACKGROUND,spawned[0].options.env.STUDIO_TAKE_OVER],[true,'1',undefined])
+  assert.equal(spawned[0].cmd,path.join(root,'runtime','node.exe'))
+  assert.deepEqual(spawned[0].args,[path.join(root,'backend','start-hidden.cjs'),'run'])
+  assert.deepEqual([spawned[0].options.windowsHide,spawned[0].options.detached,...['STUDIO_BACKGROUND','STUDIO_NO_OPEN','STUDIO_RESTARTABLE'].map(k=>spawned[0].options.env[k])],[true,true,'1','1','1'])
   assert.deepEqual(exits,[])
 })
 
@@ -77,23 +78,22 @@ test('a sign-in entry for another folder is reported, and a copy from source can
   const source=background({root:temp(t),platform:'linux',home:temp(t),env:{}})
   assert.equal(source.status().packaged,false)
   assert.throws(()=>source.setAtLogin(true),/downloaded Studio package/)
-  assert.throws(()=>source.moveNow(),/downloaded Studio package/)
+  assert.throws(()=>source.startHidden(),/downloaded Studio package/)
 })
 
-test('moving to the background starts a hidden copy that takes over the port, then this one stops',async t=>{
-  const {b,root,spawned,exits}=setup(t,'win32','Start Sentinel Studio.cmd')
-  b.moveNow()
-  assert.equal(spawned.length,1)
-  const {cmd,args,options}=spawned[0]
-  assert.equal(cmd,'cmd.exe')
-  assert.deepEqual(args,['/d','/s','/c','""'+path.join(root,'Start Sentinel Studio.cmd')+'""'])
-  assert.deepEqual([options.detached,options.windowsHide,options.windowsVerbatimArguments,options.stdio],[true,true,true,'ignore'])
-  assert.deepEqual([options.env.STUDIO_BACKGROUND,options.env.STUDIO_NO_OPEN,options.env.STUDIO_TAKE_OVER],['1','1','1'])
-  await new Promise(r=>setTimeout(r,500))
-  assert.deepEqual(exits,[0])
-  const running=background({root,platform:'win32',home:temp(t),env:{STUDIO_BACKGROUND:'1'}})
-  assert.equal(running.status().background,true)
-  assert.throws(()=>running.moveNow(),/already running in the background/)
+test('Studio keeps running after it is closed only when asked to, and starting at sign-in asks for it',t=>{
+  const {b,home}=setup(t,'linux','start-sentinel-studio.sh')
+  assert.equal(b.status().keep,false)
+  assert.equal(b.setKeep(true).keep,true)
+  assert.equal(b.setKeep(false).keep,false)
+  assert.deepEqual([b.setAtLogin(true).atLogin,b.keeps()],[true,true])
+  assert.deepEqual([b.setAtLogin(false).atLogin,b.keeps()],[false,true],'no longer starting at sign-in leaves it running')
+  b.setAtLogin(true)
+  const off=b.setKeep(false)
+  assert.deepEqual([off.keep,off.atLogin],[false,false],'it would start at sign-in with no window to keep it')
+  // Someone who already starts Studio at sign-in, from before this setting, keeps it running.
+  b.setAtLogin(true);fs.rmSync(path.join(home,'data','keep-running.json'))
+  assert.equal(b.keeps(),true)
 })
 
 test('quit stops Studio',async t=>{

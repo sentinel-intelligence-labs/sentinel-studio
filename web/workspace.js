@@ -1404,8 +1404,8 @@ if(!teamSession&&location.protocol==='http:')setTimeout(async()=>{
  localStorage.setItem('studioFirstUse',first)
  if(!s.inApps&&Date.now()-first>3600e3&&!localStorage.getItem('studioAppsTip')){localStorage.setItem('studioAppsTip','1');toast(tip)}
 },1500)
-// Settings → Keep Studio running. Studio is a program on this computer; this page only shows it. The program runs
-// in its launcher window, or in the background without one, until it is stopped. Closing the page never stops it.
+// Settings → Keep Studio running. Studio stops when its last window closes; here it can carry on, start at sign-in, or
+// be stopped at once. A copy that runs in a terminal stops with that terminal instead.
 async function backgroundCall(action,extra={}){
  const r=await fetch('/background',{method:'POST',headers:studioHeaders(),body:JSON.stringify({action,...extra})})
  const data=await r.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
@@ -1414,47 +1414,28 @@ async function backgroundCall(action,extra={}){
 }
 function backgroundSettings(){
  dialog('Keep Studio running','<div id="backgroundBox"><p>Checking…</p></div>')
- const show=html=>{const box=$('backgroundBox');if(box)box.innerHTML=html}
- const stopped=(title,text)=>show('<div class="runState stopped">'+icon('CircleStop',18)+'<div><b>'+esc(title)+'</b><small>'+esc(text)+'</small></div></div>')
  async function draw(){
-   if(!$('backgroundBox'))return
+   const box=$('backgroundBox')
+   if(!box)return
    let s
-   try{s=await backgroundCall('status')}catch(e){return show('<p class="danger">'+esc(e.message)+'</p>')}
-   const where=s.background
-     ?['Running in the background','Studio has no window. It keeps running until you choose Stop Studio below or shut down the computer.']
-     :s.packaged?['Running in a window','Studio runs in the Sentinel Studio window that opened when you started it. Closing that window stops Studio.']
-     :['Running in a terminal','This copy runs from source. Closing its terminal stops Studio.']
-   show('<div class="runState">'+icon('CirclePlay',18)+'<div><b>'+where[0]+'</b><small>'+where[1]+'</small></div></div>'+
-     '<p class="hint">Closing this browser tab never stops Studio. Open it again at '+esc(location.origin)+' or with the Start file.</p>'+
-     '<p>While Studio runs, schedules, triggers, chat apps such as Telegram, and shared links keep working. When Studio stops, they stop too.</p>'+
-     (s.packaged&&!s.background?'<h3>Close the window, keep Studio running</h3><p>The window closes and Studio carries on in the background. This page reloads when it is ready.</p><button class="primary" id="bgMove">Keep running without the window</button>':'')+
-     '<h3>Start when I sign in</h3>'+
-     (s.packaged?'<label class="check"><input type="checkbox" id="bgLogin"'+(s.atLogin?' checked':'')+'> Start Studio in the background each time I sign in to this computer</label>'+
-       (s.elsewhere?'<p class="hint">Sign-in now starts a Studio in another folder. Turn this off and on to start this one instead.</p>':'')
-       :'<p class="hint">Needs the downloaded Studio package. This copy runs from source.</p>')+
-     '<h3>Stop Studio</h3><p>Stops Studio completely, wherever it runs. Everything above stops, and this page stops working until you start Studio again with the Start file'+(s.atLogin?' or sign in again':'')+'.</p>'+
-     '<div id="bgStopBox"><button class="outline danger" id="bgQuit">Stop Studio</button></div>')
-   if($('bgLogin'))$('bgLogin').onchange=async e=>{
-     try{await backgroundCall('login',{on:e.target.checked});toast(e.target.checked?'Studio starts in the background when you sign in.':'Studio no longer starts when you sign in.');draw()}
-     catch(err){toast(err.message);e.target.checked=!e.target.checked}
-   }
-   if($('bgMove'))$('bgMove').onclick=async()=>{
-     try{await backgroundCall('move')}catch(e){return toast(e.message)}
-     show('<p role="status">Closing the window. Studio carries on in the background…</p>')
-     await new Promise(r=>setTimeout(r,2000))
-     for(let i=0;i<60;i++){
-       try{const r=await fetch('/studio-status',{cache:'no-store'});if(r.ok){location.reload();return}}catch{}
-       await new Promise(r=>setTimeout(r,1000))
-     }
-     stopped('Studio did not come back','Start it again with the Start file.')
-   }
+   try{s=await backgroundCall('status')}catch(e){box.innerHTML='<p class="danger">'+esc(e.message)+'</p>';return}
+   const option=(id,on,label)=>'<label class="check"><input type="checkbox" id="'+id+'"'+(on?' checked':'')+'> '+label+'</label>'
+   box.innerHTML='<p>Schedules, triggers, chat apps such as Telegram, and shared links work only while Studio runs.</p>'+
+     (s.background?option('bgKeep',s.keep,'Keep running when I close Studio')
+       :'<p class="hint">'+(s.packaged?'Studio runs in a terminal window now. Closing that window stops it.':'This copy runs from source. Closing its terminal stops Studio.')+'</p>')+
+     (s.packaged?option('bgLogin',s.atLogin,'Start in the background each time I sign in to this computer')+
+       (s.elsewhere?'<p class="hint">Sign-in now starts a Studio in another folder. Turn this off and on to start this one instead.</p>':''):'')+
+     (s.background&&s.keep?'<p class="hint">To see Studio again after closing it, start it as usual.</p>':'')+
+     '<div id="bgStopBox"><button class="outline danger" id="bgQuit">Stop Studio</button></div>'
+   const change=(id,action)=>{if($(id))$(id).onchange=async e=>{try{await backgroundCall(action,{on:e.target.checked})}catch(err){toast(err.message)}draw()}}
+   change('bgKeep','keep');change('bgLogin','login')
    // Asks here, in words, before stopping: one click must not stop everything by surprise.
    $('bgQuit').onclick=()=>{
-     $('bgStopBox').innerHTML='<p><b>Stop Studio completely?</b></p><div class="releaseButtons"><button class="outline" id="bgKeep">Keep running</button><button class="primary danger" id="bgStop">Stop Studio</button></div>'
-     $('bgKeep').onclick=draw
+     $('bgStopBox').innerHTML='<p><b>Stop Studio completely?</b></p><div class="releaseButtons"><button class="outline" id="bgStay">Keep running</button><button class="primary danger" id="bgStop">Stop Studio</button></div>'
+     $('bgStay').onclick=draw
      $('bgStop').onclick=async()=>{
        try{await backgroundCall('quit')}catch(e){return toast(e.message)}
-       stopped('Studio has stopped','Nothing runs until you start Studio again with the Start file'+(s.atLogin?' or sign in again':'')+'. This page will not work until then.')
+       box.innerHTML='<div class="runState stopped">'+icon('CircleStop',18)+'<div><b>Studio has stopped</b><small>You can close this page. Start Studio again to continue.</small></div></div>'
      }
    }
  }

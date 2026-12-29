@@ -20,7 +20,7 @@ function releaseFolder(){
 const networkPort=config.sharePort
 let network
 function shareOnNetwork(){
- if(network||hosted||require.main!==module)return
+ if(network||hosted||!keepRunning.on)return
  network=require('node:http').createServer((req,res)=>releases.network(req,res).catch(()=>{if(!res.headersSent)res.writeHead(500);res.end()}))
  network.on('error',e=>{console.error('Network sharing is unavailable: '+e.message);network=null})
  network.listen(networkPort,'0.0.0.0',()=>console.log('Sharing local agents on port '+networkPort))
@@ -37,7 +37,7 @@ remote.setDatabaseDrivers((name,version)=>require('./backend/drivers').loadDrive
 const dataDir=config.dataFolder
 const desktop=hosted?null:{store:require('./backend/storage').workspaceStore(dataDir),keys:require('./backend/keys').keyStore(dataDir)}
 if(desktop)desktop.connections=require('./backend/connections').connections(dataDir,desktop.keys)
-const releases=hosted?null:require('./backend/releases')(local,releaseFolder(),async()=>{await desktop.keys.ready;return {...desktop.connections.env(),connectorStore:desktop.connections.accountStore}},()=>shareOnNetwork(),()=>sandbox())
+const releases=hosted?null:require('./backend/releases')(local,releaseFolder(),async()=>{await desktop.keys.ready;return {...desktop.connections.env(),connectorStore:desktop.connections.accountStore}},()=>shareOnNetwork(),()=>sandbox(),()=>stopWhenClosed.on)
 // Autonomous agents' workspaces and code sandbox, created on first use.
 let agentSandboxes
 const sandbox=()=>agentSandboxes??=require('./backend/sandbox').sandboxes(config.localFolder)
@@ -96,7 +96,7 @@ async function sessionScript({res,teamOrigin}){
  let disk
  try{await desktop.keys.ready;disk={...desktop.store.load(),keys:desktop.keys.list(),envKeys:Object.entries({Anthropic:'ANTHROPIC_API_KEY',Gemini:'GEMINI_API_KEY',DeepSeek:'DEEPSEEK_API_KEY',OpenRouter:'OPENROUTER_API_KEY',OpenAI:'OPENAI_API_KEY','Hugging Face':'HF_TOKEN',Tavily:'TAVILY_API_KEY',GitHub:'GITHUB_TOKEN',Telegram:'TELEGRAM_BOT_TOKEN','Slack bot':'SLACK_BOT_TOKEN','Slack app':'SLACK_APP_TOKEN'}).filter(([,v])=>process.env[v]).map(([k])=>k),customEndpoints:[...new Set([...desktop.connections.summary().models.map(m=>m.name),...require('./backend/connections').customServers(process.env)])],folder:dataDir}}
  catch{disk={error:'Could not read workspace.json in the Studio data folder. Restore workspace.previous.json or move the file aside, then reload.'}}
- return res.end('window.studioTeam=null;window.studioDisk=JSON.parse('+JSON.stringify(JSON.stringify(disk))+')')
+ return res.end('window.studioTeam=null;window.studioDisk=JSON.parse('+JSON.stringify(JSON.stringify(disk))+')'+(stopWhenClosed.on?'\n'+require('./backend/open-windows').pageScript:''))
 }
 async function hfModels({res,json}){
  res.setHeader('Cache-Control','no-store')
@@ -667,7 +667,7 @@ async function changeUpdates({json,action,teamOrigin}){
  }catch(e){return json(502,{...u.status(),error:e.message})}
  return json(400,{error:'Choose an update action.'})
 }
-// Settings → Keep Studio running: start at sign-in, move to the background now, or quit. Also Settings → Add to Start menu.
+// Settings → Keep Studio running: after the last window closes, start at sign-in, or quit. Also Settings → Add to Start menu.
 function runInBackground({json,data,action,teamOrigin}){
  if(!desktop||teamOrigin)return json(403,{error:'The server administrator runs this Studio.'})
  const b=require('./backend/background').background({root:__dirname})
@@ -675,7 +675,7 @@ function runInBackground({json,data,action,teamOrigin}){
    if(action==='status')return json(200,b.status())
    if(action==='login')return json(200,b.setAtLogin(data.on===true))
    if(action==='apps')return json(200,b.setInApps(data.on===true))
-   if(action==='move')return json(200,b.moveNow())
+   if(action==='keep')return json(200,b.setKeep(data.on===true))
    if(action==='quit')return json(200,b.quit())
    return json(400,{error:'Unknown action.'})
  }catch(e){return json(400,{error:e.message})}
@@ -755,12 +755,21 @@ function safeHandle(req,res,...rest){
 const containerAccess=!hosted&&process.env.STUDIO_CONTAINER==='1'?require('./backend/container-access').containerAccess(process.env.STUDIO_ACCESS_TOKEN):null
 module.exports=safeHandle
 // A promise rejected with no handler, such as in a background schedule or chat app, is logged instead of stopping
-// Studio and every agent it runs. Called by the launcher and when server.js runs directly.
+// Studio and every agent it runs. Agents shared on the network are served again. Called by the launcher and when
+// server.js runs directly.
 function keepRunning(){
  if(keepRunning.on)return;keepRunning.on=true
+ try{if(releases?.shared())shareOnNetwork()}catch{}
  process.on('unhandledRejection',e=>console.error('Studio kept running after an unhandled error: '+hideSecrets(String(e?.stack||e))))
 }
 module.exports.keepRunning=keepRunning
+// Called by the launcher when Studio runs without a terminal: closing its last window stops it (backend/open-windows.js).
+function stopWhenClosed(server){
+ stopWhenClosed.on=true
+ const {keeps}=require('./backend/background').background({root:__dirname})
+ require('./backend/open-windows').openWindows(server,{port,keep:keeps,stop:()=>process.exit(0)})
+}
+module.exports.stopWhenClosed=stopWhenClosed
 if(require.main===module){
  // The team edition is Sentinel Studio Pro, a separate commercial package installed in the pro folder.
  if(hosted&&!fs.existsSync(require('node:path').join(__dirname,'pro','team.js'))){console.error('The team edition needs Sentinel Studio Pro in the pro folder. See https://sentinel-intelligence.ai/en/studio/#editions.');process.exit(1)}
@@ -772,6 +781,5 @@ if(require.main===module){
    const address=process.env.STUDIO_URL||'http://127.0.0.1:'+server.address().port
    console.log('Sentinel Studio '+(containerAccess?containerAccess.link(address):address))
  })
- try{if(releases?.shared())shareOnNetwork()}catch{}
 }
 

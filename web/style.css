@@ -551,7 +551,7 @@ dialog:has(#expandedText){width:min(850px,94vw)}
  #panel:not(.researchDesk) #compose{padding:10px 14px}
  #panel:not(.researchDesk) #query{height:60px}
  #panel:not(.researchDesk) #compose .example{-webkit-line-clamp:1}
- #panel.chat:not(.researchDesk)>.section{padding-block:10px;max-height:23dvh;overflow:auto}
+ #panel.chat:not(.researchDesk):not(.deployPanel)>.section{padding-block:10px;max-height:23dvh;overflow:auto}
  #panel:not(.researchDesk) #compose .runActions button{margin-top:6px}
  #panel:not(.researchDesk) #compose .check{font-size:12px}
  #panel:not(.researchDesk) #chat{padding:8px 14px}

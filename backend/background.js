@@ -1,6 +1,7 @@
-// Keep Studio running: Studio keeps running without a window, so schedules, triggers, chat apps and shared links
-// keep working, and it can start when the person signs in. It uses the package's own start script, run hidden,
-// so updates and restarts work as they do in a window. Only the downloaded package has a start script.
+// Studio runs without a terminal and stops when its last window closes (open-windows.js). Settings → Keep Studio running
+// lets it carry on, so schedules, triggers, chat apps and shared links keep working, and starts it when the person
+// signs in. It uses the package's own start script, run hidden (on Windows start-hidden.cjs), so updates and restarts work.
+// Only the downloaded package has a start script.
 //   Windows  a shortcut in the Startup folder to the package's own node.exe, which starts Studio hidden and exits
 //            (earlier versions wrote a VBScript file there; VBScript is being removed from Windows)
 //   macOS    a LaunchAgent in ~/Library/LaunchAgents
@@ -17,7 +18,7 @@ function windowsShortcut({file,target,args,folder,icon='',style=7,about='Starts 
  const r=require('node:child_process').spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{env:{...process.env,LNK_FILE:file,LNK_TARGET:target,LNK_ARGS:args,LNK_FOLDER:folder,LNK_ICON:icon,LNK_STYLE:String(style),LNK_ABOUT:about},windowsHide:true,timeout:30000})
  if(r.status!==0||!require('node:fs').existsSync(file))throw Error('Windows did not create the shortcut.')
 }
-function background({root,platform=process.platform,env=process.env,home=require('node:os').homedir(),fs=require('node:fs'),spawn=require('node:child_process').spawn,exit=code=>process.exit(code),shortcut=windowsShortcut}={}){
+function background({root,platform=process.platform,env=process.env,home=require('node:os').homedir(),fs=require('node:fs'),spawn=require('node:child_process').spawn,exit=code=>process.exit(code),shortcut=windowsShortcut,data}={}){
  const launcher=launchers[platform]&&path.join(root,launchers[platform])
  const packaged=!!launcher&&fs.existsSync(launcher)
  const startup=path.join(env.APPDATA||path.join(home,'AppData','Roaming'),'Microsoft','Windows','Start Menu','Programs','Startup')
@@ -32,6 +33,12 @@ function background({root,platform=process.platform,env=process.env,home=require
    :path.join(env.XDG_DATA_HOME||path.join(home,'.local','share'),'applications','sentinel-studio.desktop')
  const appIcon=path.join(root,'web','icons',platform==='win32'?'studio.ico':platform==='darwin'?'studio.icns':'studio.png')
  const hidden={STUDIO_NO_OPEN:'1',STUDIO_BACKGROUND:'1'}
+ // Whether Studio keeps running after its last window closes. Never chosen: as long as it starts at sign-in.
+ const choice=()=>path.join(data||require('./config').config.dataFolder,'keep-running.json')
+ function keeps(){try{return JSON.parse(fs.readFileSync(choice(),'utf8')).keep===true}catch{return fs.existsSync(entry)||platform==='win32'&&fs.existsSync(legacy)}}
+ function saveKeep(on){fs.mkdirSync(path.dirname(choice()),{recursive:true});fs.writeFileSync(choice(),JSON.stringify({keep:on}))}
+ // Starting at sign-in opens no window, so it needs Studio to keep running; turning that off turns both off.
+ function setKeep(on){saveKeep(on);return on||!status().atLogin?status():setAtLogin(false)}
  // Desktop entry Exec: a quoted argument escapes " ` $ and \ with a backslash, and % is written twice.
  const execArgument=s=>'"'+s.replace(/(["`$\\])/g,'\\$1').replace(/%/g,'%%')+'"'
  // The part of the entry that names this package's start script. On Windows, as the older VBScript entry wrote it.
@@ -93,7 +100,7 @@ function background({root,platform=process.platform,env=process.env,home=require
      try{const raw=fs.readFileSync(entry);atLogin=true;elsewhere=packaged&&![raw,raw.subarray(1)].some(b=>b.toString('utf16le').toLowerCase().includes(starter.toLowerCase()))}
      catch{try{const text=fs.readFileSync(legacy,'utf16le');atLogin=true;elsewhere=packaged&&!text.includes(target())}catch{}}
    }else try{const text=fs.readFileSync(entry,'utf8');atLogin=true;elsewhere=packaged&&!text.includes(target())}catch{}
-   return {packaged,atLogin,elsewhere,inApps:inApps(),background:env.STUDIO_BACKGROUND==='1',platform}
+   return {packaged,atLogin,elsewhere,inApps:inApps(),background:env.STUDIO_BACKGROUND==='1',keep:keeps(),platform}
  }
  function setAtLogin(on){
    if(platform==='win32')fs.rmSync(legacy,{force:true})
@@ -102,26 +109,21 @@ function background({root,platform=process.platform,env=process.env,home=require
    fs.mkdirSync(path.dirname(entry),{recursive:true})
    if(platform==='win32')shortcut({file:entry,target:node,args:'"'+starter+'"',folder:root})
    else fs.writeFileSync(entry,content(),'utf8')
+   saveKeep(true)
    return status()
  }
  // Starts Studio through its start script without a window, so updates restart it as they do in one.
- function startHidden(extra={}){
+ function startHidden(){
    if(!packaged)throw Error('Running in the background needs the downloaded Studio package.')
-   const vars={...env,...hidden,...extra}
+   const vars={...env,...hidden}
+   // On Windows a hidden command window opens a visible one for the program it runs, so start-hidden.cjs takes its place.
    const child=platform==='win32'
-     ?spawn('cmd.exe',['/d','/s','/c','""'+launcher+'""'],{cwd:root,env:vars,detached:true,windowsHide:true,windowsVerbatimArguments:true,stdio:'ignore'})
+     ?spawn(node,[starter,'run'],{cwd:root,env:{...vars,STUDIO_RESTARTABLE:'1'},detached:true,windowsHide:true,stdio:'ignore'})
      :spawn('/bin/sh',[launcher],{cwd:root,env:vars,detached:true,stdio:'ignore'})
    child.unref()
- }
- // Starts a hidden copy, which waits for this one to let go of the port, then this one stops.
- function moveNow(){
-   if(!packaged)throw Error('Running in the background needs the downloaded Studio package.')
-   if(env.STUDIO_BACKGROUND==='1')throw Error('Studio is already running in the background.')
-   startHidden({STUDIO_TAKE_OVER:'1'})
-   setTimeout(()=>exit(0),400)
-   return {moving:true}
+   return child
  }
  function quit(){setTimeout(()=>exit(0),300);return {quitting:true}}
- return {status,setAtLogin,setInApps,startHidden,moveNow,quit,entry,appEntry,content}
+ return {status,keeps,setKeep,setAtLogin,setInApps,startHidden,quit,entry,appEntry,content}
 }
 module.exports={background}

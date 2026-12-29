@@ -55,7 +55,7 @@ function update(){
 // ---- texts in the code that en.json lacks ----
 const root=path.join(__dirname,'..')
 // Read in a terminal or a server's log rather than on a page.
-const unseen=new Set(['web/runtime/i18n.js','backend/config.js'])
+const unseen=new Set(['web/runtime/i18n.js','backend/config.js','backend/open-windows.js'])
 const terminal=/^Before you finish, check your work|\(open \{\}|this link works once|OpenSSH|\.ppk|passphrase|Release keys|key file (holds|is damaged)|^POSIX path/
 // Errors in these files go back to the agent, which acts on them. Add one to en.json only when a person can do something
 // about it, such as installing a browser.

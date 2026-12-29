@@ -134,7 +134,7 @@ function startHere(edition){
 ${'='.repeat(20+edition.length)}
 
 1. ${win?'Choose Extract All and open the extracted folder. Use a writable location.':mac?'Double-click the .tar.gz file in Finder to unpack it, and move the folder where you keep apps.':'Unpack it: tar -xzf '+'Sentinel-Studio-'+edition+'.tar.gz'}
-2. ${win?'Double-click Start Sentinel Studio.cmd. Leave the console open while working.':mac?'Double-click Start Sentinel Studio.command. The package is not signed by Apple, so macOS blocks it the first\n   time: open System Settings > Privacy & Security, scroll down and choose Open Anyway (the button is there for\n   about an hour). Leave the Terminal window open while working.':'Run ./start-sentinel-studio.sh in the folder. Leave it running while working.'}
+2. ${win?'Double-click Start Sentinel Studio.cmd.':mac?'Double-click Start Sentinel Studio.command. The package is not signed by Apple, so macOS blocks it the first\n   time: open System Settings > Privacy & Security, scroll down and choose Open Anyway (the button is there for\n   about an hour).':'Run ./start-sentinel-studio.sh in the folder.'}
 3. Studio opens in a window of its own (with Chrome, Edge, Brave or Chromium), or else in your browser.
    If needed, visit http://127.0.0.1:4180. Settings > Add to ${win?'Start menu':mac?'Applications':'applications menu'} lets you start it\n   from there next time. Keep this folder where it is.
 4. Choose Templates > Data analyst and press Send. Studio offers to set up a local model, or to add a key
@@ -143,8 +143,8 @@ ${'='.repeat(20+edition.length)}
 Projects and remembered keys are saved in ${where} and stay there when you install a new version. Back up that
 folder to keep a copy. Keys are encrypted ${win?'for your Windows account':mac?'with a key kept in your Keychain':'with a key kept in your keyring, or in a file only your account can read'}.
 
-Studio runs in the launcher window: closing that window stops it. To close the window and keep Studio running,
-or to start it when you sign in, choose Settings > Keep Studio running. Stop Studio there stops it completely.
+Closing Studio stops it. For schedules, chat apps and shared links, choose Settings > Keep Studio running: Studio then
+carries on after you close it, and can start when you sign in. Stop Studio there stops it completely.
 See Studio-guide.md for details. This package bundles Node.js ${NODE}; see runtime/LICENSE and web/vendor/ for the
 Lucide and PDF.js licenses.
 `

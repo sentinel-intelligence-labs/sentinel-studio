@@ -49,6 +49,9 @@ backend/                  Node only
   drivers.js              Database drivers for SQL tools, installed with npm on first use
   ocr.js                  Text in images and scanned pages with Tesseract, installed with npm on first use
   packages.js             Installs pinned npm packages into the local folder (drivers, OCR)
+  launcher.cjs            What the start scripts run: puts an update in place, starts the server, opens Studio
+  start-hidden.cjs        Starts Studio without a terminal; background.js keeps it running and starts it at sign-in
+  open-windows.js         Stops Studio when its last window closes; each page holds one connection
   releases.js             Local deployments under /apps and network sharing (desktop)
   sources.js              Connected folders and web pages (desktop)
   functions.cjs           Optional Python and JavaScript steps

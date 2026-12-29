@@ -1,6 +1,5 @@
 const http=require('node:http')
-const {spawn}=require('node:child_process')
-const port=Number(process.env.PORT||4180)
+const {config}=require('./config'),port=config.port
 const url='http://127.0.0.1:'+port
 delete process.env.STUDIO_URL
 // A downloaded update goes in place before Studio's own files load.
@@ -15,25 +14,10 @@ handler.keepRunning()
 function open(){
   console.log('Open '+url+' in your browser.')
   if(process.env.STUDIO_NO_OPEN==='1'||restarted)return
-  // The system's way to open a link: Explorer on Windows, open on macOS, xdg-open on Linux desktops.
-  const tab=()=>{
-    const opener=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open'
-    const browser=spawn(opener,[url],{windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'})
-    browser.on('error',()=>console.log('Copy the address above into your browser.'))
-    browser.unref()
-  }
-  // Its own window by default. Detached, so closing Studio's console never closes a browser it started.
-  const app=require('./config').config.window==='app'&&require('./window').appBrowser()
-  if(!app)return tab()
-  const browser=spawn(app,['--app='+url+'/#desktop'],{windowsHide:true,stdio:'ignore',detached:true})
-  browser.on('error',tab)
-  browser.unref()
+  require('./window').openStudio(url)
 }
 const server=http.createServer(handler)
-// Moving to the background starts this copy while the windowed one is still stopping, so it waits for the port.
-let waits=0
 server.on('error',async e=>{
-  if(e.code==='EADDRINUSE'&&process.env.STUDIO_TAKE_OVER==='1'&&waits++<60)return setTimeout(()=>server.listen(port,'127.0.0.1'),250)
   if(e.code==='EADDRINUSE'){
     try{
       const status=await fetch(url+'/studio-status',{redirect:'error',signal:AbortSignal.timeout(1500)})
@@ -46,8 +30,10 @@ server.on('error',async e=>{
   process.exitCode=1
 })
 server.on('listening',()=>{
-  console.log('Sentinel Studio | '+({win32:'Windows',darwin:'macOS',linux:'Linux'}[process.platform]||process.platform)+(process.env.STUDIO_BACKGROUND==='1'?'\nRunning in the background.\n':'\nStudio is running in this window. Closing it, or pressing Ctrl+C, stops Studio.\nTo close this window and keep Studio running, choose Settings > Keep Studio running.\n'))
+  console.log('Sentinel Studio | '+({win32:'Windows',darwin:'macOS',linux:'Linux'}[process.platform]||process.platform)+(process.env.STUDIO_BACKGROUND==='1'?'\nRunning in the background.\n':'\nStudio is running in this window. Closing it, or pressing Ctrl+C, stops Studio.\n'))
   open()
+  // Without a terminal, closing Studio's last window stops it.
+  if(process.env.STUDIO_BACKGROUND==='1')handler.stopWhenClosed(server)
 })
 server.listen(port,'127.0.0.1')
 process.on('SIGINT',()=>process.exit(0))

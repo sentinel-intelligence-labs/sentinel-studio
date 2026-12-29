@@ -14,7 +14,7 @@ Download the package for your computer from the [latest release](https://github.
 - **macOS:** double-click `Start Sentinel Studio.command`. The package is not signed by Apple yet, so macOS blocks it the first time. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**. The button is there for about an hour after you tried to open the file.
 - **Linux:** run `./start-sentinel-studio.sh`.
 
-Studio opens in its own window, or in your browser at http://127.0.0.1:4180. Keep the window that started it open, or see [Keep Studio running](#keep-studio-running).
+Studio opens in its own window, or in your browser at http://127.0.0.1:4180. A terminal window may show for a moment first. Closing Studio stops it; to let it carry on, see [Keep Studio running](#keep-studio-running).
 
 To start it faster next time, choose **Settings → Add to Start menu** (**Applications** on a Mac, the applications menu on Linux).
 
@@ -196,13 +196,13 @@ An agent with a **Human approval** block can't run on a schedule, from a webhook
 
 ## Keep Studio running
 
-Closing the page doesn't stop Studio; closing the window that started it does. Under **Settings → Keep Studio running** you can:
+Closing Studio's last window stops it a few seconds later. Schedules, chat apps and shared links work only while Studio runs, so if you use them, open **Settings → Keep Studio running**. There you can:
 
-- keep it running without that window
-- start it each time you sign in to the computer
+- keep it running when you close it; start Studio as usual to see it again
+- start it in the background each time you sign in to the computer
 - stop it completely
 
-Schedules, chat apps and shared links work only while Studio runs.
+On a Linux computer without a screen, Studio runs in the terminal that started it.
 
 **Updates.** Studio downloads new versions by itself, checks their signature and tells you when one is ready. **Help → Updates** restarts into it, or goes back to the version before. Your projects and keys stay.
 

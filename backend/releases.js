@@ -13,7 +13,7 @@ const needs={ANTHROPIC_API_KEY:'Add your Claude key in Models.',GEMINI_API_KEY:'
  TAVILY_API_KEY:'Add a Tavily key for web research.',TELEGRAM_BOT_TOKEN:'Add your Telegram bot token in Keys & connections → Services.',SLACK_BOT_TOKEN:'Add your Slack bot token in Keys & connections → Services.',SLACK_APP_TOKEN:'Add your Slack app token in Keys & connections → Services.',STUDIO_HTTP_HOSTS:'Approve the API hosts in Keys & connections.',STUDIO_MCP_URL:'Add an MCP server (set STUDIO_MCP_URL).',STUDIO_MCP_TOOLS:'Approve the MCP tools (set STUDIO_MCP_TOOLS).'}
 // env() returns this computer's settings and remembered keys. Without it, only installed models and offline tools run.
 // workspaces() returns Studio's agent workspaces and code sandbox, for autonomous agents.
-module.exports=function releases(device,root=path.join(__dirname,'..','studio-data','releases'),env,onShare,workspaces){
+module.exports=function releases(device,root=path.join(__dirname,'..','studio-data','releases'),env,onShare,workspaces,closes=()=>false){
  const running=new Map(),inflight=new Map()
  const valid=id=>typeof id==='string'&&/^[0-9a-f-]{36}$/.test(id)
  const file=id=>path.join(root,id+'.json')
@@ -328,7 +328,9 @@ module.exports=function releases(device,root=path.join(__dirname,'..','studio-da
      // The live version's chat page design, so the page looks right before it asks for the agent's details.
      const r=read(id),live=r?.versions?.find(v=>v.number===r.live)?.project
      const page=require('../web/runtime/chat-page')
-     return res.end(page.chatPage('local',charts,r?.name||'Agent',live?page.chatStarters(live):[],live?acceptedInputs(live):['images','pdf'],live?.page,live?speechSettings(live):null,live?choices(r,live):null))
+     const html=page.chatPage('local',charts,r?.name||'Agent',live?page.chatStarters(live):[],live?acceptedInputs(live):['images','pdf'],live?.page,live?speechSettings(live):null,live?choices(r,live):null)
+     // A chat open on this computer counts as an open window of Studio (open-windows.js).
+     return res.end(closes()&&!network?html+'<script>'+require('./open-windows').pageScript+'</script>':html)
    }
    if(!security.sameOrigin(req,'http://'+req.headers.host))return json(403,{error:'Use Studio on this computer.'})
    let body='',data

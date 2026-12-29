@@ -347,9 +347,12 @@ function manageDeployments(list,selectedId){
      if(box&&!line){line=document.createElement('p');line.className='dmStatusLine';line.setAttribute('role','status');box.append(line)}
      ;(line||status).textContent=text
    }
+   const keep=card.querySelector('[data-op=keep]')
+   if(keep)backgroundCall('status').then(s=>{keep.hidden=!s.background||s.keep}).catch(()=>{})
    card.querySelectorAll('[data-op]').forEach(button=>button.onclick=async()=>{
      const action=button.dataset.op
      try{
+       if(action==='keep'){await backgroundCall('keep',{on:true});button.hidden=true;say(button,'Studio keeps running when you close it. Settings → Keep Studio running turns this off.');return}
        if(action==='copy'){await navigator.clipboard.writeText(location.origin+'/apps/'+r.id);say(button,'Link copied.');return}
        if(action==='copyShare'){await navigator.clipboard.writeText(button.dataset.link);say(button,'Network link copied. Send it only to people who should use this agent.');return}
        if(action==='copyMcp'){await navigator.clipboard.writeText(card.querySelector('.mcpSettings').textContent);say(button,'Settings copied. Paste them into the app\'s MCP settings.');return}
@@ -372,7 +375,7 @@ function releaseDetail(r,net){
  const head='<header class="dmHead"><h3>'+esc(r.name)+'</h3><p><span class="dmBadge '+(live?'live':'')+'">'+esc(r.status)+'</span> Version '+r.live+(current?' · published '+when(current.date):'')+'</p></header>'+
    '<div class="dmActions">'+(live?'<a class="openAgent" target="_blank" rel="noopener" href="/apps/'+r.id+'">Open agent ↗</a><button class="outline" data-op="copy">Copy link</button>':
      '<button class="primary" data-op="resume">Resume</button>')+'</div><p class="dmStatusLine" role="status"></p>'+
-   '<p class="dmNote">'+(live?'Runs while Studio is open on this computer. Anyone using this computer can open the link.':'Paused: the link and the ways to use it below are off until you resume.')+'</p>'
+   '<p class="dmNote">'+(live?'Runs while Studio is open on this computer. Anyone using this computer can open the link. <button class="link" data-op="keep" hidden>Keep it running when I close Studio</button>':'Paused: the link and the ways to use it below are off until you resume.')+'</p>'
  // Each way in is a row with a switch-like button; when on, its link or settings show underneath.
  const feature=(title,text,on,opOn,opOff,body)=>'<div class="dmFeature'+(on?' on':'')+'"><div class="dmFeatureRow"><div><b>'+title+'</b><span>'+text+'</span></div><button class="outline" data-op="'+(on?opOff:opOn)+'">'+(on?'Turn off':'Turn on')+'</button></div>'+(on?'<div class="dmFeatureBody">'+body+'</div>':'')+'</div>'
  const links=(net.addresses||[]).map(a=>a+'/apps/'+r.id+'#'+r.share)
