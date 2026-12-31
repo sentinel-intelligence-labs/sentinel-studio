@@ -14,11 +14,11 @@ function userData(){
  if(process.platform==='linux')return path.join(process.env.XDG_DATA_HOME||path.join(os.homedir(),'.local','share'),'sentinel-studio')
  return legacy
 }
-// Downloaded models and runtimes go beside Studio, unless its folder is read-only (an installed macOS or Linux app).
-function localDefault(s){
- const beside=path.join(home,'.studio-local')
- if(fs.existsSync(beside))return beside
- try{fs.accessSync(home,fs.constants.W_OK);return beside}catch{return path.join(s.dataFolder,'local')}
+// Downloaded models and runtimes stay with Studio's data, so a new copy of Studio in another folder finds them.
+// A .studio-local folder beside an existing install keeps being used.
+function localDefault(s,at=home){
+ const beside=path.join(at,'.studio-local')
+ return fs.existsSync(beside)?beside:path.join(s.dataFolder,'local')
 }
 const settings={
  port:{env:'PORT',type:'port',default:4180,about:'Port of the Studio editor on 127.0.0.1.'},
@@ -66,4 +66,4 @@ function load(file=process.env.STUDIO_CONFIG||path.join(home,'studio.config.json
  }
  return out
 }
-module.exports={load,settings,config:load()}
+module.exports={localDefault,load,settings,config:load()}

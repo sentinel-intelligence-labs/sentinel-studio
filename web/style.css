@@ -673,7 +673,7 @@ body.running #compose button{margin-top:0}
 .totals{padding:0 14px;white-space:normal;overflow-wrap:anywhere;flex-shrink:0}
 .msg code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#dfe5ef;border-radius:4px;padding:1px 4px}
 .msg .subhead{display:block;font-size:14px;margin-top:4px}
-.mdTable{border-collapse:collapse;margin:6px 0;font-size:12.5px;white-space:normal;display:block;overflow-x:auto}.mdTable th,.mdTable td{border:1px solid #cbd8eb;padding:4px 7px;text-align:left;vertical-align:top}.mdTable th{background:#f0f3f9}
+.mdTable{overflow-wrap:break-word;border-collapse:collapse;margin:6px 0;font-size:12.5px;white-space:normal;display:block;overflow-x:auto}.mdTable th,.mdTable td{border:1px solid #cbd8eb;padding:4px 7px;text-align:left;vertical-align:top}.mdTable th{background:#f0f3f9}
 body.running :is(#panel,#settings) #compose .example,body.running :is(#panel,#settings) #secondCase{display:none!important}
 #compactView[aria-pressed=true]{background:#e7efff;color:#2554e8}
 .priceFields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.priceFields .field{margin:0}
@@ -870,7 +870,7 @@ details.passageMore{margin-top:14px}details.passageMore>summary{cursor:pointer;f
 .deployFooter .actions .skipPython button{flex:1.35 1 0}
 .deployFooter .actions:has(.skipPython) #deployAction{flex:1 1 0}
 html.dark #deviceInfo .deviceRow #prepareDevice{color:#102042}
-#deviceProgress{width:100%;accent-color:var(--blue)}
+#deviceProgress,.connectNotice progress{width:100%;accent-color:var(--blue)}
 #devicePhase{font-weight:600;overflow-wrap:anywhere}
 #deploySetup .releaseButtons{flex-wrap:wrap}
 #deploySetup :is(.outline,.primary):focus-visible{outline:2px solid #6089ff;outline-offset:2px}

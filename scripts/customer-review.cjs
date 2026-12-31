@@ -88,9 +88,11 @@ await c('#modal .close')
 for(const goal of ['Commercial credit review','Trial referral readiness','Quality incident response','Three-way match','Monitor supplier delivery risks and prepare a weekly report']){
  await c('#menus button:has-text("File")');await c('#popup button:has-text("Create an agent")')
  await f('#goal',goal)
+ // The ready-made kits are part of the Quick draft; a model on this computer would draft its own steps.
+ await p.evaluate(()=>{const s=document.querySelector('#planWith');s.value='';s.onchange()})
  await c('#confirm')
  assert.equal(await p.locator('[data-specialist]').count(),3,goal)
- if(goal.includes('weekly'))assert.match(await txt('#builder'),/scheduler/)
+ if(goal.includes('weekly'))assert.match(await txt('#builder'),/Scheduled runs/)
  await c('#confirm')
  await stopAutoRun()
  await c('#run');await c('.panelTabs button:text-is("Test cases")');await runTests()

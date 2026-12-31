@@ -84,6 +84,21 @@ test('agents get run_shell only when a shell is given, and see what came back',a
  assert.ok(!without[0].includes('run_shell'))
 })
 
+test('an agent does not use or change the Python on the computer unless the person asks for that',async()=>{
+ const own=runAutonomous.ownPython,ask='Which category grew the most? Draw a chart.'
+ for(const c of ['pip install pandas matplotlib','python -m pip install pandas','conda install numpy','python3 analysis.py','python3 -c "import pandas"','ls; python report.py'])assert.match(own(c,ask,false),/^Not run/,c)
+ assert.match(own('pip install pandas',ask,true),/run_python/)
+ for(const c of ['ls knowledge/sales.csv','git status','cd C:/work/shop && python -m pytest','pip install -r requirements.txt','python --version','npm install'])assert.equal(own(c,ask,false),'',c)
+ for(const a of ['Install pandas with pip','Run C:/work/report.py','Is my Python up to date?'])assert.equal(own('pip install pandas',a,false),'',a)
+ const ran=[],replies=[{text:'',calls:[{id:'p1',name:'run_shell',input:{command:'pip install pandas',shell:'bash'}}]},{text:'Services.',calls:[]}],seen=[]
+ const shell={shells:['bash'],run:async i=>{ran.push(i);return {content:'Finished.',output:'',error:false}},output:()=>'',stop:()=>'',stopAll:()=>{}}
+ const result=await runAutonomous({task:ask,turn:async r=>{seen.push(r.instructions);return replies.shift()||{text:'Services.',calls:[]}},caps:{shell,pythonMissing:true},limits:{review:false}})
+ assert.equal(ran.length,0)
+ assert.match(seen[0],/Python tools are not installed/)
+ assert.match(result.answer,/^Services\.\n\nWorked out without Python, so figures may be wrong\./)
+ assert.doesNotMatch(result.answer,/Not done|Not run/)
+})
+
 // A streamed reply, as the provider sends it.
 const sse=lines=>new Response(lines.map(l=>'data: '+JSON.stringify(l)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
 

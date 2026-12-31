@@ -624,7 +624,8 @@
   "Writer": "撰写者",
   "Chat output": "对话输出",
   "Chat input": "对话输入",
-  "Code step": "代码步骤"
+  "Code step": "代码步骤",
+  "Worked out without Python, so figures may be wrong. Install the Python tools for exact results.": "此结果未使用 Python 计算，数字可能有误。要得到准确结果，请安装 Python 工具。"
  },
  "studio": {
   "Sentinel": "Sentinel",
@@ -1428,7 +1429,6 @@
   "Let the agent plan and choose tools.": "让智能体自行规划并选择工具。",
   "The chat link works while Studio is open.": "聊天链接仅在 Studio 运行时有效。",
   "{} is not installed.": "尚未安装 {}。",
-  "Optional for code and spreadsheets (150 MB).": "可选，用于代码和电子表格（150 MB）。",
   "Search the web, run code and create files.": "搜索网页、运行代码并创建文件。",
   "Review a plan and get a report with sources.": "审核研究计划并获取附有来源的报告。",
   "Write a cited article from several perspectives.": "从多个角度撰写带引用的文章。",
@@ -2979,7 +2979,6 @@
   "Expected text must appear exactly. Clear an input to omit a test. You can change the checks in Test settings.": "预期文字必须完全一致。清空输入即可省略该测试。您可以在“测试设置”中更改检查方式。",
   "Expected text": "预期文字",
   "{} connection": "{}连接",
-  "Scheduled runs need an external scheduler connected to the deployed agent.": "定时运行需要将外部调度程序连接到已部署的智能体。",
   "Conditional escalation": "按条件升级处理",
   "Live order or inventory lookup": "实时查询订单或库存",
   "Transaction or booking": "交易或预订",
@@ -4830,7 +4829,28 @@
   "Bid review": "投标审核",
   "Start the Studio server to set this up.": "启动 Studio 服务器后即可设置。",
   "Calls an API you approved. Its host and key are kept in Keys & connections, never in the project.": "调用您批准的 API。它的主机和密钥保存在“密钥和连接”中，从不在项目中。",
-  "Studio could not run this code.": "Studio 无法运行此代码。"
+  "Studio could not run this code.": "Studio 无法运行此代码。",
+  "This quick draft goes by keywords and can miss parts of your request.": "这份快速草稿只看关键词，可能遗漏您要求中的一些内容。",
+  "Scheduled runs": "定时运行",
+  "Reading your mailbox": "读取您的邮箱",
+  "The agent works on the text you paste.": "智能体处理您粘贴的文字。",
+  "To let it read email, connect Google or Microsoft 365 under Settings → Keys & connections → Accounts.": "要让它读取邮件，请在“设置 → 密钥和连接 → 账户”中连接 Google 或 Microsoft 365。",
+  "After publishing, add a schedule under Deployments → Automations.": "发布后，在“部署列表 → 自动化”中添加定时计划。",
+  "An agent that waits for approval can’t run on a schedule.": "需要等待审批的智能体无法定时运行。",
+  "After creating, connect it under Settings → Keys & connections → Accounts and add its tools to the agent.": "创建后，在“设置 → 密钥和连接 → 账户”中连接它，并把它的工具添加到智能体。",
+  "After creating, connect it under Settings → Keys & connections → Databases.": "创建后，在“设置 → 密钥和连接 → 数据库”中连接它。",
+  "Show setup": "查看设置进度",
+  "This agent uses Python for calculations, charts and files.": "这个智能体使用 Python 进行计算、绘制图表和处理文件。",
+  "Studio installs its own copy once (150 MB) and leaves any Python on this computer alone.": "Studio 只需安装一次自带的 Python（150 MB），不会改动这台电脑上已有的 Python。",
+  "Install and send": "安装并发送",
+  "Installing Python tools.": "正在安装 Python 工具。",
+  "This takes a minute or so on most connections.": "在多数网络下需要一分钟左右。",
+  "{} is ready.": "{} 已就绪。",
+  "about a minute left": "约剩一分钟",
+  "about {} minutes left": "约剩 {} 分钟",
+  "about {} hours left": "约剩 {} 小时",
+  "the websites the agent opens in its browser": "智能体在浏览器中打开的网站",
+  "Running sends data to {}. Check inputs before running.": "运行会将数据发送给 {}。运行前请检查输入。"
  },
  "answers": {
   ", ": "、",
@@ -5113,6 +5133,7 @@
   "Check references [{}].": "请检查引用 [{}]。",
   "The cited text does not fully support claims at [{}].": "引用的原文不能完全支持 [{}] 处的说法。",
   "Could not verify claims at [{}].": "无法核实 [{}] 处的说法。",
-  "Cannot convert {} to {}. Write the calculation with numbers, for example \"3 * 4.25 + 8.90\".": "无法将 {} 换算为 {}。请用数字写出算式，例如 “3 * 4.25 + 8.90”。"
+  "Cannot convert {} to {}. Write the calculation with numbers, for example \"3 * 4.25 + 8.90\".": "无法将 {} 换算为 {}。请用数字写出算式，例如 “3 * 4.25 + 8.90”。",
+  "Worked out without Python, so figures may be wrong. Install the Python tools for exact results.": "此结果未使用 Python 计算，数字可能有误。要得到准确结果，请安装 Python 工具。"
  }
 }

@@ -1,7 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const vm=require('node:vm'),fs=require('node:fs')
-const builder={window:{addEventListener(){}},structuredClone,URL}
+const builder={window:{addEventListener(){}},structuredClone,URL,esc:String}
 vm.runInNewContext(fs.readFileSync(require.resolve('../web/home.js'),'utf8'),builder)
 const goal='Answer from our refund policy and send uncertain cases to Slack for approval'
 test('Quick draft preserves requested retrieval and review and identifies missing services',()=>{
@@ -36,7 +36,7 @@ test('specific business requests select the matching case template',()=>{
  const examples=['Commercial credit review','Trial referral readiness','Quality incident response','Three-way match','Monitor our suppliers for delivery risks and prepare a weekly report']
  examples.forEach((goal,i)=>assert.equal(builder.businessTemplate(goal),i+1))
  assert.equal(builder.businessTemplate('Write an email to a vendor'),0)
- assert.match(builder.setupGaps(examples[4]).join(' '),/scheduler/)
+ assert.match(builder.setupGaps(examples[4]).join(' '),/Scheduled runs/)
 })
 
 test('Quick draft preserves a sequential two-agent request',()=>{
@@ -100,6 +100,16 @@ test('a request to write an email is not delivery; sending, notifying or posting
  const delivers=g=>builder.setupGaps(g).includes('Automatic delivery to another person')
  for(const g of ['Answer refund questions and draft a polite reply email','Write a marketing email for our launch','Translate the email into French','Reply to the email the customer sent','Write a blog post on the topic'])assert.equal(delivers(g),false,g)
  for(const g of ['Summarise each ticket and email it to the support lead','Email the weekly report to my manager','Send a daily digest to the team','Notify me when a contract is uploaded','Post the summary to Teams','Forward urgent messages to my manager'])assert.equal(delivers(g),true,g)
+})
+test('everyday ways to ask for a check add an approval step, and what the draft cannot do is named',()=>{
+ const goal='Read my customer emails, write a polite reply to each one and let me check it before it is sent.'
+ assert.equal(builder.proposeBuild(goal).review,true)
+ const gaps=builder.setupGaps(goal)
+ assert.ok(gaps.includes('Reading your mailbox')&&gaps.includes('Automatic delivery to another person'),gaps.join())
+ for(const g of ['Write a reply, but ask me first','Draft posts and wait for me to approve','I want to read each answer before it is sent'])assert.equal(builder.proposeBuild(g).review,true,g)
+ for(const g of ['Tell me what to check before the trip','Let me know which day is best','Summarise articles so I can read them quickly','Write a marketing email for our launch','Translate this without review'])assert.equal(builder.proposeBuild(g).review,false,g)
+ for(const g of ['Write a marketing email for our launch','Translate the email into French','Connect to Gmail and summarise my inbox'])assert.ok(!builder.setupGaps(g).includes('Reading your mailbox'),g)
+ assert.match(builder.gapNotice(['Gmail connection'],false),/Keys & connections → Accounts/)
 })
 test('the draft names the project and a lone agent from the request, not a generic Writer',()=>{
  const context={...builder,make:(type,x,y,data)=>({type,x,y,id:crypto.randomUUID(),...data}),createWorkflow:require('../web/runtime/engine')}

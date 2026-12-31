@@ -71,7 +71,7 @@ async function check(){
    await p.waitForSelector('#modelSource')
    assert.equal(await p.inputValue('#modelSource'),'D:/models/local.gguf')
    await click('#confirm')
-   await p.waitForSelector('.connectNotice button:has-text("Install Python tools")')
+   await p.waitForSelector('.connectNotice button:has-text("Continue without Python")')
    assert.equal(await p.inputValue('#query'),'Write a short welcome email to Sam.')
    await click('.panelTabs button:has-text("Deploy")')
    await p.waitForSelector('.skipPython button')

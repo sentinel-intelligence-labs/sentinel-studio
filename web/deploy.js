@@ -876,7 +876,7 @@ function testCasesPanel(){
  if(suggest)suggest.onclick=async()=>{
    const setup=await box.closest('#testCasesBox')?.setupCheck
    if(!box.isConnected||suggest.disabled)return
-   if(setup)return setup()
+   if(setup&&await setup()!==true)return
    if(!testSuggestionModel(graph))return setupModel(null)
    add.disabled=true;suggest.disabled=true;suggest.textContent='Suggesting…';status.className='';status.textContent=''
    try{
@@ -894,7 +894,13 @@ function testCasesPanel(){
    if(control)return control.abort()
    const setup=await box.closest('#testCasesBox')?.setupCheck
    if(!box.isConnected||control)return
-   if(setup)return setup()
+   if(setup){
+     const label=run.innerHTML,pending=setup()
+     if(pending?.then){run.disabled=true;run.textContent='Installing...'}
+     const ready=await pending
+     run.disabled=false;run.innerHTML=label
+     if(ready!==true||!box.isConnected||control)return
+   }
    const stop=control=new AbortController()
    // Leaving the view stops the run.
    const observer=new MutationObserver(()=>{if(!box.isConnected||box.closest('[hidden]'))stop.abort()})

@@ -133,13 +133,50 @@ function team(){
 }
 // What Studio recommends for this computer's graphics card: the best model already installed, and the best that fits.
 let deviceAdvice=null
+const adviceFrom=data=>({installed:data.bestInstalled,recommended:data.recommended,models:(data.models||[]).filter(m=>m.installed).map(m=>'device:'+m.id)})
 async function adviseDevice(){
  if(location.protocol!=='http:')return
  try{
    const r=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status'})})
    const data=r.ok?await r.json():null
-   if(data?.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended,models:(data.models||[]).filter(m=>m.installed).map(m=>'device:'+m.id)}
+   if(data?.supported)deviceAdvice=adviceFrom(data)
+   if(data?.job)watchSetup()
  }catch{}
+}
+// Follows a model's setup until it ends, also when its window is closed: each step goes out as a devicesetup event.
+let setupWatch=null
+function watchSetup(){
+ return setupWatch??=(async()=>{
+   for(let missed=0;missed<10;){
+     await new Promise(r=>setTimeout(r,1000))
+     let data
+     try{
+       const r=await fetch('/device',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(12000),body:JSON.stringify({action:'status'})})
+       if(!r.ok)throw Error()
+       data=await r.json();missed=0
+     }catch{missed++;continue}
+     if(!data.supported)return
+     if(!data.job){
+       deviceAdvice=adviceFrom(data)
+       if(data.phase==='Ready'&&data.id&&!$('modal').open)toast(data.id.split('/').pop()+' is ready.')
+     }
+     dispatchEvent(new CustomEvent('devicesetup',{detail:data}))
+     if(!data.job)return
+   }
+ })().finally(()=>{setupWatch=null})
+}
+// "Downloading model.gguf · 45% · about 3 minutes left". The time comes from the speed since the download was first seen.
+let setupPace=null
+function setupProgress(data,now=Date.now()){
+ const done=Number(data.done)||0
+ if(!(data.total>0))return data.phase
+ const line=data.phase+' · '+Math.min(100,Math.floor(100*done/data.total))+'%'
+ if(!/^Downloading/.test(data.phase)){setupPace=null;return line}
+ if(!setupPace||setupPace.id!==data.id||done<setupPace.done)setupPace={id:data.id,done,at:now}
+ const seconds=(now-setupPace.at)/1000,rate=(done-setupPace.done)/seconds
+ if(seconds<5||!(rate>0))return line
+ const minutes=Math.ceil((data.total-done)/rate/60)
+ return line+' · '+(minutes<=1?'about a minute left':minutes<100?'about '+minutes+' minutes left':'about '+Math.round(minutes/60)+' hours left')
 }
 addEventListener('load',()=>adviseDevice())
 function preferredDeviceModel(){
@@ -221,7 +258,7 @@ function sampleSales(){
 }
 function dataAnalyst(){
  const model=startingModel()
- const g={id:crypto.randomUUID(),name:'Data analyst',sample:'Which category grew its revenue the most from 2024 to 2025? Show monthly revenue by category in a chart.',budget:{retries:1},nodes:[],edges:[]}
+ const g={id:crypto.randomUUID(),name:'Data analyst',sample:'Which category added the most revenue from 2024 to 2025, as an amount? Show monthly revenue by category in a chart.',budget:{retries:1},nodes:[],edges:[]}
  const input=make('input',0,0,{name:'Question',value:'Ask about your data · attach CSV or Excel files with Attach'})
  const agent=make('agent',0,0,{name:'Data analyst',role:'Data analyst',model,toolMode:'Autonomous',autonomySteps:'15',code:true,extensions:{specialists:3,depth:1,packages:'',web:false,shell:true},
    instructions:'You answer questions about the user\u2019s data by writing and running Python.\nThe data: files the user attached are in data/; data that comes with this agent is in knowledge/. Use only this data.\n1. Load each file you need with pandas (read_csv, read_excel, read_json, read_parquet) and check its columns, types and a few rows, unless the task already shows them.\n2. Write one script that computes the answer with pandas: filter, group, join and sort in code, never by hand. Print the values the answer needs.\n3. If the script fails or the output looks wrong, read the error, fix the code and run it again.\n4. When a chart helps or is asked for, draw it with matplotlib with a title, axis labels and units, save it as a PNG and share it. Make value labels and tick formats match the numbers: a share of 0.968 is 96.8%, so multiply by 100 before adding a % sign.\n5. Reply with the answer first: the exact figure, or a short markdown table. Then say in one or two sentences how you got it (columns, filters, assumptions such as how you treated missing values). If the data cannot answer the question, say what is missing.'})
@@ -318,7 +355,7 @@ const readyTests={
  ],
  "Data analyst": [
   {
-   "input": "Which category grew its revenue the most from 2024 to 2025? Show monthly revenue by category in a chart.",
+   "input": "Which category added the most revenue from 2024 to 2025, as an amount? Show monthly revenue by category in a chart.",
    "match": "AI judge",
    "expected": "Names Services as the largest increase in revenue (from 889,080 to 1,012,460), may add that Software grew fastest in percent (26.5%), and includes a chart of monthly revenue by category."
   },
@@ -718,7 +755,8 @@ async function deviceSetup(initial,state={}){
    if(!visible())return
    try{
      data=await call(action,extra)
-     if(data.supported)deviceAdvice={installed:data.bestInstalled,recommended:data.recommended,models:(data.models||[]).filter(m=>m.installed).map(m=>'device:'+m.id)}
+     if(data.supported)deviceAdvice=adviceFrom(data)
+     if(data.job)watchSetup()
      if(!visible())return
      notice=''
      if(info.querySelector('.addModel'))adding=info.querySelector('.addModel').open
@@ -743,7 +781,7 @@ async function deviceSetup(initial,state={}){
  function progress(){
    const bar=$('deviceProgress'),done=Number(data.done)||0
    if(data.total>0){bar.max=data.total;bar.value=done}else bar.removeAttribute('value')
-   $('devicePhase').textContent=data.phase+(data.total>0?' · '+Math.min(100,Math.floor(100*done/data.total))+'%':'')
+   $('devicePhase').textContent=setupProgress(data)
  }
  function render(){
    const storageOpen=info.querySelector('.deviceStorage')?.open
@@ -1584,7 +1622,8 @@ function modelLibrary(target=node(selected)){
  })
 }
 function autonomousServices(g){
- return g?.nodes.some(n=>n.type==='agent'&&n.toolMode==='Autonomous')?['autonomous web search, downloads and read-only tools']:[]
+ const agents=(g?.nodes||[]).filter(n=>n.type==='agent'&&n.toolMode==='Autonomous')
+ return [...(agents.some(n=>n.extensions?.web!==false)?['autonomous web search, downloads and read-only tools']:[]),...(agents.some(n=>n.extensions?.browser===true)?['the websites the agent opens in its browser']:[])]
 }
 function testAutonomous(signal,counts={models:0},spend=costMeter(),activity){
  return (n,payload,event,run)=>requestAutonomous(n,payload,signal,{run,counts,spend,activity,testing:true})
@@ -1876,12 +1915,14 @@ function workflowDefaults(g){
 }
 function testDisclosure(g){
  const services=new Set(autonomousServices(g))
+ let paid=false
  for(const n of g.nodes){
-   if(['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))services.add(provider(modelFor(n)))
+   if(['agent','decision'].includes(n.type)&&cloudModel(modelFor(n))){services.add(provider(modelFor(n)));paid=true}
+   if(onlineTool(n)&&!['Paper search','Weather','Wikipedia','News search','Currency'].includes(n.value))paid=true
    if(onlineTool(n))services.add(n.value==='Paper search'?'OpenAlex / Crossref':n.value==='Web research'?(n.searchProvider==='Tavily'||n.searchProvider!=='Public sources'&&hasKey('Tavily')?'Tavily':'Wikipedia / Google News'):n.mcpName||n.value)
  }
  if(!services.size)return 'Runs locally with fresh memory.'
- return 'Running sends data to '+[...services].join(', ')+(services.size===1&&services.has('OpenAlex / Crossref')?'. Use public topics only.':'. Check inputs before running. Charges may apply.')
+ return 'Running sends data to '+[...services].join(', ')+(services.size===1&&services.has('OpenAlex / Crossref')?'. Use public topics only.':paid?'. Check inputs before running. Charges may apply.':'. Check inputs before running.')
 }
 function testSummary(test){
  const ungraded=test.total-test.failed-test.passed

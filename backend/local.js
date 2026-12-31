@@ -290,8 +290,14 @@ function recommend(list,installedOnly){
  const candidates=[...ranked,...load_store().models.filter(hasFiles)]
  return candidates.sort((a,b)=>modelBytes(a)-modelBytes(b))[0]?.id||null
 }
+// The disk the models go to. Their folder may not exist yet.
+function diskSpace(){
+ let folder=root
+ while(!fs.existsSync(folder)&&path.dirname(folder)!==folder)folder=path.dirname(folder)
+ return fs.statfsSync(folder)
+}
 async function status(){
- const disk=fs.statfsSync(__dirname),s=load_store(),runtimeReady=fs.existsSync(binary)
+ const disk=diskSpace(),s=load_store(),runtimeReady=fs.existsSync(binary)
  const list=await devices()
  return {supported,gpu,free:disk.bavail*disk.bsize,folder:root,active:worker?.ready?worker.id:null,activeSetup:worker?.ready?worker.setup:null,
    device:worker?.device,layers:worker?.ready?worker.layers:'',smallKv:!!worker?.ready&&worker.smallKv,speeds:Object.fromEntries(speeds),job:!!job,...state,devices:list.map(({name,total,free})=>({name,total,free})),auto:pickDevice(list)?.name,
@@ -341,7 +347,8 @@ async function install(m,signal,withVision){
  fs.mkdirSync(root,{recursive:true})
  const files=[engine,...m.files||[],...(withVision?visionDownload(m):[])]
  const remaining=files.reduce((s,f)=>s+(present(f)?0:f.size),0)
- if(fs.statfsSync(__dirname).bavail*fs.statfsSync(__dirname).bsize<remaining+250000000)throw Error('Free up disk space before installing.')
+ const disk=diskSpace()
+ if(disk.bavail*disk.bsize<remaining+250000000)throw Error('Free up disk space before installing.')
  if(m.path&&!hasFiles(m))throw Error('The model file was moved or deleted. Remove it and add it again.')
  state={id:m.id,phase:'Starting',done:0,total:files.reduce((s,f)=>s+f.size,0)}
  for(const file of files)await download(file,signal)

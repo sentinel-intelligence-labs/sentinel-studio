@@ -3,7 +3,7 @@
  "port": 4180,
  "sharePort": 4181,
  "dataFolder": "",
- "localFolder": ".studio-local",
+ "localFolder": "",
  "localIdleMinutes": 10,
  "localAnswerSeconds": 600,
  "cloudAnswerSeconds": 120,

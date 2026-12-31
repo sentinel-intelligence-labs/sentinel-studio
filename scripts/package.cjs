@@ -135,8 +135,8 @@ ${'='.repeat(20+edition.length)}
 4. Choose Templates > Data analyst and press Send. Studio offers to set up a local model, or to add a key
    for Claude, Gemini, OpenAI, DeepSeek or OpenRouter. Local models run on ${mac?'Apple silicon with Metal':'the graphics card with Vulkan, or on the processor'}.
 
-Projects and remembered keys are saved in ${where} and stay there when you install a new version. Back up that
-folder to keep a copy. Keys are encrypted ${win?'for your Windows account':mac?'with a key kept in your Keychain':'with a key kept in your keyring, or in a file only your account can read'}.
+Projects, remembered keys and downloaded models are saved in ${where} and stay there when you install a new
+version. Back up that folder to keep a copy; you can leave out its local folder, which Studio can download again. Keys are encrypted ${win?'for your Windows account':mac?'with a key kept in your Keychain':'with a key kept in your keyring, or in a file only your account can read'}.
 
 Closing Studio stops it. For schedules, chat apps and shared links, choose Settings > Keep Studio running: Studio then
 carries on after you close it, and can start when you sign in. Stop Studio there stops it completely.

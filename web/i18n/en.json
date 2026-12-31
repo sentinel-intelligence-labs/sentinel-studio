@@ -624,7 +624,8 @@
   "Writer": "Writer",
   "Chat output": "Chat output",
   "Chat input": "Chat input",
-  "Code step": "Code step"
+  "Code step": "Code step",
+  "Worked out without Python, so figures may be wrong. Install the Python tools for exact results.": "Worked out without Python, so figures may be wrong. Install the Python tools for exact results."
  },
  "studio": {
   "Sentinel": "Sentinel",
@@ -1428,7 +1429,6 @@
   "Let the agent plan and choose tools.": "Let the agent plan and choose tools.",
   "The chat link works while Studio is open.": "The chat link works while Studio is open.",
   "{} is not installed.": "{} is not installed.",
-  "Optional for code and spreadsheets (150 MB).": "Optional for code and spreadsheets (150 MB).",
   "Search the web, run code and create files.": "Search the web, run code and create files.",
   "Review a plan and get a report with sources.": "Review a plan and get a report with sources.",
   "Write a cited article from several perspectives.": "Write a cited article from several perspectives.",
@@ -2979,7 +2979,6 @@
   "Expected text must appear exactly. Clear an input to omit a test. You can change the checks in Test settings.": "Expected text must appear exactly. Clear an input to omit a test. You can change the checks in Test settings.",
   "Expected text": "Expected text",
   "{} connection": "{} connection",
-  "Scheduled runs need an external scheduler connected to the deployed agent.": "Scheduled runs need an external scheduler connected to the deployed agent.",
   "Conditional escalation": "Conditional escalation",
   "Live order or inventory lookup": "Live order or inventory lookup",
   "Transaction or booking": "Transaction or booking",
@@ -4830,7 +4829,28 @@
   "Bid review": "Bid review",
   "Start the Studio server to set this up.": "Start the Studio server to set this up.",
   "Calls an API you approved. Its host and key are kept in Keys & connections, never in the project.": "Calls an API you approved. Its host and key are kept in Keys & connections, never in the project.",
-  "Studio could not run this code.": "Studio could not run this code."
+  "Studio could not run this code.": "Studio could not run this code.",
+  "This quick draft goes by keywords and can miss parts of your request.": "This quick draft goes by keywords and can miss parts of your request.",
+  "Scheduled runs": "Scheduled runs",
+  "Reading your mailbox": "Reading your mailbox",
+  "The agent works on the text you paste.": "The agent works on the text you paste.",
+  "To let it read email, connect Google or Microsoft 365 under Settings → Keys & connections → Accounts.": "To let it read email, connect Google or Microsoft 365 under Settings → Keys & connections → Accounts.",
+  "After publishing, add a schedule under Deployments → Automations.": "After publishing, add a schedule under Deployments → Automations.",
+  "An agent that waits for approval can’t run on a schedule.": "An agent that waits for approval can’t run on a schedule.",
+  "After creating, connect it under Settings → Keys & connections → Accounts and add its tools to the agent.": "After creating, connect it under Settings → Keys & connections → Accounts and add its tools to the agent.",
+  "After creating, connect it under Settings → Keys & connections → Databases.": "After creating, connect it under Settings → Keys & connections → Databases.",
+  "Show setup": "Show setup",
+  "This agent uses Python for calculations, charts and files.": "This agent uses Python for calculations, charts and files.",
+  "Studio installs its own copy once (150 MB) and leaves any Python on this computer alone.": "Studio installs its own copy once (150 MB) and leaves any Python on this computer alone.",
+  "Install and send": "Install and send",
+  "Installing Python tools.": "Installing Python tools.",
+  "This takes a minute or so on most connections.": "This takes a minute or so on most connections.",
+  "{} is ready.": "{} is ready.",
+  "about a minute left": "about a minute left",
+  "about {} minutes left": "about {} minutes left",
+  "about {} hours left": "about {} hours left",
+  "the websites the agent opens in its browser": "the websites the agent opens in its browser",
+  "Running sends data to {}. Check inputs before running.": "Running sends data to {}. Check inputs before running."
  },
  "answers": {
   ", ": ", ",
@@ -5113,6 +5133,7 @@
   "Check references [{}].": "Check references [{}].",
   "The cited text does not fully support claims at [{}].": "The cited text does not fully support claims at [{}].",
   "Could not verify claims at [{}].": "Could not verify claims at [{}].",
-  "Cannot convert {} to {}. Write the calculation with numbers, for example \"3 * 4.25 + 8.90\".": "Cannot convert {} to {}. Write the calculation with numbers, for example \"3 * 4.25 + 8.90\"."
+  "Cannot convert {} to {}. Write the calculation with numbers, for example \"3 * 4.25 + 8.90\".": "Cannot convert {} to {}. Write the calculation with numbers, for example \"3 * 4.25 + 8.90\".",
+  "Worked out without Python, so figures may be wrong. Install the Python tools for exact results.": "Worked out without Python, so figures may be wrong. Install the Python tools for exact results."
  }
 }

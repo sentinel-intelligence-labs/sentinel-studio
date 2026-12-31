@@ -423,7 +423,13 @@ function proposeBuild(goal,example=null){
  const subject=goal.match(/\b(?:about|on|regarding)\s+(?:our |the |my |your )?([a-z][\w -]{2,40}?)(?=\s+(?:from|using|in|with|and|then)\b|[.,;]|$)/i)?.[1]
  const sample=kit?.sample||({Weather:'London',Wikipedia:'Natural history museum','Search notes':subject?'What should I know about '+subject.trim()+'?':''}[first]??'What can you help me with?')
  return {goal,kit,name:kit?.name||(subject&&first==='Search notes'&&subject.trim()[0].toUpperCase()+subject.trim().slice(1)+' assistant')||(!steps.some(s=>s.kind==='AI response')&&({'Search notes':'Knowledge guide',Weather:'Weather guide',Wikipedia:'Research guide'})[first])||goalTitle(goal)||'Writing assistant',sample,
-   topics:kit?structuredClone(kit.topics):[],steps:steps.map(s=>s.kind),review:/\b(approv\w*|review|confirm\w*)\b/i.test(goal)&&!/\b(no|without|skip)\s+(?:a |an |my |human )?(review|approval)/i.test(goal),notes:''}
+   topics:kit?structuredClone(kit.topics):[],steps:steps.map(s=>s.kind),review:wantsReview(goal)&&!/\b(no|without|skip)\s+(?:a |an |my |human )?(review|approval)/i.test(goal),notes:''}
+}
+// "Get my approval", and the everyday ways to ask for it: "let me check it", "ask me first", "before it is sent".
+function wantsReview(goal){
+ return /\b(approv\w*|review|confirm\w*|sign[- ]?off)\b/i.test(goal)||
+   /\b(?:let|ask|wait for|check with) (?:me|us|my \w+|a (?:person|human|manager|colleague))\b[^.;]{0,40}\b(?:check|edit|correct|decide|first|before)\b/i.test(goal)||
+   /\b(?:before|until) (?:(?:\w+ ){1,3}(?:is|are|gets?|goes) (?:sent|posted|published|delivered|out)|(?:you |it )?(?:send|post|publish)(?:s|es|ing)?)\b/i.test(goal)&&/\b(?:I|me|we|us|my|person|human|manager)\b[^.;]{0,30}\b(?:check|read|see|look|edit|decide)\b/i.test(goal)
 }
 // A short name from what the person asked for: "Write LinkedIn posts from my notes" rather than "Writer".
 function goalTitle(goal){
@@ -654,20 +660,25 @@ function describeBuild(initial=''){
    return false
  })
  const planner=planningControls()
- $('goal').addEventListener('input',()=>{$('buildError').textContent=''})
+ // The starting points are ready-made, so they need no model. Writing your own task goes back to the model.
+ const plan=$('planWith'),preferred=plan.value
+ let chosen=false
+ plan.addEventListener('change',()=>{chosen=true})
+ const planWith=value=>{if(!chosen&&plan.value!==value){plan.value=value;plan.onchange()}}
+ $('goal').addEventListener('input',()=>{$('buildError').textContent='';planWith(preferred)})
  $('goal').focus()
  $('modal').scrollTop=0
  document.querySelectorAll('[data-kit]').forEach(b=>b.onclick=()=>{
    $('buildError').textContent=''
    $('goal').value=examples[+b.dataset.kit].goal
-   $('planWith').onchange()
+   planWith('')
    $('goal').focus()
  })
 }
 function previewBuild(d){
  d.profiles??=d.steps.map(()=>null)
  const gaps=[...new Set([...setupGaps(d.goal),...(d.missing||[])])]
- const writerInstructions=d.steps.includes('News search')?d.writer:gaps.length?'Answer the question directly and briefly using only the supplied information. Mention missing details only when needed to answer. Never claim to have contacted another person or checked an external system.':d.writer||d.goal
+ const writerInstructions=d.steps.includes('News search')?d.writer:(d.writer||d.goal)+(gaps.length?'\nUse only the information you are given. Mention missing details only when they matter for the answer. Never claim to have sent anything, contacted another person or checked an external system.':'')
  const saved=(workspace.blocks||[]).filter(b=>b.type==='tool'&&b.value==='MCP tool'&&b.mcpName)
  d.connections=new Map(saved.map(b=>['Connected tool · '+b.name,b]))
  const kinds=[...planKinds,...d.connections.keys()],possible=planningModels()
@@ -724,7 +735,7 @@ function previewBuild(d){
    $('addWriter').hidden=!d.steps.some(k=>['Search notes','News search'].includes(k))||d.steps.includes('AI response')||d.steps.length>=8
    $('addNotes').hidden=!d.steps.includes('Search notes')
    $('addModel').hidden=!d.steps.includes('AI response')
-   $('limits').textContent=(d.steps.includes('News search')?'Google News receives your public topic and returns up to five headlines from the last seven days. No API key required. ':'')+(d.steps.some(k=>d.connections.has(k))?'Connected tools send the previous step’s output to the configured MCP server. ':'')+(d.steps.some(k=>['Weather','Wikipedia'].includes(k))?'Online lookups send their input to a public service. ':'')+(d.steps.includes('Search notes')?(d.steps.some((k,i)=>k==='Search notes'&&d.steps[i+1]==='AI response')?'The AI agent receives your question and matching notes together. ':'Search returns matching passages. Add an Agent step for a written answer. '):'')+'Only these steps run. To send answers to Slack, Teams or email, add an Action block on the canvas.'
+   $('limits').textContent=(d.steps.includes('News search')?'Google News receives your public topic and returns up to five headlines from the last seven days. No API key required. ':'')+(d.steps.some(k=>d.connections.has(k))?'Connected tools send the previous step’s output to the configured MCP server. ':'')+(d.steps.some(k=>['Weather','Wikipedia'].includes(k))?'Online lookups send their input to a public service. ':'')+(d.steps.includes('Search notes')?(d.steps.some((k,i)=>k==='Search notes'&&d.steps[i+1]==='AI response')?'The AI agent receives your question and matching notes together. ':'Search returns matching passages. Add an Agent step for a written answer. '):'')+(d.kit?'':'This quick draft goes by keywords and can miss parts of your request. ')+'Only these steps run. To send answers to Slack, Teams or email, add an Action block on the canvas.'
    $('addAction').disabled=d.steps.length>=8
  }
  function render(){
@@ -775,9 +786,11 @@ function previewBuild(d){
 function setupGaps(goal){
  const services=['Shopify','Slack','Salesforce','HubSpot','Zendesk','Jira','Stripe','Gmail','Outlook','Microsoft Teams','SharePoint','Google Drive','Google Sheets','SAP','ServiceNow','WhatsApp','Discord','Notion','QuickBooks','PostgreSQL','MySQL','GitHub']
  const gaps=services.filter(s=>new RegExp('\\b'+s+'\\b','i').test(goal)).map(s=>s+' connection')
- if(/\b(?:daily|weekly|hourly|monthly|every (?:day|week|month|monday)|monitor\w*)\b/i.test(goal))gaps.push('Scheduled runs need an external scheduler connected to the deployed agent.')
+ if(/\b(?:daily|weekly|hourly|monthly|every (?:day|week|month|monday)|monitor\w*)\b/i.test(goal))gaps.push('Scheduled runs')
+ // Its own mailbox, rather than a message pasted into the chat.
+ if(!gaps.some(g=>/^(Gmail|Outlook) /.test(g))&&(/\b(?:inbox|mailbox)\b/i.test(goal)||/\b(?:read|check|watch|monitor|fetch|go through|triage|sort|answer|reply to|respond to)\b(?: \w+){0,4} (?:e-?mails)\b/i.test(goal)))gaps.push('Reading your mailbox')
  // Sending, not writing: "draft a reply email" is the agent's own answer; "email it to the team" goes to someone.
- if(/\b(?:notify|forward|escalate|send)\b|\b(?:e-?mail|message|text) (?:it|them|to|him|her|me|us|my|our|their|everyone|every)\b|\be-?mail (?:the|a|an|this|that) (?:[\w-]+ ){0,4}to\b|\bpost (?:[\w-]+ ){0,3}(?:to|in|on) (?:slack|teams|discord|telegram|whatsapp|(?:a|the|our|my) channel|#)/i.test(goal))gaps.push('Automatic delivery to another person')
+ if(/\b(?:notify|forward|escalate|send)\b|\b(?:e-?mail|message|text) (?:it|them|to|him|her|me|us|my|our|their|everyone|every)\b|\be-?mail (?:the|a|an|this|that) (?:[\w-]+ ){0,4}to\b|\b(?:it|they|each|repl(?:y|ies)|answers?|messages?|drafts?|e-?mails?) (?:is|are|gets?) (?:sent|forwarded|posted)\b|\bpost (?:[\w-]+ ){0,3}(?:to|in|on) (?:slack|teams|discord|telegram|whatsapp|(?:a|the|our|my) channel|#)/i.test(goal))gaps.push('Automatic delivery to another person')
  if(/\b(?:uncertain|unsure|if|when|unless|confidence|escalat\w*)\b/i.test(goal)&&/\b(?:approv\w*|review|escalat\w*|manager|supervisor)\b/i.test(goal))gaps.push('Conditional escalation')
  if(/\b(?:order status|track (?:an |my )?order|check (?:the )?inventory)\b/i.test(goal))gaps.push('Live order or inventory lookup')
  if(/\b(?:payment|charge a card|issue (?:a )?refund|book (?:a )?\w+)\b/i.test(goal))gaps.push('Transaction or booking')
@@ -785,11 +798,14 @@ function setupGaps(goal){
 }
 function gapNotice(gaps,review){
  if(!Array.isArray(gaps)||!gaps.length)return ''
- const tips={'Automatic delivery to another person':'After creating, add an Action step to post to Slack or Teams, send an email or call a webhook.',
+ const tips={'Reading your mailbox':'The agent works on the text you paste. To let it read email, connect Google or Microsoft 365 under Settings → Keys & connections → Accounts.',
+   'Scheduled runs':'After publishing, add a schedule under Deployments → Automations. An agent that waits for approval can’t run on a schedule.',
+   'Automatic delivery to another person':'After creating, add an Action step to post to Slack or Teams, send an email or call a webhook.',
    'Conditional escalation':'After creating, add a Human approval step, or a Decision block that routes hard cases to an Action step.',
    'Live order or inventory lookup':'After creating, connect your order system with a Tools → HTTP API block.',
    'Transaction or booking':'Studio agents don’t take payments or bookings on their own. Use an Action step with a webhook to hand these to your own system.'}
- const tip=g=>tips[g]||(/ connection$/.test(g)?'After creating, connect it with a Tools → HTTP API or MCP block, or an Action step.':'')
+ const tip=g=>tips[g]||(/^(Gmail|Outlook|Microsoft Teams|SharePoint|Google Drive|Google Sheets|Jira|GitHub|Notion) connection$/.test(g)?'After creating, connect it under Settings → Keys & connections → Accounts and add its tools to the agent.':
+   /^(PostgreSQL|MySQL) connection$/.test(g)?'After creating, connect it under Settings → Keys & connections → Databases.':/ connection$/.test(g)?'After creating, connect it with a Tools → HTTP API or MCP block, or an Action step.':'')
  return '<div class="scopeNotice"><strong>Not built automatically</strong><p>These parts of your request need another step.</p><ul>'+gaps.filter(g=>typeof g==='string').map(g=>'<li><b>'+esc(g)+'</b>'+(tip(g)?' · '+esc(tip(g)):'')+'</li>').join('')+'</ul>'+(review?'<p>Review pauses every answer for the person using the chat.</p>':'')+'</div>'
 }
 
@@ -829,8 +845,10 @@ function planningControls(source=null){
  else root.insertAdjacentHTML('beforeend','<label class="field" id="modeLabel">How should the agents work?<select id="designMode"><option value="">Automatic</option>'+Object.entries(designModes).map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label><label id="designFileLabel" class="field">Reference document (optional)<input type="file" id="designFile" accept="'+noteAccept+'"><small>Only the filename goes to the designer. The agent can use the document during runs.</small></label>')
  $('buildError').before(root)
  const choice=$('planWith'),hint=$('planHint'),goal=$('goal'),submit=$('confirm')
- // With a cloud key ready, the model-based builder is the default. Instant plan stays one click away.
- const ready=options.includes(workspace.defaultModel)?options.indexOf(workspace.defaultModel):options.findIndex(m=>cloudModel(m)&&hasKey(provider(m)))
+ // With a model ready, it drafts the steps: one with a key, else the one on this computer. Quick draft stays one click away.
+ // The smallest test model cannot plan.
+ const cloud=options.findIndex(m=>cloudModel(m)&&hasKey(provider(m)))
+ const ready=options.includes(workspace.defaultModel)?options.indexOf(workspace.defaultModel):cloud>=0?cloud:options.findIndex(m=>provider(m)==='On device'&&!/0\.5B/i.test(m))
  choice.closest('label').hidden=!options.length
  if(ready>=0)choice.value=String(ready+1)
  choice.onchange=()=>{

@@ -17,7 +17,7 @@ Ports, folders and time limits are in [backend/config.js](../backend/config.js).
 | `port` | `PORT` | 4180 |
 | `sharePort` | `SHARE_PORT` | port + 1 |
 | `dataFolder` | `STUDIO_DATA` | `%LOCALAPPDATA%\Sentinel Studio` on Windows, `~/Library/Application Support/Sentinel Studio` on macOS, `~/.local/share/sentinel-studio` on Linux; an existing `studio-data` beside server.js is kept |
-| `localFolder` | `STUDIO_LOCAL_FOLDER` | `.studio-local` beside server.js |
+| `localFolder` | `STUDIO_LOCAL_FOLDER` | `local` in the data folder; an existing `.studio-local` beside server.js is kept |
 | `localIdleMinutes` | `STUDIO_LOCAL_IDLE_MINUTES` | 10 |
 | `localAnswerSeconds` | `STUDIO_LOCAL_ANSWER_SECONDS` | 600 |
 | `cloudAnswerSeconds` | `STUDIO_CLOUD_ANSWER_SECONDS` | 120 |

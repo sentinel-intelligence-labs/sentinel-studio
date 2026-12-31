@@ -556,7 +556,8 @@ function run(target,view){
    if(busy)return controller.abort()
    const setup=await setupCheck
    if(!query.isConnected||busy||$('modal').open)return
-   if(setup)return setup()
+   // Setup that finishes here, such as installing the Python tools, says true and the message goes.
+   if(setup&&await setup()!==true||busy||!query.isConnected)return
    const voice=(chatData.get(project.id)||[]).some(f=>attachmentKind(f.type)==='audio')
    const q=$('query').value.trim();if(!q&&!voice){$('query').focus();$('query').placeholder='Enter a message before sending';return}
    // The first time this workflow needs an optional service key, offer to add it or go without.
@@ -1469,10 +1470,10 @@ initWorkspace()
 // Desktop: offer to connect a model before the first message, instead of failing after Send.
 // Bind the check to this composer. Switching projects reuses the panel element.
 async function connectNotice(p,agents,again){
- const compose=$('compose'),send=$('send')
+ const compose=$('compose'),send=$('send'),chat=session()
  const current=()=>compose?.isConnected&&send?.isConnected
  const target=agents.find(n=>cloudModel(modelFor(n))&&!modelConnected(modelFor(n)))
- let missing=target,text
+ let missing=target,text,setting=null
  if(target){
    text=target.name+' needs a connection to '+providerName(provider(modelFor(target)))+'.'
  }else{
@@ -1484,6 +1485,7 @@ async function connectNotice(p,agents,again){
        if(!res.ok||!Array.isArray(data.models))throw Error()
        missing=devices.find(n=>!data.models.some(m=>m.id===modelId(modelFor(n))&&m.installed))
        if(missing)text=modelId(modelFor(missing)).split('/').pop()+' is not installed.'
+       if(missing&&data.job&&data.id===modelId(modelFor(missing)))setting=data
      }catch{
        missing=devices[0]
        text='Could not check the local model. Reopen model settings to check the connection or choose another model.'
@@ -1497,6 +1499,29 @@ async function connectNotice(p,agents,again){
    box.textContent=text
    p.querySelector('.section').after(box)
    send.textContent='Set up model'
+   // While its model downloads, the panel shows how far it is, and offers Send as soon as the model is ready.
+   if(setting){
+     box.innerHTML='<p role="status"></p><progress aria-label="Setup progress"></progress>'
+     send.textContent='Show setup'
+     const wanted=setting.id
+     const draw=data=>{
+       box.querySelector('p').textContent=setupProgress(data)
+       const bar=box.querySelector('progress')
+       if(data.total>0){bar.max=data.total;bar.value=Number(data.done)||0}else bar.removeAttribute('value')
+     }
+     draw(setting)
+     const changed=e=>{
+       if(!current())return removeEventListener('devicesetup',changed)
+       const data=e.detail
+       if(data.job&&data.id===wanted)return draw(data)
+       removeEventListener('devicesetup',changed)
+       if(data.phase!=='Failed'){if(!$('modal').open)again();return}
+       box.textContent=data.error||'Setup failed. Retry above or choose another model.'
+       send.textContent='Set up model'
+     }
+     addEventListener('devicesetup',changed)
+     watchSetup()
+   }
    const setup=()=>{
      if(busy||!current()||$('modal').open)return
      setupModel(node(missing.id)||missing,again)
@@ -1505,9 +1530,9 @@ async function connectNotice(p,agents,again){
    if(cases){
      const notice=document.createElement('div')
      notice.className='section connectNotice'
-     notice.textContent=text
+     notice.textContent=setting?'Setup is running. You can close this window and return later.':text
      const button=document.createElement('button')
-     button.className='outline full';button.textContent='Set up model';button.onclick=setup
+     button.className='outline full';button.textContent=setting?'Show setup':'Set up model';button.onclick=setup
      notice.append(button);cases.prepend(notice)
    }
    return setup
@@ -1518,25 +1543,34 @@ async function connectNotice(p,agents,again){
    if(!current())return
    agentSupport=state
    drawActivity()
-   if(state.code||!state.supported)return
+   if(state.code||!state.supported||chat.withoutPython)return
    const box=document.createElement('div')
    box.className='section connectNotice'
-   box.innerHTML='<p role="status">Optional for code and spreadsheets (150 MB).</p><button class="outline full">Install Python tools</button>'
+   box.innerHTML='<p role="status">This agent uses Python for calculations, charts and files. Studio installs its own copy once (150 MB) and leaves any Python on this computer alone.</p><button class="outline full">Continue without Python</button>'
    p.querySelector('.section').after(box)
-   const install=box.querySelector('button')
-   install.onclick=async()=>{
-     install.disabled=true;install.textContent='Installing...'
+   const label=send.innerHTML
+   send.textContent='Install and send'
+   const skip=box.querySelector('button')
+   const done=()=>{box.remove();if(current())send.innerHTML=label}
+   skip.onclick=()=>{chat.withoutPython=true;done()}
+   let installing
+   const install=async()=>{
+     skip.hidden=true;send.disabled=true
+     box.querySelector('p').textContent='Installing Python tools. This takes a minute or so on most connections.'
      try{
        const result=await sandboxRequest('install')
        if(!result.code)throw Error('The sandbox is not ready yet.')
        agentSupport={...agentSupport,...result}
-       box.remove()
-       drawActivity()
-       if(current())toast('Python is ready.')
+       done();drawActivity()
+       return true
      }catch(e){
        box.querySelector('p').textContent=e.message
-       install.disabled=false;install.textContent='Retry installing'
-     }
+       skip.hidden=false
+       if(current())send.textContent='Retry installing'
+       return false
+     }finally{installing=null;if(current())send.disabled=false}
    }
- }catch{} // Chat can still run when optional Python setup is unavailable.
+   // Asked before a message or a test run goes: true when nothing is left to set up.
+   return ()=>!box.isConnected||(installing??=install())
+ }catch{} // Chat can still run when Python setup is unavailable.
 }

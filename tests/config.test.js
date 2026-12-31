@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const os=require('node:os')
 const path=require('node:path')
-const {load,settings}=require('../backend/config')
+const {load,settings,localDefault}=require('../backend/config')
 const createWorkflow=require('../web/runtime/engine')
 
 const folder=fs.mkdtempSync(path.join(os.tmpdir(),'studio-config-'))
@@ -32,6 +32,14 @@ test('settings come from the environment, then studio.config.json, then defaults
    assert.equal(c.cloudAnswerSeconds,60)
  })
  withEnv(clear,()=>assert.equal(load(path.join(folder,'missing.json')).port,4180))
+})
+
+test('models stay with the data, unless this copy already has a .studio-local folder',()=>{
+ const at=path.join(folder,'app'),data=path.join(folder,'data')
+ fs.mkdirSync(at,{recursive:true})
+ assert.equal(localDefault({dataFolder:data},at),path.join(data,'local'))
+ fs.mkdirSync(path.join(at,'.studio-local'))
+ assert.equal(localDefault({dataFolder:data},at),path.join(at,'.studio-local'))
 })
 
 test('a mistake in studio.config.json stops Studio with a message that says what to fix',()=>{

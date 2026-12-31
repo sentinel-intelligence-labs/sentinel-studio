@@ -92,7 +92,7 @@ body.sideClosed #topName{display:block}
 .md pre code{background:none;border:0;padding:0;white-space:pre}
 .md blockquote{margin:0 0 14px;padding:2px 14px;border-left:3px solid var(--line);color:var(--soft)}
 .md hr{border:0;border-top:1px solid var(--line);margin:20px 0}
-.md table{border-collapse:collapse;margin:0 0 14px;font-size:14.5px;display:block;overflow-x:auto}
+.md table{overflow-wrap:break-word;border-collapse:collapse;margin:0 0 14px;font-size:14.5px;display:block;overflow-x:auto}
 .md th,.md td{border:1px solid var(--line);padding:7px 11px;text-align:left;vertical-align:top}
 .md th{background:var(--panel);font-weight:600}
 .md .chart{margin:0 0 14px;background:#fff;border-radius:12px;padding:8px;color:#1f2328}

@@ -208,7 +208,7 @@ On a Linux computer without a screen, Studio runs in the terminal that started i
 
 ## Your data and keys
 
-Projects are saved on your computer. **File → My projects…** shows the folder.
+Projects are saved on your computer. **File → My projects…** shows the folder. Downloaded models are kept there too, in `local`, so a new copy of Studio finds them.
 
 - **Back up:** **Export projects** saves them all in one ZIP. To restore them, choose **Open file or backup…** in the same place and pick that ZIP. It never overwrites newer work.
 - **Keys** you choose to remember are encrypted. They are never saved in a project or a backup.
