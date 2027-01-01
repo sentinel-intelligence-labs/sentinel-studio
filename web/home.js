@@ -515,7 +515,7 @@ function buildGraph(d){
  if(d.review)append(make('approval',x,0,{name:'Review answer'}))
  append(make('output',x,0))
  if(d.tests?.length)g.testCases=d.tests.filter(t=>t.input&&t.expected).map(t=>({...t}))
- createWorkflow(g).plan()
+ createWorkflow(g).plan({draft:true})
  return g
 }
 // Preserve explicit sequential assignments even when a small planner folds them into a single writer.
@@ -968,7 +968,7 @@ async function apiConnections(){
    $('credList').replaceChildren(...data.credentials.map(c=>{
      const row=document.createElement('div')
      row.className='resourceLine'
-     row.innerHTML='<b>'+esc(c.name)+'<br><small>'+(c.header?esc(c.header)+' header':'Bearer token')+' · saved</small></b><button class="outline">Remove</button>'
+     row.innerHTML='<b>'+esc(c.name)+'<br><small>'+(c.kind==='email'?esc('Mailbox '+c.account):c.host?esc('Webhook at '+c.host):c.header?esc(c.header)+' header · saved':'Bearer token · saved')+'</small></b><button class="outline">Remove</button>'
      row.querySelector('button').onclick=()=>call({action:'forget',name:c.name}).then(d=>{render(d);status.textContent='Removed '+c.name+'.'},e=>status.textContent=e.message)
      return row
    }))

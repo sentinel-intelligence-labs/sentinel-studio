@@ -101,7 +101,7 @@ function compileDesign(raw,{model,catalog,mode,source,goal}){
  if(!source)g.sample=tests[0].input
  g.testCases=[...(g.testCases||[]),...tests].slice(0,200)
  g.evaluation={...g.evaluation,judge:g.evaluation?.judge||model}
- createWorkflow(withLibrary(g)).plan()
+ createWorkflow(withLibrary(g)).plan({draft:true})
  return {g,changes,tests,reason:clean(d.reason),missing:(Array.isArray(d.missing)?d.missing:[]).map(m=>clean(m,250)).filter(Boolean),type}
 }
 function improveDesign(initial=''){
@@ -171,7 +171,7 @@ function previewDesign(result,options){
        copy.nodes.push(gate);edge[1]=gate.id;copy.edges.push([gate.id,output.id])
      }
    }
-   try{createWorkflow(withLibrary(copy)).plan()}catch(e){$('designError').textContent=e.message;return false}
+   try{createWorkflow(withLibrary(copy)).plan({draft:true})}catch(e){$('designError').textContent=e.message;return false}
    if(type==='delegate')copy.nodes.find(n=>n.behavior==='Supervisor').teamMemory=$('shareTeam').checked
    if(source){copy.revisedFrom=source.id;delete copy.placeholder}
    newProject(copy);arrange(false)

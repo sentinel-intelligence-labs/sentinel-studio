@@ -194,7 +194,7 @@ Databases are STUDIO_DB_NAME_URL, the connection string, and STUDIO_DB_NAME_WRIT
 
 Account tools read these settings: Google is STUDIO_GOOGLE_CLIENT_ID, STUDIO_GOOGLE_CLIENT_SECRET and STUDIO_GOOGLE_REFRESH_TOKEN; Microsoft 365 is STUDIO_MICROSOFT_CLIENT_ID, STUDIO_MICROSOFT_REFRESH_TOKEN and optionally STUDIO_MICROSOFT_TENANT; Notion is STUDIO_NOTION_TOKEN; Jira and Confluence are STUDIO_ATLASSIAN_URL, STUDIO_ATLASSIAN_EMAIL and STUDIO_ATLASSIAN_TOKEN; GitHub is GITHUB_TOKEN. Copy server settings in Keys & connections gives the Google and Microsoft lines after you sign in. A deployed agent keeps the refresh token Microsoft renews in data/connector-tokens.json, until you set a new STUDIO_MICROSOFT_REFRESH_TOKEN.
 
-**HTTP API tools.** STUDIO_HTTP_HOSTS is a comma-separated list of approved host names; `*.example.com` includes subdomains. Addresses must use HTTPS, except loopback. For a credential named CRM, set STUDIO_HTTP_KEY_CRM; Studio sends it as a Bearer token, or in the header named by STUDIO_HTTP_HEADER_CRM. An Action's destination is a credential too, such as STUDIO_HTTP_KEY_SUPPORT_SLACK.
+**HTTP API tools.** STUDIO_HTTP_HOSTS is a comma-separated list of approved host names; `*.example.com` includes subdomains. Addresses must use HTTPS, except loopback. For a credential named CRM, set STUDIO_HTTP_KEY_CRM; Studio sends it as a Bearer token, or in the header named by STUDIO_HTTP_HEADER_CRM. An Action's destination is a credential too, such as STUDIO_HTTP_KEY_SUPPORT_SLACK with the webhook's address. For email it is the mailbox to send from, such as `smtps://you%40example.com:app-password@smtp.example.com:465`, with @ in the user name and special characters in the password percent-encoded.
 
 ### Use an agent from code and in CI
 

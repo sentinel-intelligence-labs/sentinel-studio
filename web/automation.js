@@ -60,7 +60,7 @@ async function evolveSkill(g,id,records,signal){
  const updated=copy.nodes.find(n=>n.id===id)
  updated.guide=revision.guide.trim()
  if(updated.guide===skill.guide.trim())return {note:'No change proposed.'}
- createWorkflow(withLibrary(copy)).plan()
+ createWorkflow(withLibrary(copy)).plan({draft:true})
  return {copy,reason:String(revision.reason||''),before:skill.guide,after:updated.guide}
 }
 function recordEvolution(proposal,data,accepted){

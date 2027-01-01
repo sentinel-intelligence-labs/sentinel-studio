@@ -6,7 +6,7 @@ function webExample(g){
  return ordinary&&g.nodes.some(n=>n.type==='tool'&&n.value==='Web research')?'How do solar panels work?':''
 }
 const sample=()=>webExample(graph)||graph.sample||(graph.nodes.some(n=>n.type==='knowledge'&&n.value.includes('Sentinel Studio'))?'How do I build an agent?':studioLanguage.translate.entry?.('What can you help me with?')||'What can you help me with?')
-const plan=()=>createWorkflow(graph).plan()
+const plan=()=>createWorkflow(graph).plan({draft:true})
 // Each test run shows its activity in the chat, like a coding agent: one line per workflow step or tool call,
 // filled in live and folded to a summary when the answer arrives. Details load only when a line is opened.
 function traceDetail(e){
@@ -395,6 +395,28 @@ function researchView(p,writer,papersOnly){
  if(/0\.5B/i.test(model))$('writer').append(' · Brief summary')
  $('compose').insertAdjacentHTML('beforeend','<label id="reuseLabel" class="check" hidden><input type="checkbox" id="reusePapers">Ask about these papers without a new search</label><small id="searchNotice">'+(papersOnly?'Send shares your topic with OpenAlex and, if needed, Crossref. Use public information only.':'Online tools or cloud models require confirmation.')+'</small>')
 }
+// The chat beside the canvas says what stops the workflow from running. After a change that fixes or causes that, it is
+// built again, without taking the person away from the step they are working on.
+let runNotice=null,runRefresh
+function runWarning(target){
+ try{createWorkflow(target?isolatedGraph(target):graph).plan({draft:true});return ''}catch(e){return e.message}
+}
+function refreshRun(){
+ clearTimeout(runRefresh)
+ if(!runNotice)return
+ runRefresh=setTimeout(()=>{
+   const shown=runNotice,panel=$('panel')
+   if(!shown||busy||shown.graph!==graph.id||panel.hidden||!panel.contains(shown.at)||$('modal').open)return
+   const target=node(shown.target)
+   if(shown.target&&!target||runWarning(target)===shown.warning)return
+   const before={selected,mode,link},active=document.activeElement
+   run(target)
+   ;({selected,mode,link}=before)
+   draw()
+   if(active?.isConnected&&active!==document.body)active.focus()
+   else document.activeElement?.blur()
+ },250)
+}
 // view: 'chat' or 'cases'; left out, the panel stays on the view it showed last in this tab.
 function run(target,view){
  if(busy)return
@@ -415,7 +437,7 @@ function run(target,view){
  if(!$('codePane').hidden)toggleCode(false)
  const p=$('panel');p.hidden=false;p.className='chat'
  let levels,problemNode,missingModel,warning=''
- try{levels=createWorkflow(project).plan()}catch(e){warning=e.message;problemNode=node(e.nodeId);missingModel=e.code==='MODEL_REQUIRED'&&problemNode}
+ try{levels=createWorkflow(project).plan({draft:true})}catch(e){warning=e.message;problemNode=node(e.nodeId);missingModel=e.code==='MODEL_REQUIRED'&&problemNode}
  const agents=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type))
  if(location.protocol==='file:'&&agents.some(n=>provider(modelFor(n))!=='Local'))warning='Start the Studio server to run AI models.'
  const cloud=(levels||[]).flat().filter(n=>['agent','decision'].includes(n.type)&&cloudModel(modelFor(n)))
@@ -429,6 +451,7 @@ function run(target,view){
     project.nodes.every(n=>['agent','tool','input','output','memory','knowledge','note'].includes(n.type))&&online.every(t=>assistantCapabilities().some(m=>m.name===t.value))
  p.innerHTML=heading(single?'Test agent':'Test workflow',icon('Play',16))+'<div class="section">'+(warning?'<p class="danger">'+esc(warning)+'</p>':'')+'</div><div id="chat" class="scroll"></div><div id="taskBoard" aria-live="polite"></div><div id="progress"></div>'+(warning?'<div class="section"><button class="primary full" id="back">Check workflow</button></div>':'<div id="testTuneBox" hidden></div><div id="compose"><button class="example" id="example">Try “'+esc(sample())+'”</button>'+'<div id="dataFiles"></div><textarea rows="3" id="query" placeholder="'+esc(levels[0][0].value)+'"></textarea><label class="check"><input id="debugMode" type="checkbox"> Step through this run</label><div class="runActions">'+attachButton(project)+(createWorkflow.adjustable(project)?'<button class="outline iconOnly" id="testTune" title="Tools and skills" aria-label="Tools and skills" aria-expanded="false">'+icon('SlidersHorizontal',16)+'</button>':'')+'<button class="outline" id="pauseRun" hidden>Pause</button><button style="flex:1" class="primary" id="send">'+icon('Send',16)+'Send</button></div></div>')
  panelTabs(single?'Test':current.testView==='cases'?'Test cases':'Chat',selected)
+ runNotice={graph:graph.id,target:single?target.id:null,warning:runWarning(single?target:null),at:$('chat')}
  // Chat to try the workflow by hand; Test cases to run saved questions through it and check the answers.
  if(!warning&&!single){
    const cases=document.createElement('div');cases.id='testCasesBox';cases.className='scroll'
@@ -1010,15 +1033,8 @@ async function searchDocuments(passages,query,signal,details){
  if(!response.ok)throw Error(data.error)
  return data.matches
 }
-// Runs an action through the Studio server, which holds the connection secret. Tests use noAction instead.
-async function requestAction(n,text,signal){
- const {name,value,credential,to,subject}=n
- const response=await fetch('/action',{method:'POST',headers:studioHeaders(),body:JSON.stringify({node:{name,value,credential,to,subject},input:text}),signal})
- const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
- if(!response.ok)throw Error(data.error)
- return data
-}
-const noAction=async n=>({answer:'Test run · '+n.value+' not sent.'})
+// Trying a workflow in Studio never sends anything; only a published agent does.
+const noAction=async()=>({answer:createWorkflow.notSent})
 // SQL tools run on the Studio server, which holds each database's connection string.
 async function requestDatabase(request,input,signal){
  const response=await fetch('/database',{method:'POST',headers:studioHeaders(),body:JSON.stringify({request,input}),signal})
@@ -1104,13 +1120,13 @@ async function generateAnswer(request,event,signal,stream=false,meter){
 function reviewDraft(review,signal){
  return new Promise(resolve=>{
    const modal=$('modal'),shown=review.action?review.draft:answerWords(review.draft)
-   dialog(review.action?'Confirm before sending':'Review before continuing','<p>'+esc(review.prompt)+'</p>'+(review.action?'<p class="hint">Declining sends nothing and stops the run.</p>':'')+'<label class="field">'+(review.action?'Message':'Draft')+'<small>Edit it if needed.</small><textarea id="draft" rows="9" maxlength="250000">'+esc(shown)+'</textarea></label><p id="draftError" role="alert"></p>',review.action?'Send':'Approve and continue',()=>{
+   dialog(review.action?'Confirm before sending':'Review before continuing','<p>'+esc(review.prompt)+'</p>'+(review.action?'<p class="hint">This is a test, so nothing is sent. The published agent sends the message when the person chooses Send.</p>':'')+'<label class="field">'+(review.action?'Message':'Draft')+'<small>Edit it if needed.</small><textarea id="draft" rows="9" maxlength="250000">'+esc(shown)+'</textarea></label><p id="draftError" role="alert"></p>',review.action?'Continue':'Approve and continue',()=>{
      const text=$('draft').value.trim()
      if(!text){$('draftError').textContent='Enter a draft or decline.';return false}
      // Approved unchanged, a draft goes on as the agent wrote it, not in the words shown here.
      finish({approved:true,text:text===shown.trim()?review.draft:text})
    })
-   $('cancel').textContent=review.action?'Don’t send and stop':'Decline and stop'
+   $('cancel').textContent=review.action?'Stop':'Decline and stop'
    const decline=()=>finish({approved:false})
    function finish(value){
      signal.removeEventListener('abort',decline)
@@ -1190,6 +1206,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
  let declined=false
  const askOnline=permission&&confirmToolUse(permission.names,signal)
  const hooks={
+   draft:true,
    async beforeTool(tool){
      if(askOnline&&permission.online.some(t=>t.id===tool.id)&&!await askOnline(tool)){
        declined=!signal.aborted
@@ -1198,7 +1215,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      }
    },
    originalQuestion:q,reusePapers:reuse,planSearches:!reuse&&!!$('planSearches')?.checked,
-   signal,gate,activity,script:runScript,mcp:requestMcp,http:requestHttp,database:requestDatabase,connector:requestConnector,builtin:requestBuiltin,action:requestAction,searchDocuments,record:!!trace,
+   signal,gate,activity,script:runScript,mcp:requestMcp,http:requestHttp,database:requestDatabase,connector:requestConnector,builtin:requestBuiltin,action:noAction,searchDocuments,record:!!trace,
    facts:savedFacts(project),
    cachePapers:(focus,result)=>collected.set(focus,result),
    async search(input,signal,focus,options){
@@ -1214,7 +1231,7 @@ async function execute(levels,q,project,log,memory,cache,permission){
      await gate()
      signal.throwIfAborted()
      counts.models++;updateCounts()
-     return generateAnswer(request,event,signal,!event?.requireEvidence,spend).finally(updateCounts)
+     return generateAnswer(request,event,signal,true,spend).finally(updateCounts)
    },
    lookupStarted(){counts.tools++;updateCounts()},
    // A tool that changes something waits for Allow or Deny in the run's activity.

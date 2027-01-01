@@ -76,6 +76,7 @@ function save(refreshTabs=true){
  persistProjects()
  if(refreshTabs)renderTabs()
  $('undo').disabled=!undo.length||busy;$('redo').disabled=!redo.length||busy
+ refreshRun()
 }
 function checkpoint(previous=snapshot()){
  undo.push(previous);if(undo.length>60)undo.shift();redo=[];messages=[];historyTurns=new Map()
@@ -305,7 +306,7 @@ function draw(){
    return '<div class="node folded" style="left:'+n.x+'px;top:'+n.y+'px;width:'+width(n)+'px" id="n'+n.id+'"><button class="fold" data-expand="'+n.id+'">'+icon('Layers')+esc(n.foldName)+' · '+group.members.length+'</button><div class="summary">Click to expand</div></div>'
  }
  let k=n.type
- let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(passageCount(n)):'Add text or files'):k==='memory'?(n.facts?'Whole conversation · remembers facts':'Whole conversation · compacted to fit'):k==='action'?(n.value==='Email'?'Email to '+(n.to||'· add recipients'):n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection'):n.value
+ let desc=k==='tool'&&n.value==='Plugin'?pluginLabel(n):k==='tool'&&n.value==='Workflow'?'Runs '+(createWorkflow(graph).library(n.flow)?.name||'· choose a project'):k==='input'&&graph.reviewKit?'Edit cases · '+(graph.sample||'Add data'):k==='tool'&&n.value==='Case check'?requirementGroups(n).length+' '+(requirementGroups(n).length===1?'rule':'rules')+' · Edit requirements':k==='decision'?(n.routeField?'Routes on '+n.routeField+' · '+(n.rules?.length||0)+' paths':(n.rules?.length||0)+' topics · '+(modelFor(n)==='Local search'?'Keywords':'AI')):k==='knowledge'?(n.value.trim()?(c=>c+(c===1?' passage':' passages'))(passageCount(n)):'Add text or files'):k==='memory'?(n.facts?'Whole conversation · remembers facts':'Whole conversation · compacted to fit'):k==='action'?(n.value==='Email'&&!n.credential?'Choose a mailbox':n.value==='Email'&&!n.to?'Add recipients':(n.value==='Email'?'Email to '+n.to:n.value)+' · '+(n.credential?(n.confirm===false?'Sends automatically':'Asks before sending'):'Choose a connection')):n.value
  return `<div id="n${n.id}" data-id="${n.id}" class="node ${k} ${selected===n.id?'selected':''}" style="left:${n.x}px;top:${n.y}px;width:${width(n)}px">`+
  (k==='note'?esc(n.value):k==='agent'?agentCard(n):`<div class="nodeTop">${badge(k,21)}<strong data-edit="name" title="${esc(editHint(n.name,'name'))}">${esc(n.name)}</strong></div>`+(['input','output'].includes(k)&&!graph.reviewKit?`<div class="summary"><span data-edit="value" title="${esc(editHint(n.value,'value'))}">${esc(desc)}</span></div>`:`<div class="summary">${esc(desc)}</div>`))+
  (mode==='edit'?'<button class="nodeDelete" title="Delete" aria-label="Delete '+esc(n.name)+'">'+icon('X',13)+'</button>':'')+
@@ -466,7 +467,42 @@ function add(type,p,source,action,definition){
  if(!source&&!p&&a?.type==='agent'&&config(n)&&(!attached(a.id).some(m=>m.type===n.type)||['knowledge','skill','tool'].includes(n.type))){
  graph.edges.push([n.id,a.id]);toast('Connected to '+a.name+(preferAutomatic(a)?'. With several tools, the model now chooses which to use.':''))
  }
- show(n.id);if(!p||type==='agent'||type==='function')fit()
+ const before=!source&&!p&&flowType(n)?joinLine(n,a):null
+ show(n.id)
+ if(before)arrange(false)
+ if(!p||type==='agent'||type==='function')fit()
+}
+// Puts a new step where the workflow continues: after the selected step, or before Chat output. Returns the step before
+// it, or null when more than one place fits, so the person draws the line.
+function joinLine(n,after){
+ const w=createWorkflow(graph),start=graph.nodes.find(m=>m.type==='input'),end=graph.nodes.find(m=>m.type==='output')
+ if(!start||!end||w.parents(n).length)return null
+ if(!w.children(start).length&&!w.parents(end).length){graph.edges.push([start.id,n.id],[n.id,end.id]);return start}
+ const ends=w.parents(end),from=after&&after!==n&&(flowType(after)||after===start)?after:ends.length===1?ends[0]:null
+ if(!from||from.behavior==='Supervisor')return null
+ const next=w.children(from)
+ if(next.length>1)return null
+ if(next.length)putBetween(from,n,next[0])
+ else graph.edges.push([from.id,n.id])
+ return from
+}
+// The line from a to b now goes through n. What it passed and a decision's route go to the new step.
+function putBetween(a,n,b){
+ graph.edges.find(e=>e[0]===a.id&&e[1]===b.id)[1]=n.id
+ for(const r of a.rules||[])if(r.target===b.id)r.target=n.id
+ if(b.bindings)b.bindings=b.bindings.filter(r=>r.from!==a.id)
+ graph.edges.push([n.id,b.id])
+}
+// The steps around a deleted step are joined, unless several lines come in and go out, or one side decides or hands out tasks.
+function closeGap(n){
+ if(!flowType(n)||n.behavior==='Supervisor')return
+ const w=createWorkflow(graph),before=w.parents(n).filter(m=>!config(m)),after=w.children(n)
+ if(!before.length||!after.length||before.length>1&&after.length>1||n.type==='decision'&&after.length>1||before.some(m=>m.behavior==='Supervisor'))return
+ for(const a of before)for(const b of after){
+   if(a.type==='input'&&b.type==='output'||graph.edges.some(e=>e[0]===a.id&&e[1]===b.id))continue
+   graph.edges.push([a.id,b.id])
+   if(after.length===1)for(const r of a.rules||[])if(r.target===n.id)r.target=b.id
+ }
 }
 // An agent with an AI model and several tools lets the model choose among them (Behavior → Lookup tools → Automatic).
 // Running every tool on every message suits a single tool or a fixed pipeline. Case check needs fixed selection,
@@ -481,7 +517,7 @@ function preferAutomatic(a){
 function remove(id){
  if(!node(id)||busy)return
  const deleted=node(id).name
- checkpoint();graph.nodes=graph.nodes.filter(n=>n.id!==id);graph.edges=graph.edges.filter(e=>!e.includes(id));for(const m of graph.nodes){if(m.bindings)m.bindings=m.bindings.filter(b=>b.from!==id);if(m.rules)m.rules=m.rules.filter(r=>r.target!==id)}show();toast(deleted+' removed. Use Undo to restore it.')
+ checkpoint();closeGap(node(id));graph.nodes=graph.nodes.filter(n=>n.id!==id);graph.edges=graph.edges.filter(e=>!e.includes(id));for(const m of graph.nodes){if(m.bindings)m.bindings=m.bindings.filter(b=>b.from!==id);if(m.rules)m.rules=m.rules.filter(r=>r.target!==id)}show();toast(deleted+' removed. Use Undo to restore it.')
 }
 function menu(el,opts){
  const p=$('popup');p.hidden=false
@@ -613,7 +649,7 @@ function agentAdvanced(n){
  const json=n.output==='JSON'
  const answer=ai&&(json||n.requireEvidence||n.hideEvidence)?'<p class="hint">Clear a box to turn it off.</p>'+(json?'<label class="check"><input type="checkbox" id="namedFields" checked><span>Return named fields<small>Studio asks the model for these fields and checks the reply has each one. Later steps can use a field, and a Decision can route on it.</small></span></label>':'')+
    (json?'<label class="field">Fields<textarea data-key="schema" rows="5" placeholder="need_clarification (yes/no): true if the request is ambiguous&#10;topics (list): subtopics to research">'+esc(n.schema||'')+'</textarea><small>One per line: name (text, list, number or yes/no): description.</small></label>':'')+
-   (n.requireEvidence?check('requireEvidence','Require a citation for document answers','Shows matching passages if the answer lacks a valid citation.'):'')+
+   (n.requireEvidence?check('requireEvidence','Require a citation for document answers','Adds a note when an answer names no passage from the documents.'):'')+
    (n.hideEvidence?check('hideEvidence','Leave tool results out of the answer','For drafts such as emails. Runs still show them.'):''):''
  const team=n.behavior==='Supervisor'?behaviorFields(n)+(ai&&!n.noMemory?check('teamMemory','Share recent findings between specialists across turns'):''):''
  const model=ai?'<p class="hint">Leave blank for the provider’s defaults.</p><label class="field">Temperature<input type="number" min="0" max="2" step="0.1" data-key="temperature" value="'+esc(n.temperature)+'"><small>0 to 2.</small></label><label class="field">Max output tokens<input type="number" min="1" max="16384" data-key="limit" value="'+esc(n.limit)+'"><small>Up to 16384.</small></label>'+(n.toolMode==='Autonomous'?'<label class="field">Helper model<select data-key="helperModel"><option value="">Same model</option>'+[...new Set([n.helperModel,...planningModels()])].filter(m=>m&&m!==models[0]&&provider(m)!=='On device').map(m=>'<option value="'+esc(m)+'"'+(n.helperModel===m?' selected':'')+'>'+esc(modelLabel(m))+'</option>').join('')+'</select><small>A cheaper model for summaries in long tasks and the Approve for me reviewer.</small></label>':''):''
@@ -765,7 +801,7 @@ function bindNextStep(n,p){
  }
  if(!resource){
    let broken=false
-   try{createWorkflow(graph).plan()}catch{broken=true}
+   try{createWorkflow(graph).plan({draft:true})}catch{broken=true}
    const needsWriter=modelFor(n)===models[0]&&attached(n.id).some(m=>m.type==='skill'&&m.value==='Markdown instructions')
    const missing=modelFor(n)===models[0]&&!attached(n.id).some(m=>['tool','knowledge','skill'].includes(m.type))&&n.behavior!=='Supervisor'&&!n.field&&!n.bindings?.length
    const model=modelFor(n)
@@ -945,7 +981,10 @@ function show(id,details=true){
    const details=el.closest('.promptSettings')
    if(details)details.querySelector('summary span').textContent=Array.from(details.querySelectorAll('textarea')).some(t=>t.value.trim())?'Set':'Optional'
    draw();save()
-   if(n.type==='action'&&el.dataset.key==='value'){if(n.name==='Action'||['Slack message','Teams message','Email','Webhook'].includes(n.name))n.name=n.value;show(n.id)}
+   if(n.type==='action'&&el.dataset.key==='value'){
+     // A mailbox can't post to Slack: another kind of message has its own places to send.
+     delete n.credential
+     if(n.name==='Action'||['Slack message','Teams message','Email','Webhook'].includes(n.name))n.name=n.value;show(n.id)}
  }
  el.onblur=()=>initial=true
  if(el.tagName==='SELECT')el.onchange=()=>show(id)
@@ -1147,18 +1186,75 @@ function pasteBlock(){
 
 
 
-// Actions send the incoming text to a saved destination. Secrets stay in Keys & connections; the project keeps only the connection name.
+// Where an action sends from or to. Passwords and webhook addresses stay in this computer's key store; the project keeps
+// only the connection's name.
+const destinations={
+ Email:{kinds:['email'],label:'Send from',add:'Add a mailbox'},
+ 'Slack message':{kinds:['slack'],label:'Channel',add:'Add a Slack channel',help:'In Slack, create an app with an incoming webhook for the channel and copy the webhook’s address.',example:'https://hooks.slack.com/services/…'},
+ 'Teams message':{kinds:['teams'],label:'Channel',add:'Add a Teams channel',help:'In the Teams channel, add the Workflows template “Post to a channel when a webhook request is received” and copy its address.',example:'https://….powerplatform.com/…'},
+ Webhook:{kinds:['webhook','slack','teams'],label:'Send to',add:'Add a webhook',help:'Copy the address of a webhook from Zapier, Make, n8n, Power Automate or your own service.',example:'https://hooks.example.com/…'}
+}
 function actionFields(n){
- const help={'Slack message':'In Slack, create an app with an incoming webhook for the channel, then save its https://hooks.slack.com/… URL as a secret in Keys & connections.',
-   'Teams message':'In the Teams channel, add the Workflows template “Post to a channel when a webhook request is received”, then save its URL as a secret in Keys & connections.',
-   Email:'Save an SMTP address as a secret in Keys & connections, such as smtps://you%40example.com:app-password@smtp.example.com:465. Recipients are fixed here; the model cannot change them.',
-   Webhook:'Sends JSON with the message (and its fields when the reply is JSON) to a Zapier, Make, n8n or Power Automate webhook. Save the webhook URL as a secret in Keys & connections.'}[n.value]||''
- return field('value','Send',n.value,['Slack message','Teams message','Email','Webhook'])+
-  '<label class="field">Connection name<input data-key="credential" maxlength="40" placeholder="SUPPORT_SLACK" list="connectionNames" value="'+esc(n.credential||'')+'"><small>As saved in Keys & connections.</small></label><datalist id="connectionNames"></datalist>'+
-  (n.value==='Email'?'<label class="field">To<input data-key="to" maxlength="1000" value="'+esc(n.to||'')+'"><small>Up to 10 addresses, separated by commas.</small></label><label class="field">Subject<input data-key="subject" maxlength="200" value="'+esc(n.subject||'')+'"></label>':'')+
+ const d=destinations[n.value]
+ return field('value','Send',n.value,Object.keys(destinations))+(!d?'':diskSession
+  ?'<label class="field">'+d.label+'<select data-key="credential" id="destination"><option value="'+esc(n.credential||'')+'" translate="no">'+esc(n.credential||'')+'</option></select></label><button class="outline full" id="addDestination">'+icon('Plus',15)+d.add+'</button>'
+  :'<label class="field">Connection name<input data-key="credential" maxlength="40" placeholder="SUPPORT_SLACK" value="'+esc(n.credential||'')+'"><small>The server reads its address from STUDIO_HTTP_KEY_ and this name.</small></label>')+
+  (n.value==='Email'?'<label class="field">To<input data-key="to" maxlength="1000" value="'+esc(n.to||'')+'"><small>Up to 10 addresses, separated by commas. The model cannot change them.</small></label><label class="field">Subject<input data-key="subject" maxlength="200" value="'+esc(n.subject||'')+'"></label>':'')+
   '<label class="check"><input type="checkbox" data-block="confirm" '+(n.confirm===false?'':'checked')+'> Ask before sending (recommended)</label>'+
-  '<p>'+esc(help)+'</p><p>'+(n.confirm===false?'Every run sends without review.':'The chat user sees the message, can edit it and must choose Send.')+' Test runs never send.</p>'+
-  (diskSession?'<button class="outline full" id="openConnections">Open Keys & connections</button>':'')
+  '<p>'+(n.value==='Webhook'?'Sends JSON with the message, and its fields when the reply is JSON. ':'')+(n.confirm===false?'Every run sends without review.':'The chat user sees the message, can edit it and must choose Send.')+' Only the published agent sends; tests in Studio never do.</p>'
+}
+async function callConnections(body){
+ const response=await fetch('/connections',{method:'POST',headers:studioHeaders(),body:JSON.stringify(body)})
+ const data=await response.json().catch(()=>({error:'Start the latest Studio server and reload.'}))
+ if(!response.ok)throw Error(data.error)
+ return data
+}
+function bindDestination(n){
+ const list=$('destination'),d=destinations[n.value]
+ if(!list)return
+ $('addDestination').onclick=()=>addDestination(n)
+ callConnections({action:'list'}).then(data=>{
+   if(!list.isConnected)return
+   const fit=data.credentials.filter(c=>d.kinds.includes(c.kind)),name=String(n.credential||'').toUpperCase()
+   const known=fit.some(c=>c.name===name)
+   list.innerHTML=(known?'':'<option value="'+esc(n.credential||'')+'">'+esc(name?name+' (not saved on this computer)':fit.length?'Choose…':'None saved yet')+'</option>')+
+     fit.map(c=>'<option value="'+esc(c.name)+'" translate="no"'+(c.name===name?' selected':'')+'>'+esc(c.account||c.name)+'</option>').join('')
+ }).catch(()=>{})
+}
+// The outgoing mail servers of common providers. Others mostly use smtp. and the domain; either can be changed.
+const mailServers={'googlemail.com':'smtp.gmail.com','outlook.com':'smtp-mail.outlook.com:587','hotmail.com':'smtp-mail.outlook.com:587','live.com':'smtp-mail.outlook.com:587','yahoo.com':'smtp.mail.yahoo.com','icloud.com':'smtp.mail.me.com:587','me.com':'smtp.mail.me.com:587','gmx.com':'mail.gmx.com','gmx.net':'mail.gmx.net','foxmail.com':'smtp.qq.com'}
+function addDestination(n){
+ const d=destinations[n.value],mail=n.value==='Email'
+ dialog(d.add,(mail
+   ?'<label class="field">Email address<input id="mailAddress" type="email" maxlength="200" autocomplete="off"></label>'+
+    '<label class="field">Password<input id="mailPassword" type="password" maxlength="200" autocomplete="new-password"><small>Many providers, such as Gmail, Yahoo and iCloud, need an app password. You make one in your account’s security settings.</small></label>'+
+    '<label class="field">Mail server<input id="mailServer" maxlength="200" placeholder="smtp.example.com" autocomplete="off"><small>The outgoing (SMTP) server.</small></label>'
+   :'<p>'+d.help+'</p><label class="field">Webhook address<input id="hookUrl" type="password" maxlength="2000" placeholder="'+d.example+'" autocomplete="off"></label>'+
+    '<label class="field">Name<input id="hookName" maxlength="36" placeholder="Support channel"><small>Optional. How you recognise it in Studio.</small></label>')+
+   '<p class="hint">Encrypted on this computer and never saved in the project.</p><p id="destinationStatus" role="alert"></p>',mail?'Sign in and save':'Save',()=>{
+   const button=$('confirm'),status=$('destinationStatus')
+   if(button.disabled)return false
+   button.disabled=true;status.className=''
+   status.textContent=mail?'Signing in to the mail server…':''
+   callConnections(mail?{action:'mail-save',address:$('mailAddress').value,password:$('mailPassword').value,server:$('mailServer').value}:{action:'webhook-save',kind:n.value,url:$('hookUrl').value,name:$('hookName').value}).then(data=>{
+     const open=button.isConnected&&$('modal').open
+     if(open)$('modal').close()
+     if(!graph.nodes.includes(n))return
+     checkpoint();n.credential=data.saved
+     if(selected===n.id&&mode==='edit')show(n.id);else save()
+     toast(mail?'The mailbox works and is saved.':'Saved.')
+   }).catch(e=>{status.className='danger';status.textContent=e.message;button.disabled=false})
+   return false
+ })
+ if(!mail)return $('hookUrl').focus()
+ // The mail server follows the address until the person types one.
+ let own=false
+ $('mailServer').oninput=()=>own=!!$('mailServer').value.trim()
+ $('mailAddress').oninput=()=>{
+   const domain=$('mailAddress').value.trim().toLowerCase().split('@')[1]||''
+   if(!own)$('mailServer').value=/^[^.]+\.[^.]/.test(domain)?mailServers[domain]||'smtp.'+domain:''
+ }
+ $('mailAddress').focus()
 }
 function workflowFields(n){
  if(n.type==='approval')return field('value','Instructions for the reviewer',n.value,null,3)+'<p>The chat user can edit, approve or decline. Declining stops this run.</p>'
@@ -1282,9 +1378,7 @@ function bindOptions(n,p){
    }
    if(n.type==='action'){draw();show(n.id)}
  })
- if($('connectionNames')&&diskSession)fetch('/connections',{method:'POST',headers:studioHeaders(),body:'{"action":"list"}'}).then(r=>r.json()).then(d=>{
-   if($('connectionNames'))$('connectionNames').innerHTML=(d.credentials||[]).map(c=>'<option value="'+esc(c.name)+'">').join('')
- }).catch(()=>{})
+ if(n.type==='action')bindDestination(n)
  // The combined instructions open under the rules and follow what you type.
  if($('promptPreview')){
    const box=$('promptBox'),text=$('promptText'),button=$('promptPreview')
@@ -1375,12 +1469,7 @@ function insertStep(n,dest){
    checkpoint()
    graph.nodes.push(m)
    if(dest){
-     // The connection now ends at the new step, so what it passes and a decision's route stay with it.
-     const edge=graph.edges.find(e=>e[0]===n.id&&e[1]===dest.id)
-     edge[1]=m.id
-     for(const r of n.rules||[])if(r.target===dest.id)r.target=m.id
-     if(dest.bindings)dest.bindings=dest.bindings.filter(r=>r.from!==n.id)
-     graph.edges.push([m.id,dest.id])
+     putBetween(n,m,dest)
      show(m.id);arrange(false)
      return
    }

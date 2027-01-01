@@ -641,7 +641,7 @@ function showAnswer(turn){
 function showReview(turn,data){
  var card=document.createElement('div');card.className='review'
  var b=document.createElement('b');b.textContent=(data.name||'Review')+' needs your review'
- var p=document.createElement('div');p.textContent=(data.prompt||'')+' Edit the draft below if needed, then approve or decline. The review expires in 10 minutes.'
+ var p=document.createElement('div');p.textContent=(data.prompt||'')+(data.action?' Edit the message below if needed, then choose Send or Don’t send. The review expires in 10 minutes.':' Edit the draft below if needed, then approve or decline. The review expires in 10 minutes.')
  card.append(b,p);turn.el.append(card);follow(true)
 }
 
@@ -697,12 +697,15 @@ if(localStorage.getItem('chat:side')==='closed')document.body.classList.add('sid
 
 // ---- Composer
 function fit(){entry.style.height='auto';entry.style.height=Math.min(entry.scrollHeight,window.innerHeight*.4)+'px'}
+// Whether the review that waits is a message to send.
+var sending=false
 function setSend(){
  // While an autonomous agent works, a written message is added to its task.
  if(busy&&steerRun){send.classList.add('wide');send.textContent='Add to task';send.setAttribute('aria-label','Add to task');decline.hidden=true;send.disabled=!entry.value.trim();return}
- send.classList.toggle('wide',!!review);send.innerHTML=review?'Approve and continue':ICON.up
- send.setAttribute('aria-label',review?'Approve and continue':'Send')
- decline.hidden=!review
+ var accept=sending?'Send':'Approve and continue'
+ send.classList.toggle('wide',!!review);send.innerHTML=review?accept:ICON.up
+ send.setAttribute('aria-label',review?accept:'Send')
+ decline.hidden=!review;decline.textContent=sending?'Don’t send':'Decline'
  send.disabled=busy||!ready()||!!recorder||(!review&&!entry.value.trim()&&!attachments.some(function(a){return kindOf(a.type)==='audio'}))
 }
 function ready(){return MODE==='local'?info.status==='Live':!!(token||info.sso)}
@@ -1017,7 +1020,7 @@ async function submit(ok){
   if(data.heard&&!heardShown)heardNow(data.heard)
   turn.done(false)
   entry.value='';attachments=[];showChips()
-  if(data.review){review=data.review;draftText=data.draft||'';entry.value=data.action?draftText:answerWords(draftText);draftShown=entry.value.trim();entry.maxLength=250000;showReview(turn,data);liveStop('The agent needs your review below.')}
+  if(data.review){review=data.review;sending=!!data.action;draftText=data.draft||'';entry.value=data.action?draftText:answerWords(draftText);draftShown=entry.value.trim();entry.maxLength=250000;showReview(turn,data);liveStop('The agent needs your review below.')}
   else{
    review=undefined;entry.maxLength=20000;session=data.session
    turn.record.text=data.answer;if(MODE==='server'&&data.turn)turn.record.turn=data.turn

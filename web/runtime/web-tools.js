@@ -416,6 +416,16 @@ async function webResearch(query,key,signal,options={}){
 }
 // Sends an action's text to its saved destination. The secret is a webhook URL, or an SMTP URL for email,
 // stored as STUDIO_HTTP_KEY_<NAME> (Connections on the desktop, environment variables on a server).
+// The address an action posts to, when it fits that kind of action.
+function webhookAddress(kind,secret,name='webhook'){
+ let url
+ try{url=new URL(secret)}catch{throw Error('The '+name+' connection must be a webhook URL.')}
+ const rules=securityRules(),loopback=rules.isLoopback(url),host=url.hostname.toLowerCase()
+ rules.checkAddress(url,'The '+name+' connection must be an HTTPS webhook URL.')
+ if(kind==='Slack message'&&host!=='hooks.slack.com'&&!loopback)throw Error('Use a Slack incoming webhook URL that starts with https://hooks.slack.com/.')
+ if(kind==='Teams message'&&!/\.(logic\.azure\.com|powerplatform\.com|powerautomate\.com|webhook\.office\.com)$/.test(host)&&!loopback)throw Error('Use a Teams Workflows webhook URL (Post to a channel when a webhook request is received).')
+ return url
+}
 function sendAction(env,n,text,signal){return withoutSecrets(env,()=>actionCall(env,n,text,signal))}
 async function actionCall(env,n,text,signal){
  const name=String(n.credential||'').toUpperCase()
@@ -428,18 +438,10 @@ async function actionCall(env,n,text,signal){
    await smtpSend(secret,{to:String(n.to||'').split(',').map(s=>s.trim()).filter(Boolean),subject:String(n.subject||''),text:message.slice(0,100000)},signal)
    return {answer:'Email sent to '+n.to+'.'}
  }
- let url
- try{url=new URL(secret)}catch{throw Error('The '+name+' connection must be a webhook URL.')}
- const rules=securityRules(),loopback=rules.isLoopback(url)
- rules.checkAddress(url,'The '+name+' connection must be an HTTPS webhook URL.')
- const host=url.hostname.toLowerCase()
+ const url=webhookAddress(n.value,secret,name),host=url.hostname.toLowerCase()
  let body
- if(n.value==='Slack message'){
-   if(host!=='hooks.slack.com'&&!loopback)throw Error('Use a Slack incoming webhook URL that starts with https://hooks.slack.com/.')
-   body={text:message.slice(0,39000)}
- }else if(n.value==='Teams message'){
-   const workflows=/(\.logic\.azure\.com|\.powerplatform\.com|\.powerautomate\.com)$/.test(host)
-   if(!workflows&&!host.endsWith('.webhook.office.com')&&!loopback)throw Error('Use a Teams Workflows webhook URL (Post to a channel when a webhook request is received).')
+ if(n.value==='Slack message')body={text:message.slice(0,39000)}
+ else if(n.value==='Teams message'){
    body=host.endsWith('.webhook.office.com')?{text:message.slice(0,25000)}:{type:'message',attachments:[{contentType:'application/vnd.microsoft.card.adaptive',content:{type:'AdaptiveCard',$schema:'http://adaptivecards.io/schemas/adaptive-card.json',version:'1.4',body:[{type:'TextBlock',text:message.slice(0,25000),wrap:true}]}}]}
  }else if(n.value==='Webhook'){
    // Structured agent replies arrive as fields, so automation tools can map them.
@@ -455,7 +457,9 @@ async function actionCall(env,n,text,signal){
 }
 // Minimal SMTP client: smtps://user:password@host:465 (TLS) or smtp://user:password@host:587 (STARTTLS required).
 // Plain smtp without TLS is allowed only to this computer, for testing.
-async function smtpSend(secret,{to,subject,text},signal){
+// Without a message it only signs in, to check a mailbox that is being saved.
+async function smtpSend(secret,mail,signal){
+ const {to=[],subject='',text=''}=mail||{}
  let u
  try{u=new URL(secret)}catch{throw Error('The email connection must look like smtps://user:password@smtp.example.com:465.')}
  if(!['smtp:','smtps:'].includes(u.protocol)||!u.hostname)throw Error('The email connection must look like smtps://user:password@smtp.example.com:465.')
@@ -465,7 +469,7 @@ async function smtpSend(secret,{to,subject,text},signal){
  const from=decodeURIComponent(u.searchParams.get('from')||'')||user
  const address=/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$|^[^\s@<>,;"]+@localhost$/
  if(!address.test(from))throw Error('Add ?from=you@example.com to the email connection, or use your email address as the user name.')
- if(!to.length||!to.every(a=>address.test(a))||/[\r\n]/.test(subject))throw Error('Check the email recipients and subject.')
+ if(mail&&(!to.length||!to.every(a=>address.test(a))||/[\r\n]/.test(subject)))throw Error('Check the email recipients and subject.')
  let socket=u.protocol==='smtps:'?tls.connect({host,port,servername:host}):net.connect({host,port})
  const stop=AbortSignal.any([signal||new AbortController().signal,AbortSignal.timeout(30000)])
  let buffer='',waiter=null,failed=null
@@ -485,7 +489,7 @@ async function smtpSend(secret,{to,subject,text},signal){
      if(end>=0){
        buffer=lines.slice(end+1).join('\r\n')
        const code=Number(lines[end].slice(0,3))
-       if(!expect.includes(code))throw Error('The mail server refused the message ('+lines[end].slice(0,120)+').')
+       if(!expect.includes(code))throw Object.assign(Error('The mail server refused the message ('+lines[end].slice(0,120)+').'),{refused:lines[end].slice(0,120)})
        return lines.slice(0,end+1).join('\n')
      }
      if(failed)throw Error(stop.aborted?'The mail server did not answer in time.':'Could not reach the mail server '+host+'.')
@@ -507,7 +511,16 @@ async function smtpSend(secret,{to,subject,text},signal){
      await new Promise((resolve,reject)=>{socket.once('secureConnect',resolve);socket.once('error',reject)})
      features=await send('EHLO sentinel-studio',[250])
    }
-   if(user)await send('AUTH PLAIN '+Buffer.from('\0'+user+'\0'+pass).toString('base64'),[235])
+   if(user)try{
+     const b64=s=>Buffer.from(s,'utf8').toString('base64'),ways=(features.match(/^250[ -]AUTH[ =](.+)$/im)?.[1]||'PLAIN').toUpperCase()
+     if(/\bLOGIN\b/.test(ways)&&!/\bPLAIN\b/.test(ways)){
+       await send('AUTH LOGIN',[334]);await send(b64(user),[334]);await send(b64(pass),[235])
+     }else await send('AUTH PLAIN '+b64('\0'+user+'\0'+pass),[235])
+   }catch(e){
+     if(!e.refused)throw e
+     throw Object.assign(Error('The mail server did not accept this email address and password. Many providers need an app password, made in your account’s security settings. It said: '+e.refused),{refused:e.refused})
+   }
+   if(!mail){socket.write('QUIT\r\n');return}
    await send('MAIL FROM:<'+from+'>',[250])
    for(const a of to)await send('RCPT TO:<'+a+'>',[250,251])
    await send('DATA',[354])
@@ -721,4 +734,4 @@ async function builtinTool(name,input,signal){
  if(name==='Read web page')return readWebPage(input?.url,signal,input?.question)
  throw Error('Unknown built-in tool: '+name)
 }
-if(typeof module!=='undefined')module.exports={mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,smtpSend,pageText,readWebPage,pagePassages,htmlTables,pageTables,searchWeb,duckResults,builtinTool}
+if(typeof module!=='undefined')module.exports={mcpRequest,httpTool,newsSearch,paperSearch,webResearch,sendAction,smtpSend,webhookAddress,pageText,readWebPage,pagePassages,htmlTables,pageTables,searchWeb,duckResults,builtinTool}

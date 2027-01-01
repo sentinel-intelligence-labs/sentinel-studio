@@ -75,7 +75,7 @@ An agent's **Instructions** say what it does and how. Under **Advanced settings*
 |---|---|
 | **Decision** | Sends the message down different paths, by topic or by a value |
 | **Human approval** | Waits until a person approves, edits or declines |
-| **Action** | Sends an email, a Slack or Teams message, or a webhook. It asks before sending unless you turn that off |
+| **Action** | Sends an email, a Slack or Teams message, or a webhook. It asks before sending unless you turn that off. Choose **Add a mailbox** once to save the address it sends from. Trying a workflow in Studio never sends anything; the published agent does |
 | **Code step** | Runs a fixed calculation, Python or JavaScript |
 | **Memory** | Remembers the conversation and, if you want, facts about the person |
 

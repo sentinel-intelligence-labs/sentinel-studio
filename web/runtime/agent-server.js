@@ -348,7 +348,15 @@ async function runConversation(spec,data,signal,generate,env,script,lookupStarte
    state.hooks.lookupStarted=lookupStarted
    state.live={activity,step:overrides?.step,begin:overrides?.begin,finish:overrides?.finish,thinking:overrides?.thinking,code:overrides?.code,plan:overrides?.plan,changes:overrides?.changes,approve:overrides?.approve,mail:overrides?.mail,inbox:overrides?.inbox}
    state.hooks.signal=signal
-   const {done,value}=await state.iterator.next(decision)
+   let turn
+   try{turn=await state.iterator.next(decision)}
+   catch(e){
+     // The answer was written but could not be sent: the person gets it, with the reason, instead of only an error.
+     if(!e.unsent||signal?.aborted)throw e
+     console.error('An action could not send its message: '+hideSecrets(e.message))
+     return {answer:e.unsent+'\n\n**Not sent.** '+e.message,unsent:e.message,...(threads.has(state.session)?{session:state.session}:{})}
+   }
+   const {done,value}=turn
    if(!done){
      if(pending.size>=32)throw Error('Too many reviews')
      const review=crypto.randomUUID()
@@ -399,7 +407,7 @@ function createAgent(project,env=process.env){
    agentRunSpace(spec,env,folder,(id,name)=>path.join(folder,id,'work',...name.split('/')))
  }
  const generate=(r,signal)=>generateForServer(env,r,signal)
- const quiet={action:async n=>({answer:'Test run · '+n.value+' not sent.'})}
+ const quiet={action:async()=>({answer:(typeof createWorkflow==='function'?createWorkflow:require('./engine')).notSent})}
  const open=()=>new AbortController().signal
  // memory is what an agent remembers about this person from earlier chats; a reply carries the new list when it changes.
  // choices are the person's own tool and skill choices: {off:[ids],skills:[{name,guide}]} (see createWorkflow.withChoices).

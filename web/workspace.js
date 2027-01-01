@@ -1803,7 +1803,7 @@ async function runTestBatch({status,results,downloadButton,signal}){
    variants[0].label='Revised'
    variants.push({label:'Original',graph:structuredClone(baseline)})
  }
- for(const v of variants){v.graph=withLibrary(v.graph);createWorkflow(v.graph).plan()}
+ for(const v of variants){v.graph=withLibrary(v.graph);createWorkflow(v.graph).plan({draft:true})}
  results.replaceChildren();downloadButton.hidden=true
  for(const v of variants){
    const records=new Array(data.testCases.length)
@@ -1824,7 +1824,7 @@ async function runTestBatch({status,results,downloadButton,signal}){
        try{
          const iterator=flow.execute(c.input,new Map(),{
            autonomous:testAutonomous(signal,result,meter),
-           signal,script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,searchDocuments,
+           draft:true,signal,script:runScript,search:publicSearch,mcp:requestMcp,http:requestHttp,builtin:requestBuiltin,action:noAction,searchDocuments,
            generate:r=>{result.models++;return generateAnswer(r,null,signal,false,meter)},
            lookupStarted:()=>result.tools++,
            finish:(n,state)=>result.steps.push(n.name+' · '+state)

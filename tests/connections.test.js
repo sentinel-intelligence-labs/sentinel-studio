@@ -21,7 +21,7 @@ test('desktop connections approve hosts and expose saved secrets as server setti
  assert.equal(env.STUDIO_HTTP_KEY_CRM,'s3cret')
  assert.equal(env.STUDIO_HTTP_HEADER_CRM,'X-API-Key')
  const summary=c.summary()
- assert.deepEqual(summary.credentials,[{name:'CRM',header:'X-API-Key'}])
+ assert.deepEqual(summary.credentials,[{name:'CRM',header:'X-API-Key',kind:'key'}])
  assert.ok(!JSON.stringify(summary).includes('s3cret'))
  const reopened=connections(dir,keys,{})
  assert.deepEqual(reopened.summary().hosts,['api.example.com','*.slack.com'])

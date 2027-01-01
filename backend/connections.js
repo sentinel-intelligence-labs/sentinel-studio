@@ -9,6 +9,7 @@ const {mcpCommandLine,mcpEnvironment}=require('../web/runtime/mcp-stdio')
 const {databaseTarget}=require('../web/runtime/database')
 const {accounts}=require('./accounts')
 const {mcpSignIn}=require('./mcp-signin')
+const {smtpSend,webhookAddress}=require('../web/runtime/web-tools')
 function connections(dir,keys,base=process.env){
  const file=path.join(dir,'connections.json')
  let data={hosts:[],headers:{},mcp:{},models:{},databases:{}}
@@ -62,13 +63,50 @@ function connections(dir,keys,base=process.env){
    return account.env(out)
  }
  function summary(){
-   return {hosts:data.hosts,credentials:keys.list().filter(k=>k.startsWith('conn:')).map(k=>({name:k.slice(5),header:data.headers[k.slice(5)]||''})),serverHosts:(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim()).filter(Boolean),
+   return {hosts:data.hosts,credentials:keys.list().filter(k=>k.startsWith('conn:')).map(k=>({name:k.slice(5),header:data.headers[k.slice(5)]||'',...secretKind(keys.get(k))})),serverHosts:(base.STUDIO_HTTP_HOSTS||'').split(',').map(h=>h.trim()).filter(Boolean),
      mcp:Object.entries(data.mcp||{}).map(([name,s])=>s.command?{name,command:s.command,env:!!keys.get('mcpenv:'+name)}:{name,url:s.url,token:!!keys.get('mcp:'+name),signedIn:signin.signedIn(name)}),
      serverMcp:[...new Set(Object.keys(base).map(k=>k.match(/^STUDIO_MCP_SERVER_([A-Z0-9_]{1,40})_(URL|COMMAND)$/)?.[1]).filter(Boolean))],
      models:Object.entries(data.models||{}).map(([name,s])=>({name,url:s.url,key:!!keys.get('model:'+name)})),
      serverModels:customServers(base),
      databases:Object.entries(data.databases||{}).map(([name,s])=>({name,engine:s.engine,write:!!s.write,saved:!!keys.get('db:'+name)})),
      serverDatabases:databaseServers(base),accounts:account.summary(base)}
+ }
+ // A free name for a new destination: the given words, or one made from what it is, with a number when taken.
+ function freeName(words,fallback){
+   const base=(String(words||'').normalize('NFKD').toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'')||fallback).slice(0,36)
+   let name=base
+   for(let i=2;keys.get('conn:'+name);i++)name=base+'_'+i
+   return name
+ }
+ // A mailbox that actions send from. Studio signs in to its mail server, without sending, before it is saved.
+ async function saveMailbox({address,password,server}){
+   address=String(address||'').trim();password=String(password||'').trim()
+   if(!/^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(address))throw Error('Enter your email address.')
+   if(!password)throw Error('Enter the password.')
+   const [,host,port]=/^([A-Za-z0-9.-]{1,200})(?::(\d{1,5}))?$/.exec(String(server||'').trim())||[]
+   if(!host||port&&!(+port>0&&+port<65536))throw Error('Enter the mail server, such as smtp.example.com.')
+   // Google shows app passwords in groups of four letters with spaces between them.
+   if(/^([a-z]{4} ){3}[a-z]{4}$/.test(password))password=password.replace(/ /g,'')
+   const link=port=>(port===465?'smtps':'smtp')+'://'+encodeURIComponent(address)+':'+encodeURIComponent(password)+'@'+host+':'+port
+   // Port 465 is encrypted from the start; any other port turns encryption on after connecting.
+   let secret,problem
+   for(const p of port?[+port]:[465,587]){
+     try{await smtpSend(link(p),null,AbortSignal.timeout(12000));secret=link(p);break}
+     catch(e){problem=e.refused||!problem?e:problem;if(e.refused)break}
+   }
+   if(!secret)throw problem
+   const saved=keys.list().find(k=>k.startsWith('conn:')&&secretKind(keys.get(k)).account===address)?.slice(5)
+   const name=saved||freeName(address.split('@')[1].split('.')[0],'MAIL')
+   await keys.change('save','conn:'+name,secret)
+   return {...summary(),saved:name}
+ }
+ // A Slack or Teams channel or another webhook that actions post to.
+ async function saveWebhook({kind,url,name:words}){
+   url=String(url||'').trim()
+   webhookAddress(kind,url)
+   const name=freeName(words,{'Slack message':'SLACK','Teams message':'TEAMS'}[kind]||'WEBHOOK')
+   await keys.change('save','conn:'+name,url)
+   return {...summary(),saved:name}
  }
  async function change(body){
    const {action}=body||{}
@@ -79,6 +117,8 @@ function connections(dir,keys,base=process.env){
      if(!hosts||hosts.length>50||!hosts.every(h=>hostPattern.test(h)))throw Error('Enter host names such as api.example.com or *.example.com, one per line.')
      data.hosts=hosts;save();return summary()
    }
+   if(action==='mail-save')return saveMailbox(body)
+   if(action==='webhook-save')return saveWebhook(body)
    const name=String(body.name||'').toUpperCase()
    if(!/^[A-Z0-9_]{1,40}$/.test(name))throw Error('Use letters, numbers or _ for the connection name.')
    // An MCP server is a name and an address, or a name and a program on this computer. Its token or variables, if
@@ -161,6 +201,17 @@ function connections(dir,keys,base=process.env){
    throw Error('Unknown connection action.')
  }
  return {env,change,summary,finishSignIn:async(params,signal)=>await signin.finish(params,signal)||account.finish(params,signal),accountStore:account.store}
+}
+// What a saved secret is for, without the secret: a mailbox with its address, a webhook, or a key for an API.
+function secretKind(secret){
+ let url
+ try{url=new URL(secret)}catch{return {kind:'key'}}
+ if(['smtp:','smtps:'].includes(url.protocol)){
+   try{return {kind:'email',account:decodeURIComponent(url.username)}}catch{return {kind:'email'}}
+ }
+ if(!['http:','https:'].includes(url.protocol))return {kind:'key'}
+ const host=url.hostname.toLowerCase()
+ return {kind:host==='hooks.slack.com'?'slack':/\.(logic\.azure\.com|powerplatform\.com|powerautomate\.com|webhook\.office\.com)$/.test(host)?'teams':'webhook',host}
 }
 // Custom model endpoints set in the server environment (CUSTOM_NAME_URL).
 function customServers(env){return Object.keys(env).map(k=>k.match(/^CUSTOM_([A-Z0-9_]{1,40})_URL$/)?.[1]).filter(Boolean)}

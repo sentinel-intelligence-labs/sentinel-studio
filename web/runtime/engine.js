@@ -142,9 +142,11 @@ function applySteps(steps,input,event,original=input){
 }
 // Actions send the incoming text to a fixed destination. Recipients are part of the design, never chosen by a model.
 const actionKinds=['Slack message','Teams message','Email','Webhook']
-function validateAction(n){
+// A draft is tried in Studio, where nothing is sent, so where it sends from and to can wait until it is published.
+function validateAction(n,draft){
  if(!actionKinds.includes(n.value))throw Error('Choose what '+n.name+' sends: '+actionKinds.join(', ')+'.')
- if(!/^[A-Za-z0-9_]{1,40}$/.test(String(n.credential||'')))throw Error('Choose the connection '+n.name+' uses. Save it in Connections first.')
+ if(draft)return
+ if(!/^[A-Za-z0-9_]{1,40}$/.test(String(n.credential||'')))throw Error(n.value==='Email'?'Choose the mailbox '+n.name+' sends from.':'Choose the connection '+n.name+' uses.')
  if(n.value==='Email'){
    const to=String(n.to||'').split(',').map(s=>s.trim()).filter(Boolean)
    if(!to.length||to.length>10||!to.every(a=>/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(a)))throw Error('Enter 1 to 10 recipient addresses for '+n.name+', separated by commas.')
@@ -152,9 +154,9 @@ function validateAction(n){
  }
 }
 function actionPrompt(n){
- return n.value==='Email'?'Send this email to '+n.to+'?':n.value==='Webhook'?'Send this to '+n.credential+'?':n.value==='Slack message'?'Send this Slack message?':'Send this Teams message?'
+ return n.value==='Email'?String(n.to||'').trim()?'Send this email to '+n.to+'?':'Send this email?':n.value==='Webhook'?n.credential?'Send this to '+n.credential+'?':'Send this?':n.value==='Slack message'?'Send this Slack message?':'Send this Teams message?'
 }
-function plan(){
+function plan({draft}={}){
  for(const k of ['models','tools'])if(graph.budget?.[k]!=null&&(!Number.isInteger(graph.budget[k])||graph.budget[k]<0||graph.budget[k]>500))throw Error('Harness limits must be whole numbers from 0 to 500.')
 
  if(graph.budget?.context!=null&&(!Number.isInteger(graph.budget.context)||graph.budget.context<100||graph.budget.context>75000))throw Error('Use 100 to 75,000 context characters.')
@@ -165,8 +167,8 @@ function plan(){
  if(!main.some(n=>n.type==='agent'||n.type==='function'))throw Error('Add an agent between input and output.')
  for(const n of main){
    try{
-   if(n.type!=='input'&&!parents(n).length)throw Error('Connect an incoming line to '+n.name+'.')
-   if(n.type!=='output'&&!graph.edges.some(([a])=>a===n.id))throw Error('Connect '+n.name+' to the next agent or Chat output.')
+   if(n.type!=='input'&&!parents(n).length)throw Error('No step leads to '+n.name+' yet. Draw a line to it from the step before it.')
+   if(n.type!=='output'&&!graph.edges.some(([a])=>a===n.id))throw Error(n.name+' leads nowhere yet. Draw a line from it to the next step or to Chat output.')
    for(const p of parents(n)){
      const binding=n.bindings?.find(b=>b.from===p.id)
      if(binding&&!availableFields(n,[p]).includes(binding.field))throw Error('Edit the connection from '+p.name+' to '+n.name+' and select an available field.')
@@ -180,7 +182,7 @@ function plan(){
      if(n.routeField&&!parents(n).some(p=>fieldsFor(p).includes(n.routeField)))throw Error(n.name+' routes on '+n.routeField+', which no incoming step provides.')
    }
    if(n.type==='function')validateSteps(n.steps)
-   if(n.type==='action')validateAction(n)
+   if(n.type==='action')validateAction(n,draft)
    if(['each','eachLimit','eachParallel','retries','onError'].some(k=>n[k]!=null&&n[k]!==''&&n[k]!==false)){
      if(!['agent','function'].includes(n.type)||n.behavior==='Supervisor')throw Error('Repeat for each item and If it fails apply to agents and function steps ('+n.name+').')
      if(n.each&&n.output!=='JSON'&&n.behavior==='Report')throw Error(n.name+' writes a report, which runs once. Turn off Repeat for each item.')
@@ -299,19 +301,54 @@ function plan(){
  return levels
 }
  // Short notes go to an AI model whole: it can tell that a torn jacket is a damaged item, which word matching cannot.
- // Longer documents, local search and agents that must cite evidence use the best-matching passages: found by search
- // by meaning when the knowledge is set to it, otherwise keyword search.
- function passagesFor(list,q,whole,found){
-  const all=knowledgePassages(list)
-  if(whole&&all.length&&all.reduce((sum,p)=>sum+p.text.length,0)<=6000)return all.map(({text,source})=>({text,source,score:1}))
-  return found??retrieve(list,q)
+ // Longer documents and local search use the best-matching passages: found by search by meaning when the knowledge is
+ // set to it, otherwise keyword search. An agent that answers from its documents reads how they begin when nothing
+ // matches, so it can say what they are about instead of giving up on a question in other words.
+ function passagesFor(list,q,whole,found,begin){
+  const all=knowledgePassages(list),plain=({text,source})=>({text,source,score:1})
+  if(whole&&all.length&&all.reduce((sum,p)=>sum+p.text.length,0)<=6000)return all.map(plain)
+  const matches=found??retrieve(list,q)
+  if(matches.length||!whole||!begin)return matches
+  const documents=new Map(),first=[]
+  for(const p of all){const name=documentName(p.source);documents.set(name,[...(documents.get(name)||[]),p])}
+  for(let i=0,size=0;i<all.length;i++)for(const list of documents.values())if(list[i]&&(size+=list[i].text.length)<=6000)first.push(plain(list[i]))
+  return first
+ }
+ const documentName=source=>source.replace(/ · [^·]*$/,'')
+ // What an answer's source marks name: [Notes · 2] or [Notes · 2, 3]. Other brackets, such as [Your Name], a link or a
+ // tick box, are ordinary text.
+ function readMark(inner,sources){
+  const known=[],wrong=[]
+  let lead=''
+  for(const part of sources.has(inner)?[inner]:inner.split(/\s*[,;]\s*/)){
+   const source=[part,lead+part].find(s=>sources.has(s))
+   if(source){known.push(source);lead=documentName(source)+' · '}
+   else if(/ · [^·]*\d$/.test(part)||lead&&/^\d+$/.test(part))wrong.push(/^\d+$/.test(part)?lead+part:part)
+   else return {known:[],wrong:[]}
+  }
+  return {known,wrong}
+ }
+ const marks=/\[([^\]\n]+)\]/g
+ // A note under an answer from documents that names no passage, or one the agent was not given.
+ function sourceNote(answer,matches){
+  const sources=new Set(matches.map(m=>m.source)),read=[...answer.matchAll(marks)].map(m=>readMark(m[1],sources))
+  const wrong=[...new Set(read.flatMap(r=>r.wrong))]
+  if(wrong.length)return '\n\n**Unverified sources.** Not among the passages it read: '+wrong.slice(0,5).join(', ')+'.'
+  return read.some(r=>r.known.length)?'':'\n\n**No source.** This answer names no passage from the documents.'
+ }
+ // People who get a message can't open the sender's documents, so a message that is sent leaves out the source marks and
+ // the note about them.
+ function withoutMarks(text){
+  text=String(text).replace(/\n\n\*\*(?:No source|Unverified sources)\.\*\* [^\n]*$/,'')
+  const sources=new Set(knowledgePassages(graph.nodes).map(p=>p.source))
+  return sources.size?text.replace(/[ \t]*\[([^\]\n]+)\]/g,(mark,inner)=>{const r=readMark(inner,sources);return r.known.length&&!r.wrong.length?'':mark}):text
  }
  function retrieve(list,q){return keywordSearch(knowledgePassages(list),q)}
  // Search by meaning runs where the embedding models are, Studio's server or the deployment's, so its matches are
  // found before prepare. Short notes that a cloud model reads whole need no search.
  async function meaningMatches(n,list,q,hooks){
   if(!searchesByMeaning(list))return undefined
-  if(modelFor(n)!==models[0]&&!n.requireEvidence&&knowledgePassages(list).reduce((sum,p)=>sum+p.text.length,0)<=6000)return undefined
+  if(modelFor(n)!==models[0]&&knowledgePassages(list).reduce((sum,p)=>sum+p.text.length,0)<=6000)return undefined
   if(!hooks?.searchDocuments)throw Error('Search by meaning is not available here. Use desktop Studio, or set LOCAL_EMBED_URL and LOCAL_RERANK_URL for the deployment.')
   return hooks.searchDocuments(knowledgePassages(list),q,hooks.signal)
  }
@@ -358,8 +395,7 @@ async function pickSkills(n,input,event,hooks){
 function prepare(n,input,event,historyTurns,toolResult,values,found){
  const list=attached(n.id),model=modelFor(n)
  const text=transform(list,input,event)
- // An agent that must cite evidence still abstains when nothing matches; when something does, it reads the short notes whole.
- const matches=passagesFor(list,text,model!==models[0]&&(!n.requireEvidence||(found??retrieve(list,text)).length>0),found)
+ const matches=passagesFor(list,text,model!==models[0],found,n.requireEvidence)
  if(values&&matches.length)Object.assign(values,{source:matches[0].source,passage:matches[0].text})
  const references=matches.map(s=>s.text+' ['+s.source+']').join('\n\n')
  const passages=[references,toolResult?.answer].filter(Boolean).join('\n\n')
@@ -403,8 +439,7 @@ function prepare(n,input,event,historyTurns,toolResult,values,found){
  // Keep the full URLs in visible evidence. Avoid spending local context on opaque tracking links.
  if(request.provider==='On device'&&toolResult?.sources?.length&&!n.hideEvidence&&n.output!=='JSON')request.passages=[references,toolResult.answer.replace(/https?:\/\/\S{120,}/g,'')].filter(Boolean).join('\n\n')
  if(grounded){
-   request.instructions+='\nUse only the supplied passages. Copy the exact bracketed citation for each factual answer. Say when a detail is unspecified. Never infer dates, eligibility or conditions.'
-   if(event)event.requireEvidence=true
+   request.instructions+='\nUse only the supplied passages. Copy the exact bracketed citation for each factual answer. Say when a detail is unspecified or the passages do not answer the question. Never infer dates, eligibility or conditions.'
  }
  if(event)event.request=request
  return {request,evidence:grounded?matches:null}
@@ -1402,7 +1437,7 @@ async function* execute(question,history,hooks){
    history.set(n.id,next);memory.set(n.id,next)
    if(event)event.memory=(summary?'Summarised ':'Dropped ')+older.length+' earlier turn'+(older.length===1?'':'s')+' to fit the context window'
  }
- const levels=plan()
+ const levels=plan({draft:hooks.draft})
  const jobs=new Map(),teams=new Map()
  async function delegate(manager,objective,event){
    const workers=children(manager)
@@ -1598,7 +1633,7 @@ async function* execute(question,history,hooks){
      signal.throwIfAborted()
      // One pass of the step over one input: the message, or one item with Repeat for each item.
      const pass=async text=>{
-     let answer=n.type==='function'?await runSteps(n.steps,text,event,hooks):text,values={}
+     let answer=n.type==='function'?await runSteps(n.steps,text,event,hooks):text,values={},checked=''
      if(n.type==='agent'&&remembers(n))await compactMemory(n,text,event)
      if(n.type==='decision'){
        const passed=Object.assign({},...sources.map(s=>fields.get(s.id)||{}))
@@ -1615,11 +1650,12 @@ async function* execute(question,history,hooks){
      }
      if(n.type==='action'){
        if(n.confirm!==false&&!review?.approved)throw Error('Review required.')
-       const message=n.confirm!==false?review.text:text
+       const draft=withoutMarks(text),message=n.confirm!==false?review.text:draft
        if(!hooks.action)throw Error(n.name+' cannot send from here. Run it in Studio or a deployed agent.')
        hooks.signal.throwIfAborted()
-       const sent=await hooks.action(n,message,hooks.signal)
-       if(event){event.action={kind:n.value,result:String(sent?.answer||'Sent')};if(message!==text)event.review='Edited and approved'}
+       // What was written stays readable when it can't be sent.
+       const sent=await hooks.action(n,message,hooks.signal).catch(e=>{hooks.signal.throwIfAborted();throw Object.assign(e,{unsent:message})})
+       if(event){event.action={kind:n.value,result:String(sent?.answer||'Sent')};if(message!==draft)event.review='Edited and approved'}
        answer=message+'\n\n'+(sent?.answer||'Sent.')
      }
      if(n.type==='agent'&&webGreeting(text)){
@@ -1719,11 +1755,7 @@ async function* execute(question,history,hooks){
              if(unsourcedFigures(answer,sources).length)answer=n.hideEvidence?'I could not verify the figures in the draft. Please review the source data before using this answer.':'I could not verify the draft. Here are the original tool results.'
            }
          }
-         if(prepared.evidence){
-           const labels=answer.match(/\[[^\]\n]+\]/g)||[]
-           const allowed=new Set(prepared.evidence.map(m=>'['+m.source+']'))
-           if(!labels.length||labels.some(label=>!allowed.has(label)))answer=prepared.request.passages
-         }
+         if(prepared.evidence)checked=sourceNote(answer,prepared.evidence)
          if(!brief&&typeof prepared!=='string'&&evidence.size){
            const judge=claimJudge(n,hooks,event,prepared.request)
            let {issue,repair}=await createWorkflow.reviewCitations(answer,evidence,judge)
@@ -1744,7 +1776,8 @@ async function* execute(question,history,hooks){
        if(!n.noMemory&&list.some(m=>m.type==='memory'))memory.set(n.id,[...(history.get(n.id)||[]),[text,answer]].slice(-400))
        if(keepsFacts(n)&&String(text||'').includes(String(question).trim()))await learnFacts(n,question,answer)
      }
-     return {answer,values}
+     // The note about sources is for the reader: the agent's memory keeps its answer alone.
+     return {answer:answer+checked,values}
      }
      let {answer,values}=await repeated(n,text,pass,event)
      signal.throwIfAborted()
@@ -1768,8 +1801,9 @@ async function* execute(question,history,hooks){
  }
  for(const level of levels){
    for(const n of level.filter(m=>m.type==='approval'||m.type==='action'&&m.confirm!==false)){
-     const draft=incoming(n,results,paths,fields).input
-     if(draft===undefined){await step(n);continue}
+     const written=incoming(n,results,paths,fields).input
+     if(written===undefined){await step(n);continue}
+     const draft=n.type==='action'?withoutMarks(written):written
      if(draft.length>250000)throw Error('Draft too long for review.')
      const review=yield {name:n.name,id:n.id,prompt:n.type==='action'?actionPrompt(n):n.value,draft,...(n.type==='action'?{action:n.value}:{})}
      if(!review?.approved){
@@ -2279,6 +2313,8 @@ createWorkflow.toolMatcher=function(entries,text){
    return entries.filter(keep).map(e=>({e,s:w.reduce((a,x)=>a+(described.get(e).has(x)?weight.get(x):0),0)})).filter(x=>x.s>0.5).sort((a,b)=>b.s-a.s).slice(0,k).map(x=>x.e)
  }
 }
+// What an action answers in a test, where nothing is sent.
+createWorkflow.notSent='This is a test, so the message was not sent.'
 createWorkflow.approvalModes=['Ask for approval','Approve for me','Full access']
 // Rules beside the Approvals setting, one per line: the start of a command, or a tool's name. Never allow applies in
 // every mode; Always allow skips the question, except for using the computer's screen, which the person always allows.

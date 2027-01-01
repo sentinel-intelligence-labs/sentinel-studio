@@ -400,14 +400,6 @@ async function runAgent(c){
 
 // ---- Tools a test run calls one at a time
 
-async function sendAction({res,json,data,input}){
- const signal=stopOnClose(res),n=data.node
- if(!n||typeof n!=='object')return json(400,{error:'Choose an action.'})
- const node=Object.fromEntries(['name','value','credential','to','subject'].map(k=>[k,typeof n[k]==='string'?n[k].slice(0,500):'']))
- const env=await serviceEnv()
- try{return json(200,await remote.sendAction(env,node,typeof input==='string'?input.slice(0,200000):'',signal))}
- catch(e){return json(502,{error:signal.aborted?'Stopped.':e.message})}
-}
 async function callHttpTool({res,json,data:{tool},input}){
  const signal=stopOnClose(res),env=await serviceEnv()
  try{return json(200,await remote.httpTool(env,tool&&typeof tool==='object'?tool:{},input,signal))}
@@ -664,7 +656,7 @@ function runInBackground({json,data,action}){
  }catch(e){return json(400,{error:e.message})}
 }
 const settingsRoutes={'/connections':changeConnections,'/sources':readSources,'/keys':changeKeys,'/provider-models':listModels,'/updates':changeUpdates,'/background':runInBackground}
-const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/action':sendAction,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
+const routes={...settingsRoutes,'/functions':runFunction,'/agent':runAgent,'/http-tool':callHttpTool,'/tool':callBuiltinTool,'/mcp':callMcp,'/database':callDatabase,'/connector':callConnector,'/ocr':readText,'/speak':speakText,
  '/research':research,'/user-templates':userTemplates,'/catalog':communityCatalog,'/skill-link':skillLink,'/speech':speechCommand,'/imagegen':imagegenCommand,'/transcribe':transcribe,'/device':deviceCommand,'/search':searchDocuments,'/generate':generate}
 // Request size limits. Autonomous runs and audio may carry attached files, and searches a project's documents, so
 // /agent, /transcribe and /search accept more.
