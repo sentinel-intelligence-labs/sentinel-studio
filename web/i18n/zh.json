@@ -4850,7 +4850,11 @@
   "about {} minutes left": "约剩 {} 分钟",
   "about {} hours left": "约剩 {} 小时",
   "the websites the agent opens in its browser": "智能体在浏览器中打开的网站",
-  "Running sends data to {}. Check inputs before running.": "运行会将数据发送给 {}。运行前请检查输入。"
+  "Running sends data to {}. Check inputs before running.": "运行会将数据发送给 {}。运行前请检查输入。",
+  "Reconnecting": "正在重新连接",
+  "The download stopped. Check the network and retry to continue it.": "下载已中断。请检查网络后重试，下载会从中断处继续。",
+  "{}% downloaded": "已下载 {}%",
+  "Continue": "继续"
  },
  "answers": {
   ", ": "、",

@@ -12,6 +12,10 @@ test('a download shows how far it is and, once its speed is known, the time left
  assert.equal(at(110,1000),'Downloading model.gguf · 11%')
  assert.equal(at(200,10000),'Downloading model.gguf · 20% · about 2 minutes left')
  assert.equal(at(990,89000),'Downloading model.gguf · 99% · about a minute left')
+ // What an earlier download left counts as done at once, which says nothing about the speed.
+ assert.equal(at(100,0,'Downloading runtime.zip'),'Downloading runtime.zip · 10%')
+ assert.equal(at(600,10000),'Downloading model.gguf · 60%')
+ assert.equal(at(610,20000),'Downloading model.gguf · 61% · about 7 minutes left')
  assert.equal(at(1000,90000,'Loading model'),'Loading model · 100%')
  assert.equal(page.setupProgress({phase:'Starting'}),'Starting')
 })

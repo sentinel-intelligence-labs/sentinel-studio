@@ -1,45 +1,11 @@
 // The on-device helpers (speech to text, images and document search) share this: files pinned by size and SHA-256 in
 // local-models.json and checked after download, a runtime unpacked from its zip, a background install with progress,
 // and a server that starts on first use, answers only on this computer and stops after ten idle minutes.
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),net=require('node:net')
-const {pipeline}=require('node:stream/promises')
+const fs=require('node:fs'),path=require('node:path'),net=require('node:net')
 const {setTimeout:delay}=require('node:timers/promises')
-const {config}=require('./config')
-const root=config.localFolder
+const {root,filePath,present,remaining,download}=require('./downloads')
 const {unpack,makeRunnable}=require('./platform')
-const filePath=f=>path.join(root,f.name)
-const present=f=>fs.statSync(filePath(f),{throwIfNoEntry:false})?.size===f.size
-const remaining=files=>files.reduce((n,f)=>n+(present(f)?0:f.size),0)
 
-// Downloads a pinned file, or checks one already on disk. A file that fails the check is set aside and downloaded again.
-async function download(f,state,signal){
- const target=filePath(f),tmp=target+'.part'
- if(present(f)){
-   state.phase='Checking '+f.name
-   const digest=crypto.createHash('sha256')
-   for await(const chunk of fs.createReadStream(target)){signal.throwIfAborted();digest.update(chunk)}
-   if(digest.digest('hex')===f.hash){state.done+=f.size;return}
-   await fs.promises.rename(target,target+'.invalid-'+Date.now())
- }
- state.phase='Downloading '+f.name
- const res=await fetch(f.url,{signal:AbortSignal.any([signal,AbortSignal.timeout(6*3600000)])})
- if(!res.ok)throw Error('Download failed (HTTP '+res.status+'). Check your network and try again.')
- const digest=crypto.createHash('sha256')
- let count=0
- async function* checked(){
-   for await(const chunk of res.body){
-     count+=chunk.length
-     if(count>f.size)throw Error('Unexpected file size.')
-     digest.update(chunk);state.done+=chunk.length
-     yield chunk
-   }
- }
- try{
-   await pipeline(checked(),fs.createWriteStream(tmp),{signal})
-   if(count!==f.size||digest.digest('hex')!==f.hash)throw Error('File verification failed. Retry the download.')
-   await fs.promises.rename(tmp,target)
- }finally{await fs.promises.rm(tmp,{force:true}).catch(()=>{})}
-}
 // Downloads the files, the runtime archive first, and unpacks the runtime when its program is missing. runtime is null
 // when the program comes from the system instead (whisper-server from Homebrew on a Mac).
 // spare is the free disk space to keep beyond the downloads; tooSmall(bytes) says what to free.

@@ -44,7 +44,7 @@ The **Library** (**File → Library…**) has more: email replies, meeting notes
 
 Choose **Models** at the top.
 
-- **On this computer.** Studio picks a model that fits your graphics card, downloads it and runs it. It is free and works offline. A card with 10 GB or more of memory works best.
+- **On this computer.** Studio picks a model that fits your graphics card, downloads it and runs it. It is free and works offline. A card with 10 GB or more of memory works best. If the download stops, start it again and it continues where it was.
 - **With a key.** Paste a key for Claude, Gemini, OpenAI, DeepSeek or OpenRouter. Studio lists the models your key can use, newest first. Tick **Remember on this computer** to keep the key for next time.
 - **Your own server.** Choose **API → Custom endpoint** for Ollama, LM Studio, vLLM or any other server with an OpenAI-compatible address.
 

@@ -4,13 +4,12 @@ const path=require('node:path')
 const crypto=require('node:crypto')
 const {spawn,execFile}=require('node:child_process')
 const {promisify}=require('node:util')
-const {pipeline}=require('node:stream/promises')
 const {setTimeout:delay}=require('node:timers/promises')
 const net=require('node:net')
 const gguf=require('./gguf')
 const exec=promisify(execFile)
 const {config}=require('./config')
-const root=config.localFolder
+const {root,filePath,present,downloaded,remaining,remove,download}=require('./downloads')
 const saved=process.env.STUDIO_SETUPS_FILE||path.join(root,'setups.json')
 // The built-in model list and the pinned llama.cpp runtime are data: edit local-models.json to change them.
 // Other models come only from the person at this computer, through Models → Local models: a public Hugging Face GGUF
@@ -21,8 +20,6 @@ const {pinFor,platformName,unpack,makeRunnable}=require('./platform')
 const engine=pinFor(runtimes)
 const runtime=engine?path.join(root,engine.folder):''
 const binary=engine?path.join(runtime,engine.binary):''
-const filePath=f=>path.join(root,f.name)
-const present=f=>fs.statSync(filePath(f),{throwIfNoEntry:false})?.size===f.size
 const supported=!!engine
 // What the runtime needs from the environment, and nothing else (no keys): on Linux its own folder for its libraries.
 function runtimeEnv(){
@@ -205,9 +202,9 @@ function removeModel(id){
  if(!m&&!built)throw Error('Unknown model '+id+'.')
  if(worker?.id===id)unload()
  // A built-in model loses its download but stays in the list to download again, with its setups kept for then.
- if(built){for(const f of modelFiles(built))fs.rmSync(filePath(f),{force:true});return}
+ if(built){modelFiles(built).forEach(remove);return}
  // Downloads made by Studio are deleted; a file you pointed to stays where it is.
- for(const f of modelFiles(m))fs.rmSync(filePath(f),{force:true})
+ modelFiles(m).forEach(remove)
  s.models=s.models.filter(x=>x!==m)
  s.setups=s.setups.filter(x=>x.model!==id)
  delete s.use[id]
@@ -304,54 +301,20 @@ async function status(){
    setups:s.setups,use:s.use,recommended:recommend(list),gpuEstimate:!!recommendationMemory(list),bestInstalled:runtimeReady?recommend(list,true):null,
    models:models().map(m=>({id:m.id,label:m.label||'',custom:!catalog.includes(m),reasons:!!m.thinks||!catalog.includes(m),source:m.source||'catalog',path:m.path,
      installed:hasFiles(m)&&runtimeReady,vision:vision(m),visionBytes:visionDownload(m)[0]?.size||0,bytes:modelBytes(m),context:m.context||4096,facts:modelFacts(m),
-     remaining:[engine,...modelFiles(m)].filter(Boolean).reduce((sum,f)=>sum+(present(f)?0:f.size),0)}))}
-}
-async function download(f,signal){
- const target=filePath(f),tmp=target+'.part'
- const cached=present(f)
- state.phase=cached?'Checking files':'Downloading '+f.name.split('--').pop()
- const digest=crypto.createHash('sha256')
- let count=0
- try{
-   let source
-   if(cached)source=fs.createReadStream(target)
-   else{
-     const res=await fetch(f.url,{signal:AbortSignal.any([signal,AbortSignal.timeout(6*3600000)])})
-     if(!res.ok)throw Error('Download failed (HTTP '+res.status+'). Check your network and try again.')
-     source=res.body
-   }
-   async function* checked(){
-     for await(const chunk of source){
-       signal.throwIfAborted()
-       count+=chunk.length
-       if(count>f.size)throw Error('Unexpected file size.')
-       digest.update(chunk)
-       state.done+=chunk.length
-       yield chunk
-     }
-   }
-   if(cached){for await(const chunk of checked()){ /* verify before use */ }}
-   else await pipeline(checked(),fs.createWriteStream(tmp,{flags:'w'}),{signal})
-   if(count!==f.size||digest.digest('hex')!==f.hash){
-     if(cached)await fs.promises.rename(target,target+'.invalid-'+Date.now())
-     throw Error('File verification failed. Retry the download.')
-   }
-   if(!cached)await fs.promises.rename(tmp,target)
- }finally{
-   if(!cached)await fs.promises.rm(tmp,{force:true}).catch(()=>{})
- }
+     // What a stopped download left, which the next one continues.
+     downloaded:hasFiles(m)?0:m.files.reduce((sum,f)=>sum+downloaded(f),0),
+     remaining:remaining([engine,...modelFiles(m)].filter(Boolean))}))}
 }
 // A new model comes with its vision file; one already installed gets it only when the person adds image reading.
 async function install(m,signal,withVision){
  if(!supported)throw Error('Local models are not available for '+platformName()+' on '+process.arch+'. They run on Windows x64, Linux x64 or arm64, and Macs with Apple silicon.')
  fs.mkdirSync(root,{recursive:true})
  const files=[engine,...m.files||[],...(withVision?visionDownload(m):[])]
- const remaining=files.reduce((s,f)=>s+(present(f)?0:f.size),0)
  const disk=diskSpace()
- if(disk.bavail*disk.bsize<remaining+250000000)throw Error('Free up disk space before installing.')
+ if(disk.bavail*disk.bsize<remaining(files)+250000000)throw Error('Free up disk space before installing.')
  if(m.path&&!hasFiles(m))throw Error('The model file was moved or deleted. Remove it and add it again.')
  state={id:m.id,phase:'Starting',done:0,total:files.reduce((s,f)=>s+f.size,0)}
- for(const file of files)await download(file,signal)
+ for(const file of files)await download(file,state,signal)
  signal.throwIfAborted()
  if(!fs.existsSync(binary)){
    state.phase='Installing runtime'

@@ -172,7 +172,8 @@ function setupProgress(data,now=Date.now()){
  if(!(data.total>0))return data.phase
  const line=data.phase+' · '+Math.min(100,Math.floor(100*done/data.total))+'%'
  if(!/^Downloading/.test(data.phase)){setupPace=null;return line}
- if(!setupPace||setupPace.id!==data.id||done<setupPace.done)setupPace={id:data.id,done,at:now}
+ // Each file starts the measure again: what an earlier download left counts as done at once.
+ if(!setupPace||setupPace.id!==data.id||setupPace.phase!==data.phase||done<setupPace.done)setupPace={id:data.id,phase:data.phase,done,at:now}
  const seconds=(now-setupPace.at)/1000,rate=(done-setupPace.done)/seconds
  if(seconds<5||!(rate>0))return line
  const minutes=Math.ceil((data.total-done)/rate/60)
@@ -809,10 +810,10 @@ async function deviceSetup(initial,state={}){
          `Needs about ${sizeLabel(need.gpu)} of graphics memory${need.known?'':' (more for long contexts)'}${need.small&&setup.kv!=='q8_0'?' with 8-bit context memory':''}${target?' · '+sizeLabel(target.free)+' free on '+esc(target.name):''}.`}
          ${tight?(setup.layers==='auto'?' Automatic offload will keep some layers on the processor, which is slower.':' Lower the context or GPU layers, or choose Automatic.'):''}</p>`
    const scroll=info.querySelector('.deviceModels')?.scrollTop
-   // List installed and user-added models, plus the one being set up and the one chosen: the model an agent or template
+   // List installed, partly downloaded and user-added models, plus the one being set up and the one chosen: the model an agent or template
    // names, or with nothing installed the best fit for this computer, so it can be downloaded in one click.
    // Other models come in through Add your own model.
-   const shown=data.models.filter(m=>m.installed||m.custom||loading&&m.id===data.id||m===chosen)
+   const shown=data.models.filter(m=>m.installed||m.custom||m.downloaded||loading&&m.id===data.id||m===chosen)
    const name=m=>m.custom?m.id:m.id.split('/')[1]
    const speed=m=>data.speeds?.[m.id+'|'+(data.use[m.id]||'')]
    const measured=shown.filter(m=>m.installed&&speed(m)).sort((a,b)=>speed(b)-speed(a))
@@ -820,14 +821,14 @@ async function deviceSetup(initial,state={}){
    const installedLabel=m=>speed(m)?speed(m)+' tokens/s':'Installed'
    // Deleting a built-in model frees its download. Your own model leaves the list, and its download too unless it is a
    // file you pointed to.
-   const removable=m=>m.installed||m.custom
-   const prepare=active||loading?'':'<button id="prepareDevice" class="outline" '+((!enough&&!chosen.installed)||draft?'disabled':'')+'>'+icon(chosen.installed?'Play':'Download',16)+(chosen.installed?'Load and check device':chosen.source==='file'?'Set up':'Download and set up')+'</button>'
-   const option=m=>deleting===m.id?`<div class="deviceRow confirmDelete"><span>${m.custom&&m.source==='file'?'Remove '+esc(name(m))+' from the list? The file stays on this computer.':'Delete '+esc(name(m))+'? This frees '+sizeLabel(m.bytes)+'.'}</span>
+   const removable=m=>m.installed||m.custom||m.downloaded>0
+   const prepare=active||loading?'':'<button id="prepareDevice" class="outline" '+((!enough&&!chosen.installed)||draft?'disabled':'')+'>'+icon(chosen.installed?'Play':'Download',16)+(chosen.installed?'Load and check device':chosen.source==='file'?'Set up':chosen.downloaded?'Continue':'Download and set up')+'</button>'
+   const option=m=>deleting===m.id?`<div class="deviceRow confirmDelete"><span>${m.custom&&m.source==='file'?'Remove '+esc(name(m))+' from the list? The file stays on this computer.':'Delete '+esc(name(m))+'? This frees '+sizeLabel(m.downloaded||m.bytes)+'.'}</span>
        <button class="danger" data-delete="${esc(m.id)}">${m.custom&&m.source==='file'?'Remove':'Delete'}</button><button class="ghost" data-keep>Cancel</button></div>`:
      `<div class="deviceRow"><button class="deviceOption ${m===chosen?'picked':''}" data-model="${esc(m.id)}" ${loading?'disabled':''}>
        ${icon(m===chosen?'CircleCheck':'CircleDot',18)}
        <span>${esc(name(m))}</span>
-       ${m.installed?'<small>'+esc(installedLabel(m))+'</small>':''}</button>
+       ${m.installed?'<small>'+esc(installedLabel(m))+'</small>':m.downloaded&&!(loading&&m.id===data.id)?'<small>'+Math.floor(100*m.downloaded/m.bytes)+'% downloaded</small>':''}</button>
        ${m===chosen&&!m.installed?prepare:''}
        ${removable(m)?`<button class="ghost iconOnly" data-ask-delete="${esc(m.id)}" title="${m.custom&&m.source==='file'?'Remove from the list':'Delete'} ${esc(name(m))}" aria-label="${m.custom&&m.source==='file'?'Remove from the list':'Delete'} ${esc(name(m))}" ${loading?'disabled':''}>${icon('Trash2',15)}</button>`:''}</div>`
 

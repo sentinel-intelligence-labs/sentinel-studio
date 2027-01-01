@@ -4850,7 +4850,11 @@
   "about {} minutes left": "about {} minutes left",
   "about {} hours left": "about {} hours left",
   "the websites the agent opens in its browser": "the websites the agent opens in its browser",
-  "Running sends data to {}. Check inputs before running.": "Running sends data to {}. Check inputs before running."
+  "Running sends data to {}. Check inputs before running.": "Running sends data to {}. Check inputs before running.",
+  "Reconnecting": "Reconnecting",
+  "The download stopped. Check the network and retry to continue it.": "The download stopped. Check the network and retry to continue it.",
+  "{}% downloaded": "{}% downloaded",
+  "Continue": "Continue"
  },
  "answers": {
   ", ": ", ",

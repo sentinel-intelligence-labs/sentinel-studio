@@ -38,7 +38,8 @@ backend/                  Node only
   security.js             The server's guards: local access, same-origin requests, served files (below)
   local.js                On-device models: download, setups, llama.cpp process, generation
   local-models.json       Built-in on-device models, the pinned llama.cpp runtime, and the helper models (data)
-  helpers.js              Shared by the on-device helpers: pinned downloads, runtime unpacking, background installs, servers that start on use
+  downloads.js            Downloads of pinned files, checked by hash; a stopped download continues where it was
+  helpers.js              Shared by the on-device helpers: runtime unpacking, background installs, servers that start on use
   speech.js, imagegen.js  Whisper speech to text and Z-Image Turbo images on this computer
   search-models.js        Search by meaning on this computer: embedding and reranking servers, passage vectors kept in the data folder
   gguf.js                 Reads GGUF model metadata for memory estimates
